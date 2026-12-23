@@ -30,6 +30,11 @@ struct Db {
     member: bool,
     no_feed: bool,
     refuse: HashSet<String>,
+    /// Changes to these are done, but the answer can't be read.
+    garble: HashSet<String>,
+    /// Creates keep the client's id (`"clientIds"`).
+    client_ids: bool,
+    unauthorized: bool,
     calls: Vec<String>,
 }
 
@@ -167,6 +172,70 @@ impl Fake {
     }
 }
 
+impl Fake {
+    /// What the server does with a task change, before its answer travels back.
+    fn do_task_op(&self, id: &str, op: &TaskOp) -> Result<SentTask, FeedError> {
+        let mut db = self.db();
+        db.calls.push(format!("send task {id}"));
+        Self::up(&db)?;
+        if db.refuse.contains(id) {
+            return Err(FeedError::Refused {
+                status: 403,
+                message: "no".into(),
+            });
+        }
+        drop(db);
+        match op {
+            TaskOp::Create { task: t } => {
+                let made = task(id, &t.title, t.page_id.as_deref());
+                self.task(made.clone());
+                Ok(SentTask::Task(Box::new(made)))
+            }
+            TaskOp::Update { patch } => {
+                let mut t = self
+                    .db()
+                    .tasks
+                    .get(id)
+                    .cloned()
+                    .ok_or(FeedError::NotFound)?;
+                if let Some(title) = patch.get("title").and_then(Value::as_str) {
+                    t.title = title.into();
+                }
+                self.task(t.clone());
+                Ok(SentTask::Task(Box::new(t)))
+            }
+            TaskOp::Delete => {
+                self.remove("task", id);
+                Ok(SentTask::Deleted)
+            }
+            // A duplicate: the server names the copies.
+            TaskOp::Duplicate { copies, .. } => {
+                let made: Vec<_> = copies
+                    .iter()
+                    .map(|(o, l)| (l.clone(), format!("s-{o}")))
+                    .collect();
+                let tasks = made
+                    .iter()
+                    .map(|(_, s)| task(s, "copy", None))
+                    .collect::<Vec<_>>();
+                for t in &tasks {
+                    self.task(t.clone());
+                }
+                Ok(SentTask::Placed {
+                    tasks,
+                    gone: copies.iter().map(|(_, l)| l.clone()).collect(),
+                    remap: made,
+                })
+            }
+            _ => Ok(SentTask::Placed {
+                tasks: vec![],
+                gone: vec![],
+                remap: vec![],
+            }),
+        }
+    }
+}
+
 impl FeedServer for Fake {
     fn has_feed(&self) -> Result<bool, FeedError> {
         let db = self.db();
@@ -264,69 +333,34 @@ impl FeedServer for Fake {
         Ok(db.tasks.values().cloned().collect())
     }
 
+    fn creates_are_idempotent(&self) -> Result<bool, FeedError> {
+        Ok(self.db().client_ids)
+    }
+
     fn send_task_op(&self, _ws: &str, id: &str, op: &TaskOp) -> Result<SentTask, FeedError> {
-        let db = self.db();
-        Self::up(&db)?;
-        if db.refuse.contains(id) {
-            return Err(FeedError::Refused {
-                status: 403,
-                message: "no".into(),
-            });
+        let garbled = self.db().garble.remove(id);
+        let answer = self.do_task_op(id, op)?;
+        if garbled {
+            return Err(FeedError::Other("unreadable".into()));
         }
-        drop(db);
-        match op {
-            TaskOp::Create { task: t } => {
-                let made = task(id, &t.title, t.page_id.as_deref());
-                self.task(made.clone());
-                Ok(SentTask::Task(Box::new(made)))
-            }
-            TaskOp::Update { patch } => {
-                let mut t = self
-                    .db()
-                    .tasks
-                    .get(id)
-                    .cloned()
-                    .ok_or(FeedError::NotFound)?;
-                if let Some(title) = patch.get("title").and_then(Value::as_str) {
-                    t.title = title.into();
-                }
-                self.task(t.clone());
-                Ok(SentTask::Task(Box::new(t)))
-            }
-            TaskOp::Delete => {
-                self.remove("task", id);
-                Ok(SentTask::Deleted)
-            }
-            // A duplicate: the server names the copies.
-            TaskOp::Duplicate { copies, .. } => {
-                let made: Vec<_> = copies
-                    .iter()
-                    .map(|(o, l)| (l.clone(), format!("s-{o}")))
-                    .collect();
-                let tasks = made
-                    .iter()
-                    .map(|(_, s)| task(s, "copy", None))
-                    .collect::<Vec<_>>();
-                for t in &tasks {
-                    self.task(t.clone());
-                }
-                Ok(SentTask::Placed {
-                    tasks,
-                    gone: copies.iter().map(|(_, l)| l.clone()).collect(),
-                    remap: made,
-                })
-            }
-            _ => Ok(SentTask::Placed {
-                tasks: vec![],
-                gone: vec![],
-                remap: vec![],
-            }),
-        }
+        Ok(answer)
     }
 
     fn send_tree_op(&self, q: &QueuedTreeOp) -> Result<SentNode, FeedError> {
+        if self.db().garble.remove(&q.node_id) {
+            self.send_tree_op(q)?;
+            return Err(FeedError::Other("unreadable".into()));
+        }
         let mut db = self.db();
+        db.calls
+            .push(format!("send {} {}", q.kind.as_str(), q.node_id));
         Self::up(&db)?;
+        if db.unauthorized {
+            return Err(FeedError::Refused {
+                status: 401,
+                message: "session ended".into(),
+            });
+        }
         if db.refuse.contains(&q.node_id) {
             return Err(FeedError::Refused {
                 status: 403,
@@ -336,9 +370,13 @@ impl FeedServer for Fake {
         let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         match &q.op {
             TreeOp::Create { body } => {
-                // The server picks the id.
+                // The server picks the id, unless it takes the client's.
                 db.next_id += 1;
-                let id = format!("srv-{}", db.next_id);
+                let id = if db.client_ids {
+                    q.node_id.clone()
+                } else {
+                    format!("srv-{}", db.next_id)
+                };
                 drop(db);
                 Ok(match q.kind {
                     NodeKind::Notebook => {
@@ -712,7 +750,7 @@ fn queued_change_wins_over_feed_until_sent() {
 }
 
 #[test]
-fn refused_change_is_dropped_and_workspace_resynced() {
+fn refused_change_is_kept_and_the_servers_record_shown() {
     let (fake, sync) = seeded();
     sync.sync(WS).unwrap();
     let store = sync.store();
@@ -736,8 +774,213 @@ fn refused_change_is_dropped_and_workspace_resynced() {
     let r = sync.sync(WS).unwrap();
     assert_eq!(r.push.refused.len(), 1);
     assert!(r.resynced);
-    assert!(store.task_ops().unwrap().is_empty());
     assert_eq!(titles(store), ["Write report"]);
+    // The user's change is still here, with the reason, and isn't sent again by itself.
+    let ops = store.task_ops().unwrap();
+    assert_eq!(ops.len(), 1);
+    assert!(ops[0].refused.as_deref().unwrap().contains("no"));
+    assert!(matches!(&ops[0].op, TaskOp::Update { patch } if patch["title"] == "Not allowed"));
+    fake.calls();
+    let r = sync.sync(WS).unwrap();
+    assert!(r.push.refused.is_empty() && r.push.waiting == 0);
+    assert!(!fake.calls().iter().any(|c| c.starts_with("send")));
+
+    // Allowed now, and asked for: it goes through.
+    fake.set(|db| db.refuse.clear());
+    assert_eq!(store.retry_refused(false).unwrap(), 1);
+    assert_eq!(sync.sync(WS).unwrap().push.sent, 1);
+    assert_eq!(titles(store), ["Not allowed"]);
+    assert!(store.task_ops().unwrap().is_empty());
+}
+
+/// A page made on this device (as the Core does it): in the stored tree, and queued.
+fn make_page(store: &Store, id: &str, section: &str, title: &str) {
+    store
+        .put_page_meta(
+            WS,
+            &serde_json::from_value(json!({
+                "id": id, "sectionId": section, "title": title, "icon": null, "kind": "canvas",
+                "position": 9.0, "updatedAt": "2026-12-02", "updatedBy": null, "locked": false,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    store
+        .queue_tree_op(
+            WS,
+            NodeKind::Page,
+            id,
+            &TreeOp::Create {
+                body: json!({"sectionId": section, "title": title}),
+            },
+        )
+        .unwrap();
+}
+
+fn page_ids(store: &Store) -> Vec<String> {
+    let mut v: Vec<String> = store
+        .tree(WS)
+        .unwrap()
+        .unwrap()
+        .pages
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_refused_create_keeps_the_local_page_and_holds_what_is_on_it() {
+    let (fake, sync) = seeded();
+    sync.sync(WS).unwrap();
+    let store = sync.store();
+    make_page(store, "local-p", "s1", "Mine");
+    store
+        .queue_updates("local-p", &[b"typed".to_vec()])
+        .unwrap()
+        .unwrap();
+    let on_it = task("t9", "On it", Some("local-p"));
+    store.put_task(&on_it).unwrap();
+    let create = TaskOp::Create {
+        task: Box::new(NewTask {
+            title: "On it".into(),
+            page_id: Some("local-p".into()),
+            ..NewTask::default()
+        }),
+    };
+    store
+        .queue_task_op(WS, "t9", Some("local-p"), &create)
+        .unwrap();
+    fake.set(|db| {
+        db.refuse.insert("local-p".into());
+    });
+    fake.calls();
+    let r = sync.sync(WS).unwrap();
+    assert_eq!((r.push.refused.len(), r.push.waiting), (1, 1));
+    assert!(!fake.calls().contains(&"send task t9".to_string()));
+    // Also after a full refetch: the page, its text and its task are still here.
+    sync.resync(WS).unwrap();
+    assert_eq!(page_ids(store), ["local-p", "p1", "p2"]);
+    assert_eq!(titles(store), ["On it", "Write report"]);
+    assert_eq!(store.queued_pages().unwrap(), ["local-p"]);
+
+    // Taken on a retry: the page, then its task, under the server's id.
+    fake.set(|db| db.refuse.clear());
+    store.retry_refused(true).unwrap();
+    let r = sync.sync(WS).unwrap();
+    assert_eq!((r.push.sent, r.push.waiting), (2, 0));
+    let id = &r.push.remapped[0].1;
+    assert!(page_ids(store).contains(id) && page_ids(store).len() == 3);
+    assert_eq!(&store.queued_pages().unwrap(), std::slice::from_ref(id));
+    assert_eq!(fake.db().tasks["t9"].page_id.as_ref(), Some(id));
+}
+
+#[test]
+fn an_answer_that_cannot_be_read_keeps_the_change_and_does_not_block_the_rest() {
+    let (fake, sync) = seeded();
+    sync.sync(WS).unwrap();
+    let store = sync.store();
+    for (id, title) in [("t1", "New title"), ("t1", "Newer title")] {
+        let op = TaskOp::Update {
+            patch: json!({ "title": title }),
+        };
+        store.queue_task_op(WS, id, None, &op).unwrap();
+    }
+    store
+        .queue_tree_op(
+            WS,
+            NodeKind::Page,
+            "p1",
+            &TreeOp::Update {
+                patch: json!({"title": "Renamed"}),
+            },
+        )
+        .unwrap();
+    fake.set(|db| {
+        db.garble.insert("t1".into());
+    });
+    let r = sync.push().unwrap();
+    // The page went; both task changes wait, in their order.
+    assert_eq!((r.sent, r.waiting, r.unclear.len()), (1, 2, 1));
+    assert!(r.refused.is_empty() && !r.offline);
+    assert!(store
+        .task_ops()
+        .unwrap()
+        .iter()
+        .all(|q| q.refused.is_none()));
+    assert_eq!(sync.push().unwrap().sent, 2);
+    assert_eq!(fake.db().tasks["t1"].title, "Newer title");
+}
+
+#[test]
+fn a_create_whose_answer_was_lost_gives_one_page() {
+    let (fake, sync) = seeded();
+    fake.set(|db| db.client_ids = true);
+    sync.sync(WS).unwrap();
+    let store = sync.store();
+    make_page(store, "local-p", "s1", "Mine");
+    fake.set(|db| {
+        db.garble.insert("local-p".into());
+    });
+    let r = sync.push().unwrap();
+    assert_eq!((r.sent, r.waiting), (0, 1));
+    assert!(fake.db().pages.contains_key("local-p"));
+    let r = sync.sync(WS).unwrap();
+    assert_eq!((r.push.sent, r.push.waiting), (1, 0));
+    assert_eq!(fake.db().pages.len(), 3);
+    assert_eq!(page_ids(store), ["local-p", "p1", "p2"]);
+}
+
+#[test]
+fn an_unclear_create_is_not_repeated_by_itself_where_that_makes_a_second_one() {
+    let (fake, sync) = seeded();
+    sync.sync(WS).unwrap();
+    let store = sync.store();
+    make_page(store, "local-p", "s1", "Mine");
+    fake.set(|db| {
+        db.garble.insert("local-p".into());
+    });
+    assert_eq!(sync.push().unwrap().refused.len(), 1);
+    assert_eq!(sync.push().unwrap(), Default::default());
+    assert_eq!(fake.db().pages.len(), 3, "made once");
+    assert!(page_ids(store).contains(&"local-p".to_string()));
+}
+
+#[test]
+fn an_unclear_duplicate_is_not_sent_twice_and_its_copy_stays() {
+    let (fake, sync) = seeded();
+    sync.sync(WS).unwrap();
+    let store = sync.store();
+    store.put_task(&task("local-c", "Copy", None)).unwrap();
+    let op = TaskOp::Duplicate {
+        ids: vec!["t1".into()],
+        subtasks: true,
+        to: None,
+        copies: vec![("t1".into(), "local-c".into())],
+    };
+    store.queue_task_op(WS, "t1", None, &op).unwrap();
+    fake.set(|db| {
+        db.refuse.insert("t1".into());
+    });
+    sync.sync(WS).unwrap();
+    fake.calls();
+    sync.sync(WS).unwrap();
+    assert!(!fake.calls().iter().any(|c| c.starts_with("send")));
+    assert_eq!(titles(store), ["Copy", "Write report"]);
+}
+
+#[test]
+fn an_ended_session_keeps_every_change_waiting() {
+    let (fake, sync) = seeded();
+    sync.sync(WS).unwrap();
+    make_page(sync.store(), "local-p", "s1", "Mine");
+    fake.set(|db| db.unauthorized = true);
+    let r = sync.push().unwrap();
+    assert!(r.refused.is_empty());
+    assert_eq!(r.waiting, 1);
+    fake.set(|db| db.unauthorized = false);
+    assert_eq!(sync.push().unwrap().sent, 1);
 }
 
 #[test]

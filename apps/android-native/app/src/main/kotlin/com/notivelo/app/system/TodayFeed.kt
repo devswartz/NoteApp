@@ -29,8 +29,8 @@ object TodayFeed {
 
     fun signedOut(today: LocalDate) = TodaySnapshot(false, false, today.toString(), 0, null, emptyList())
 
-    fun build(tasks: List<Task>, meId: String?, workspaceId: String, appLock: Boolean, today: LocalDate): TodaySnapshot {
-        val due = TaskBuckets(tasks, meId, today).list(TaskList.Today)
+    fun build(tasks: List<Task>, meId: String?, workspaceId: String, appLock: Boolean, today: LocalDate, createdBy: (Task) -> String?): TodaySnapshot {
+        val due = TaskBuckets(tasks, meId, today, createdBy = createdBy).list(TaskList.Today)
             .sortedWith(compareBy({ it.dueDate.orEmpty() }, { it.dueTime ?: "99" }, { it.priority.toInt() }, { it.createdAt }))
         val base = "notivelo://w/${enc(workspaceId)}/tasks/today"
         val items = if (appLock) emptyList() else due.take(ROWS).map { t ->

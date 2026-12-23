@@ -226,6 +226,8 @@ public class Left4RulesTests
         var other = new TaskViewState { Group = TaskGrouping.None }; other.Priority.Add(2);
         Assert.Null(SavedViewRules.Matching(views, other));
         Assert.True(SavedViewRules.Same(urgent, views[0].QueryJson));
+        // a view made from Today opens there: All tasks with the same conditions is not it
+        Assert.Null(SavedViewRules.Matching(new[] { new SavedView("v3", "Urgent today", SavedViewRules.ToSaveJson(urgent, null, "today"), false, "u1", 3) }, urgent));
     }
 
     [Fact]

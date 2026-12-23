@@ -175,7 +175,7 @@ object LookData {
         return TaskDetail(
             id = t.id, workspaceId = t.workspaceId, title = t.title, description = t.description, done = t.done, priority = t.priority,
             dueDate = t.dueDate, dueTime = t.dueTime, recurrence = recurrence, reminderAt = null, assigneeId = t.assigneeId, assignedBy = null,
-            createdBy = "demo", completedBy = null, pageId = t.pageId, parentId = t.parentId, teamId = team, tagIds = t.tagIds,
+            createdBy = "demo", completedBy = if (t.done) "demo" else null, pageId = t.pageId, parentId = t.parentId, teamId = team, tagIds = t.tagIds,
             checklistDone = t.checklistDone, checklistTotal = t.checklistTotal, completedAt = t.completedAt, createdAt = t.createdAt,
             updatedAt = t.updatedAt, locked = false,
         )
@@ -184,6 +184,7 @@ object LookData {
     /** The tasks with a team or a repeat rule (the rest read as no team, no repeat). */
     val details: Map<String, TaskDetail> by lazy {
         listOf(
+            detail("t-done"),
             detail("t-review", team = "team-staff"),
             detail("m-standup", team = "team-staff", recurrence = TaskRecurrence(freq = "week", interval = 1u)),
         ).associateBy { it.id }
@@ -253,29 +254,31 @@ object LookData {
             return LookScene(signedIn(demo, demoTeamTree, edit = onPage(id, nb, sec)), mode, sidebar = null, scrollPx = if (scrolled) SCROLL else 0)
         }
         taskStates[name]?.let { list ->
-            return LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = list) }, mode, sidebar = null)
+            return LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = list, taskView = com.notivelo.app.ui.tasks.TaskView.of(list)) }, mode, sidebar = null)
         }
         return when (name) {
-            "quick-add" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, quickAdd = com.notivelo.app.data.QuickAddState()) }, mode, sidebar = null)
-            "tasks-bulk" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
+            "quick-add" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), quickAdd = com.notivelo.app.data.QuickAddState()) }, mode, sidebar = null)
+            "tasks-bulk" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
             // The ⋯ menu's "Select tasks": nothing picked yet, then two rows picked (the same bar as a note's select mode).
-            "tasks-select" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskSelectMode = true) }, mode, sidebar = null)
-            "tasks-select-picked" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskSelectMode = true, selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
+            "tasks-select" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), taskSelectMode = true) }, mode, sidebar = null)
+            "tasks-select-picked" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), taskSelectMode = true, selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
             // A row's due chip tapped: the date menu in place (drawn under the row for the shot).
-            "tasks-due-menu" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null, taskMenu = "t-review" to "due")
-            "tasks-undo" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, undoLabel = "Task completed") }, mode, sidebar = null)
-            "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, tasksCalendar = true) }, mode, sidebar = null)
-            "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, tasksCalendar = true, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
-            "empty-tasks-today" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null)
-            "empty-tasks-all" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.All) }, mode, sidebar = null)
-            "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskDetailId = "t-review") }, mode, sidebar = null)
+            "tasks-due-menu" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today)) }, mode, sidebar = null, taskMenu = "t-review" to "due")
+            // My tasks with status "Completed": the finished tasks by day.
+            "tasks-completed" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.My).copy(status = com.notivelo.app.ui.tasks.TaskStatusFilter.Done)) }, mode, sidebar = null)
+            "tasks-undo" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), undoLabel = "Task completed") }, mode, sidebar = null)
+            "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.My), tasksCalendar = true) }, mode, sidebar = null)
+            "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.My), tasksCalendar = true, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
+            "empty-tasks-today" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today)) }, mode, sidebar = null)
+            "empty-tasks-all" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.All, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.All)) }, mode, sidebar = null)
+            "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.My), taskDetailId = "t-review") }, mode, sidebar = null)
             // A task with another person, a team, two tags, a time, a repeat rule and details: every row filled.
-            "task-detail-edit" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Upcoming, everyone = true, taskDetailId = "m-standup") }, mode, sidebar = null)
+            "task-detail-edit" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Upcoming, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Upcoming), everyone = true, taskDetailId = "m-standup") }, mode, sidebar = null)
             "search" -> LookScene(signedIn(demo, demoTeamTree) { copy(phoneNotebookId = "look", sectionId = "corpus", search = SearchState("plan", searchResults)) }, mode, sidebar = null)
             // The palette with nothing typed: recent pages, then the actions (shell/commands.tsx).
             "palette-actions" -> LookScene(signedIn(demo, demoTeamTree) { copy(phoneNotebookId = "look", sectionId = "corpus", search = SearchState()) }, mode, sidebar = null)
             // An app opened from what is saved on the device while the server was out of reach.
-            "offline-start" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, offlineStart = true) }, mode, sidebar = null)
+            "offline-start" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), offlineStart = true) }, mode, sidebar = null)
             else -> null
         }
     }
@@ -361,7 +364,7 @@ object LookData {
         "empty-no-page" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(sectionId = "corpus") })
         "sidebar" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(sectionId = "corpus", pageId = pageId("canvas")) })
         // Settings: Profile on both (`settings.png`); the phone's list of sections
-        "settings" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, settings = SettingsState(SettingsSection.Profile)) }, sidebar = null)
+        "settings" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today), settings = SettingsState(SettingsSection.Profile)) }, sidebar = null)
         "settings-list" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState()) })
         // The sections that need no server answer (the phone shows one section per screen, the tablet the nav beside it)
         "settings-appearance" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState(SettingsSection.Appearance)) })

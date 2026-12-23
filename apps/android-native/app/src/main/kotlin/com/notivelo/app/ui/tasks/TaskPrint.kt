@@ -10,23 +10,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.Due
-import com.notivelo.app.data.TaskBuckets
-import com.notivelo.app.data.TaskList
-import com.notivelo.app.ui.LocalToday
-import java.time.LocalDate
-import java.time.ZoneId
+import com.notivelo.app.data.ShellActions
 
-/** The groups the task view on screen shows (Today, Upcoming, My Tasks, All tasks with its filters; Team by person). */
-fun viewBlocks(state: AppState, ctx: TaskContext, today: LocalDate, zone: ZoneId): List<TaskBlock> {
-    val view = state.taskView
-    val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, zone)
-    return when (state.taskList) {
-        TaskList.All -> TaskView.grouped(view.filter(state.tasks.filter { !it.done && !it.locked }, ctx, includeSearch = true), view.group, view.sort, ctx)
-        TaskList.Team -> TaskView.grouped(view.filter(state.tasks.filter { !it.done && !it.locked }, ctx), TaskGrouping.Assignee, TaskSort.Due, ctx)
-        TaskList.My -> if (view.myGroup != TaskGrouping.Due) TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx) else TaskView.fromGroups(shown.groups(TaskList.My))
-        else -> TaskView.fromGroups(shown.groups(state.taskList, state.everyone))
-    }
-}
+/** What the task view on screen shows, as printed groups: its groups (a workspace's name before its pages'), then the finished tasks when it shows them. */
+fun viewBlocks(contents: ViewContents): List<TaskBlock> =
+    contents.blocks.map { b -> if (b.workspace == null) b else TaskBlock(b.key, b.workspace + " · " + b.title, b.overdue, b.date, b.canAdd, b.tasks) } +
+        listOfNotNull(contents.completed?.let { TaskBlock("completed", "Completed", false, null, false, it) })
 
 /** The printed task list (the web's `print/tasks`): the view's title, the date, each group with its rows as text. */
 object TaskPrint {
@@ -82,13 +71,12 @@ object TaskPrint {
 
 /** The Tasks ribbon's Print: the task view on screen as text, through the print dialog. */
 @Composable
-fun rememberTaskPrinter(state: AppState): () -> Unit {
+fun rememberTaskPrinter(state: AppState, actions: ShellActions): () -> Unit {
     val context = LocalContext.current
     val ctx = taskContext(state)
-    val today = LocalToday.current
     val title = state.currentView()?.name ?: state.taskList.title
-    val zone = if (state.preview) ZoneId.of("UTC") else ZoneId.systemDefault()
-    return remember(state, ctx, today, title) {
-        { TaskPrint.print(context, "Notivelo – $title", TaskPrint.html(title, viewBlocks(state, ctx, today, zone), ctx)) }
+    val contents = rememberViewContents(state, ctx, rememberTaskOrder(state, actions))
+    return remember(contents, ctx, title) {
+        { TaskPrint.print(context, "Notivelo – $title", TaskPrint.html(title, viewBlocks(contents), ctx)) }
     }
 }

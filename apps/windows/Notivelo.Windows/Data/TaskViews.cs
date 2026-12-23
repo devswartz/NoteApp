@@ -16,7 +16,7 @@ public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority, Place }
 /// <summary>A task with what the filters read (the list row alone carries labels). <see cref="Priority"/> is the core's 1 urgent .. 4 none.</summary>
 public sealed record TaskFact(
     TaskItem Item, int Priority, string? Due, string? DueTime, string? AssigneeId, string? TeamId, IReadOnlyList<string> TagIds, string? PageId,
-    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null, string? WorkspaceId = null)
+    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null, string? WorkspaceId = null, string? CreatedBy = null, string? CompletedBy = null)
 {
     public bool Done => Item.Done;
 }
@@ -25,7 +25,7 @@ public sealed record TaskFact(
 /// <paramref name="Workspaces"/>: the workspaces in the user's order (id, name), for My Tasks' groups.
 /// <paramref name="Tags"/>: every tag of the selected workspaces (one per id); tag and team picks match by name across them (design §4).</summary>
 public sealed record TaskContext(string? Me, DateOnly Today, IReadOnlyList<MemberInfo> Members, IReadOnlyList<TeamInfo> Teams, Func<string, string?> PageTitle, TreeIndex? Tree = null,
-    IReadOnlyList<(string Id, string Name)>? Workspaces = null, IReadOnlyList<TagInfo>? Tags = null);
+    IReadOnlyList<(string Id, string Name)>? Workspaces = null, IReadOnlyList<TagInfo>? Tags = null, TimeZoneInfo? Zone = null);
 
 /// <summary>Where pages sit in the notebooks (the Notebook and Section filters read it): the section of a page, the notebook of a section, a section with its subsections.</summary>
 public sealed class TreeIndex
@@ -99,6 +99,7 @@ public sealed class TaskViewState
     public HashSet<string> Source { get; set; } = new();
     /// <summary>Page ids: the tasks on one of these pages (the note's Task menu, "Open in Tasks"; the web's <c>?page=</c>). Not in the filter menus.</summary>
     public HashSet<string> Pages { get; set; } = new();
+    public bool PageNot { get; set; }
     public bool IncludeSubteams { get; set; } = true;
     public string Q { get; set; } = "";
     public TaskSort Sort { get; set; } = TaskSort.Due;
@@ -144,18 +145,18 @@ public sealed class TaskViewState
             case "priority": Priority = new(); PriorityNot = false; break;
             case "due": Due = TaskDueFilter.Any; break;
             case "source": Source = new(); SourceNot = false; break;
-            case "page": Pages = new(); break;
+            case "page": Pages = new(); PageNot = false; break;
         }
     }
 
     public void ClearAll() { foreach (var k in Kinds) Clear(k); Q = ""; }
 
-    /// <summary>Nothing changed from the start: the view shows its own lists as they are.</summary>
-    public bool IsDefault => !AnyFilter && Sort == TaskSort.Due && Group == TaskGrouping.Due && !UpcomingEveryone && !ShowCompleted;
-
-    /// <summary>How a built-in view opens (the web's viewDefaults): My Tasks grouped by workspace and page, the others by due date; no filters, sorted by due date,
-    /// Completed off.</summary>
-    public static TaskViewState Defaults(TaskViewKind view) => new() { Group = view == TaskViewKind.MyTasks ? TaskGrouping.Place : TaskGrouping.Due };
+    /// <summary>How a built-in view opens (the web's viewDefaults): My Tasks grouped by workspace and page, All tasks not grouped, Team by assignee, the others by due
+    /// date; no filters, sorted by due date, Completed off.</summary>
+    public static TaskViewState Defaults(TaskViewKind view) => new()
+    {
+        Group = view switch { TaskViewKind.MyTasks => TaskGrouping.Place, TaskViewKind.All => TaskGrouping.None, TaskViewKind.Team => TaskGrouping.Assignee, _ => TaskGrouping.Due },
+    };
 
     /// <summary>The view is as it opens (<see cref="Defaults"/>): no Reset to offer.</summary>
     public bool IsDefaultFor(TaskViewKind view) => SameSetup(this, Defaults(view));
@@ -165,12 +166,12 @@ public sealed class TaskViewState
 
     /// <summary>The same filters, search, sort, group and Completed toggle (the web's sameSetup).</summary>
     public static bool SameSetup(TaskViewState a, TaskViewState b) =>
-        a.ShowCompleted == b.ShowCompleted && a.Pages.SetEquals(b.Pages) && SavedViewRules.ToQueryJson(a) == SavedViewRules.ToQueryJson(b);
+        a.ShowCompleted == b.ShowCompleted && SavedViewRules.ToQueryJson(a) == SavedViewRules.ToQueryJson(b);
 
     /// <summary>The filters or search narrow the list beyond <paramref name="opened"/> (as opposed to only laying it out differently): the "n of m" count shows.</summary>
     public static bool Narrows(TaskViewState current, TaskViewState opened)
     {
-        static TaskViewState Filters(TaskViewState s) { var c = new TaskViewState(); SavedViewRules.Apply(s, c); c.Pages = new(s.Pages); c.Sort = TaskSort.Due; c.Group = TaskGrouping.None; c.ShowCompleted = false; return c; }
+        static TaskViewState Filters(TaskViewState s) { var c = new TaskViewState(); SavedViewRules.Apply(s, c); c.Sort = TaskSort.Due; c.Group = TaskGrouping.None; c.ShowCompleted = false; return c; }
         return !SameSetup(Filters(current), Filters(opened));
     }
 
@@ -179,7 +180,6 @@ public sealed class TaskViewState
     {
         SavedViewRules.Apply(opened, this);
         ShowCompleted = opened.ShowCompleted;
-        Pages = new(opened.Pages);   // the note's "Open in Tasks" page filter is not part of a view: Reset drops it
     }
 
     /// <summary>A copy (the setup a view opened with).</summary>
@@ -187,18 +187,19 @@ public sealed class TaskViewState
 
     public static bool Toggle<T>(HashSet<T> set, T value) { if (!set.Remove(value)) { set.Add(value); return true; } return false; }
 
-    /// <summary>The stored state's version: 2 since My Tasks opens grouped by workspace and page (states of older builds read 0).</summary>
+    /// <summary>The stored state's version: 2 since My Tasks opens grouped by workspace and page, 3 since All tasks opens ungrouped (states of older builds read 0).</summary>
     public int V { get; set; }
 
-    public string ToJson() { V = 2; return JsonSerializer.Serialize(this); }
+    public string ToJson() { V = 3; return JsonSerializer.Serialize(this); }
 
     /// <summary>A view's stored state (<paramref name="json"/>), or how it opens when none is stored. My Tasks' state from before v2 was grouped by due date only
-    /// because that was the one default: it moves to the new one (by workspace and page).</summary>
+    /// because that was the one default: it moves to the new one (by workspace and page), and so does All tasks' from before v3 (no groups).</summary>
     public static TaskViewState Stored(TaskViewKind view, string? json)
     {
         if (string.IsNullOrEmpty(json)) return Defaults(view);
         var s = FromJson(json);
         if (view == TaskViewKind.MyTasks && s.V < 2 && s.Group == TaskGrouping.Due) s.Group = TaskGrouping.Place;
+        if (view == TaskViewKind.All && s.V < 3 && s.Group == TaskGrouping.Due) s.Group = TaskGrouping.None;
         return s;
     }
 
@@ -250,7 +251,7 @@ public sealed class TaskViewState
             "due" => new[] { DueLabel(Due) },
             _ => Source.OrderBy(s => s).Select(s => s == "notes" ? "On pages" : "Standalone"),
         };
-        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, "source" => SourceNot, "notebook" => NotebookNot, "section" => SectionNot, "assignedby" => AssignedByNot, _ => false };
+        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, "source" => SourceNot, "notebook" => NotebookNot, "section" => SectionNot, "assignedby" => AssignedByNot, "page" => PageNot, _ => false };
         return KindLabel(kind) + (not ? " is not " : ": ") + string.Join(", ", values);
     }
 }
@@ -268,7 +269,10 @@ public static class TaskViewLogic
     /// <summary>The days Upcoming covers: tomorrow … today + <see cref="UpcomingSpan"/> (its day strip).</summary>
     public static IReadOnlyList<DateOnly> UpcomingDays(DateOnly today) => Enumerable.Range(1, UpcomingSpan).Select(today.AddDays).ToList();
 
-    private static bool Mine(TaskFact t, TaskContext ctx) => t.AssigneeId is not null && t.AssigneeId == ctx.Me;
+    /// <summary>Whose task it is (the web's isMine): assigned to <paramref name="me"/>, or assigned to nobody and created by them.</summary>
+    public static bool IsMine(string? assigneeId, string? createdBy, string? me) => me is not null && (assigneeId ?? createdBy) == me;
+
+    private static bool Mine(TaskFact t, TaskContext ctx) => IsMine(t.AssigneeId, t.CreatedBy, ctx.Me);
 
     /// <summary>Whether a task (open or done) belongs to a view's starting set: Today (mine, due today or earlier), Upcoming (mine, due tomorrow through 14 days
     /// ahead), My Tasks (mine, any date or none), All and Team (everyone's). The web's inBase.</summary>
@@ -294,7 +298,7 @@ public static class TaskViewLogic
     {
         bool Fits(TaskFact t) => view switch
         {
-            TaskViewKind.Today => Mine(t, ctx) && CompletedDay(t) == ctx.Today,
+            TaskViewKind.Today => Mine(t, ctx) && CompletedDay(t, ctx.Zone) == ctx.Today,
             _ => InBase(view, t, ctx),
         };
         var done = all.Where(t => t.Done && Fits(t));
@@ -302,8 +306,8 @@ public static class TaskViewLogic
     }
 
     /// <summary>The local day a task was completed (null: not known).</summary>
-    public static DateOnly? CompletedDay(TaskFact t) =>
-        t.CompletedAt is { } c && DateTimeOffset.TryParse(c, Inv, DateTimeStyles.AssumeUniversal, out var o) ? DateOnly.FromDateTime(o.LocalDateTime) : null;
+    public static DateOnly? CompletedDay(TaskFact t, TimeZoneInfo? zone = null) =>
+        t.CompletedAt is { } c && DateTimeOffset.TryParse(c, Inv, DateTimeStyles.AssumeUniversal, out var o) ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(o, zone ?? TimeZoneInfo.Local).DateTime) : null;
 
     /// <summary>The finished tasks by completion day, newest first: "Today", "Yesterday", then the date.</summary>
     public static IReadOnlyList<TaskGroup> CompletedGroups(IEnumerable<TaskFact> done, DateOnly today)
@@ -333,10 +337,11 @@ public static class TaskViewLogic
         var today = Day(ctx.Today); var weekEnd = Day(ctx.Today.AddDays(7));
         var query = includeSearch ? s.Q.Trim().ToLowerInvariant() : "";
         var scope = new Dictionary<string, HashSet<string>>();
-        var teamNames = ctx.Teams.Select(t => (t.Id, t.Name)).ToList();
+        var teamNames = ctx.Teams.Select(t => (t.Id, t.Label)).ToList();
         foreach (var id in s.Teams.Where(x => x != "none"))
         {
-            // a team picked in one workspace matches the team of the same name in the others (design §4), each with its own subteams
+            // a team picked in one workspace matches the team of the same name in the others (design §4), each with its own subteams; a subteam's
+            // name includes its parent's, so "Staff › Music" isn't "Youth › Music"
             var ids = TasksAcrossRules.ExpandByName(new[] { id }, teamNames);
             if (s.IncludeSubteams) foreach (var t in ctx.Teams.Where(t => t.ParentId is { } p && ids.Contains(p)).ToList()) ids.Add(t.Id);
             scope[id] = ids;
@@ -351,7 +356,7 @@ public static class TaskViewLogic
             {
                 var hit = s.Assignee.Any(v => v switch
                 {
-                    "me" => t.AssigneeId is not null && t.AssigneeId == ctx.Me,
+                    "me" => Mine(t, ctx),
                     "unassigned" => t.AssigneeId is null,
                     "others" => t.AssigneeId is not null && t.AssigneeId != ctx.Me,
                     _ => t.AssigneeId == v,
@@ -370,7 +375,7 @@ public static class TaskViewLogic
             if (s.Source.Count > 0 && s.Source.Any(v => v == "notes" ? t.PageId is not null : t.PageId is null) == s.SourceNot) return false;
             if (s.Notebooks.Count > 0 && (ctx.Tree?.NotebookOfPage(t.PageId) is { } nb && s.Notebooks.Contains(nb)) == s.NotebookNot) return false;
             if (s.Sections.Count > 0 && (ctx.Tree?.SectionOfPage(t.PageId) is { } sec && s.Sections.Any(v => ctx.Tree.SectionScope(v).Contains(sec))) == s.SectionNot) return false;
-            if (s.Pages.Count > 0 && (t.PageId is null || !s.Pages.Contains(t.PageId))) return false;
+            if (s.Pages.Count > 0 && (t.PageId is not null && s.Pages.Contains(t.PageId)) == s.PageNot) return false;
             if (tagsAny.Count > 0 && !t.TagIds.Any(tagsAny.Contains)) return false;
             if (tagsNone.Count > 0 && t.TagIds.Any(tagsNone.Contains)) return false;
             if (s.Teams.Count > 0)
@@ -429,22 +434,37 @@ public static class TaskViewLogic
     }
 
     /// <summary>The tasks sorted, then grouped: Overdue first, then the others in order, with "No date", "Unassigned", "No team" and "Not on a page" last. Due-date groups
-    /// are Overdue, Today, Later, No date (the lists' own look); <paramref name="perDay"/> makes one group per day (Upcoming).</summary>
+    /// are Overdue, one per day, No date; <paramref name="perDay"/> gives the days Upcoming's headings.</summary>
     public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false, IReadOnlyList<string>? manualOrder = null)
     {
         if (key == TaskGrouping.Place) return PlaceGroups(list, sort, ctx, manualOrder);
         var items = Sorted(list, sort, manualOrder);
         if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList(), Adds: new GroupAdds()) };
         var order = new List<string>();
+        var names = new Dictionary<string, string>();
         var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks, GroupAdds? Adds)>();
-        // a group's Add task inherits its day, assignee or team (the web's groupBy extras); Overdue has no Add task, "Later" spans days so gives none
-        void Add(string k, string title, TaskFact t, bool overdue = false, GroupAdds? adds = null)
+        // a group's Add task inherits its day, assignee or team (the web's groupBy extras); Overdue has no Add task
+        // sortBy: what the group is ordered by when that isn't its key (a name)
+        void Add(string k, string title, TaskFact t, bool overdue = false, GroupAdds? adds = null, string? sortBy = null)
         {
+            if (sortBy is not null) names[k] = sortBy;
             if (!blocks.ContainsKey(k)) { blocks[k] = (title, overdue, new List<TaskItem>(), overdue ? null : adds ?? new GroupAdds()); order.Add(k); }
             blocks[k].Tasks.Add(t.Item);
         }
         var today = Day(ctx.Today);
-        var teams = TaskLogic.Order(ctx.Teams);
+        // teams of the same name in several workspaces are one group (design §4): the first team listed with that label names it
+        var teams = TaskLogic.Order(ctx.Teams).ToList();
+        var teamGroup = new Dictionary<string, int>();
+        if (key == TaskGrouping.Team)
+        {
+            var byLabel = new Dictionary<string, int>();
+            for (var i = 0; i < teams.Count; i++)
+            {
+                var label = TasksAcrossRules.NameKey(teams[i].Label);
+                byLabel.TryAdd(label, i);
+                teamGroup.TryAdd(teams[i].Id, byLabel[label]);
+            }
+        }
         foreach (var t in items)
         {
             switch (key)
@@ -453,34 +473,30 @@ public static class TaskViewLogic
                     if (t.Due is { } d)
                     {
                         if (string.CompareOrdinal(d, today) < 0) Add("!overdue", "Overdue", t, true);
-                        else if (d == today) Add(perDay ? d : "0today", DayTitle(d, ctx.Today), t, adds: new GroupAdds(SetsDue: true, DueDate: d));
-                        else if (perDay) Add(d, UpcomingTitle(d, ctx.Today), t, adds: new GroupAdds(SetsDue: true, DueDate: d));
-                        else Add("5later", "Later", t);
+                        else Add(d, perDay && d != today ? UpcomingTitle(d, ctx.Today) : DayTitle(d, ctx.Today), t, adds: new GroupAdds(SetsDue: true, DueDate: d));
                     }
                     else Add("~none", "No date", t, adds: new GroupAdds(SetsDue: true));
                     break;
                 case TaskGrouping.Assignee:
-                    if (ctx.Members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } m) Add("a" + m.Name + m.Id, m.Name, t, adds: new GroupAdds(SetsAssignee: true, AssigneeId: m.Id));
+                    if (ctx.Members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } m) Add("a" + m.Id, m.Name, t, adds: new GroupAdds(SetsAssignee: true, AssigneeId: m.Id), sortBy: m.Name);
                     else Add("~", "Unassigned", t, adds: new GroupAdds(SetsAssignee: true));
                     break;
                 case TaskGrouping.Priority:
                     Add(t.Priority.ToString(Inv), t.Priority >= 4 ? "No priority" : "Priority " + t.Priority, t);
                     break;
                 case TaskGrouping.Team:
-                    // teams of the same name in several workspaces are one group (design §4): the first team listed with that label names it
-                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var at and >= 0
-                        && teams.ToList().FindIndex(x => TasksAcrossRules.NameKey(x.Label) == TasksAcrossRules.NameKey(teams[at].Label)) is var i and >= 0)
-                        Add("t" + i.ToString("D5", Inv), teams[i].Label, t, adds: new GroupAdds(TeamId: id));
+                    if (t.TeamId is { } id && teamGroup.TryGetValue(id, out var at)) Add("t" + at.ToString("D5", Inv), teams[at].Label, t, adds: new GroupAdds(TeamId: teams[at].Id));
                     else Add("~", "No team", t);
                     break;
                 case TaskGrouping.Page:
-                    if (t.PageId is { } pid && ctx.PageTitle(pid) is { } title) Add("p" + title + pid, title.Length == 0 ? "Untitled" : title, t);
+                    if (t.PageId is { } pid && ctx.PageTitle(pid) is { } title) Add("p" + pid, title.Length == 0 ? "Untitled" : title, t, sortBy: title.Length == 0 ? "Untitled" : title);
                     else Add("~", "Not on a page", t);
                     break;
             }
         }
         static int Rank(string k) => k.StartsWith('!') ? 0 : k.StartsWith('~') ? 2 : 1;
-        return order.OrderBy(k => Rank(k)).ThenBy(k => k, StringComparer.Ordinal)
+        // people and pages by name (people of the same name by id, pages in the order of their first task), the other groups by key
+        return order.OrderBy(k => Rank(k)).ThenBy(k => names.GetValueOrDefault(k, ""), StringComparer.CurrentCulture).ThenBy(k => key == TaskGrouping.Page ? "" : k, StringComparer.Ordinal)
             .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks, Key: k, Adds: blocks[k].Adds)).ToList();
     }
 
@@ -539,14 +555,43 @@ public static class TaskViewLogic
         var all = theirs.ToList();
         var open = all.Where(t => !t.Done).ToList();
         var overdue = open.Count(t => t.Due is { } d && string.CompareOrdinal(d, today) < 0);
-        var done = all.Count(t => t.Done && t.CompletedAt is { } c && DateTimeOffset.TryParse(c, Inv, DateTimeStyles.AssumeUniversal, out var o) && DateOnly.FromDateTime(o.LocalDateTime) > weekAgo);
+        var done = all.Count(t => t.Done && CompletedDay(t, ctx.Zone) is { } d && d > weekAgo);
         return (open.Count, overdue, done);
+    }
+
+    /// <summary>The rows a list has: an undated subtask whose parent is listed shows under it and is no row of its own (the web's ownRows).</summary>
+    public static IReadOnlyList<TaskFact> OwnRows(IReadOnlyList<TaskFact> list)
+    {
+        var listed = list.Select(t => t.Item.Id).ToHashSet();
+        return list.Where(t => !Text.NoteTaskPicks.HiddenUnderParent(t.Item.ParentId, t.Due is not null, listed)).ToList();
+    }
+
+    /// <summary>The panel's counts: how many rows Today (and whether any is overdue), My Tasks and Upcoming open with (the web's baseCount).</summary>
+    public static TaskCounts Counts(IEnumerable<TaskFact> all, TaskContext ctx)
+    {
+        var facts = all.ToList();
+        IReadOnlyList<TaskFact> Rows(TaskViewKind view) => OwnRows(Base(view, facts, ctx));
+        var due = Rows(TaskViewKind.Today);
+        return new TaskCounts(due.Count, due.Any(t => string.CompareOrdinal(t.Due, Day(ctx.Today)) < 0), Rows(TaskViewKind.MyTasks).Count, Rows(TaskViewKind.Upcoming).Count);
+    }
+
+    /// <summary>The numbers on Today: what I completed today, my tasks left, the streak and the last seven days (whoever the completed tasks belong to).</summary>
+    public static TodayStats Stats(IEnumerable<TaskFact> all, TaskContext ctx)
+    {
+        var facts = all.ToList();
+        var days = facts.Where(t => t.Done && ctx.Me is not null && t.CompletedBy == ctx.Me).Select(t => CompletedDay(t, ctx.Zone)).Where(d => d is not null).Select(d => d!.Value).ToList();
+        var done = days.Count(d => d == ctx.Today);
+        var left = facts.Count(t => !t.Done && Mine(t, ctx) && t.Due is { } d && string.CompareOrdinal(d, Day(ctx.Today)) <= 0);
+        var streak = 0;
+        for (var d = days.Contains(ctx.Today) ? ctx.Today : ctx.Today.AddDays(-1); days.Contains(d); d = d.AddDays(-1)) streak++;
+        var week = Enumerable.Range(0, 7).Select(i => days.Contains(ctx.Today.AddDays(i - 6))).ToList();
+        return new TodayStats(done, left, streak, week, done + left == 0 ? 0 : (double)done / (done + left));
     }
 
     /// <summary>My open tasks due today or earlier (the taskbar badge: Apple's AppBadge, the web's dueTodayCount).</summary>
     public static int DueTodayCount(IEnumerable<TaskFact> all, TaskContext ctx)
     {
         var today = Day(ctx.Today);
-        return all.Count(t => !t.Done && t.AssigneeId is not null && t.AssigneeId == ctx.Me && t.Due is { } d && string.CompareOrdinal(d, today) <= 0);
+        return all.Count(t => !t.Done && Mine(t, ctx) && t.Due is { } d && string.CompareOrdinal(d, today) <= 0);
     }
 }

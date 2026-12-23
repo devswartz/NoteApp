@@ -47,7 +47,7 @@ fun TasksPanel(state: AppState, actions: ShellActions, onNotYet: (String) -> Uni
             }
             Box(Modifier.height(10.dp))
             for (list in TaskList.entries) {
-                val active = state.tab == com.notivelo.app.data.Tab.Tasks && state.taskList == list
+                val active = state.tab == com.notivelo.app.data.Tab.Tasks && state.taskList == list && state.openViewId == null
                 val n = buckets.count(list)
                 Row(
                     Modifier.fillMaxWidth().height(32.dp)

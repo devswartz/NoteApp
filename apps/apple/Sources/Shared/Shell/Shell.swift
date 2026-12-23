@@ -20,55 +20,7 @@ final class Shell {
         case settings
     }
 
-    enum TaskList: String, CaseIterable {
-        case today, my, upcoming, all, team
-
-        var title: String {
-            switch self {
-            case .today: return "Today"
-            case .my: return "My Tasks"
-            case .upcoming: return "Upcoming"
-            case .all: return "All tasks"
-            case .team: return "Team"
-            }
-        }
-
-        var icon: String {
-            switch self {
-            case .today: return "sun"
-            case .my: return "inbox"
-            case .upcoming: return "calendar-range"
-            case .all: return "list-checks"
-            case .team: return "users"
-            }
-        }
-
-        /// The line under the title (the web's SUBTITLES; `across`: tasks of more than one workspace show).
-        func subtitle(across: Bool) -> String {
-            switch self {
-            case .today: return "What to do now: overdue and due today, assigned to you."
-            case .my: return across ? "Everything that\u{2019}s yours, by workspace and page, dated or not." : "Everything that\u{2019}s yours, by notebook and page, dated or not."
-            case .upcoming: return "What\u{2019}s coming: your tasks due from tomorrow through the next two weeks."
-            case .all: return across ? "Every task across your workspaces." : "Every task in the workspace."
-            case .team: return across ? "Who\u{2019}s working on what across your workspaces." : "Who\u{2019}s working on what across the workspace."
-            }
-        }
-
-        var subtitle: String { subtitle(across: false) }
-
-        /// Today, Upcoming and My Tasks only show my tasks (a locked Me chip).
-        var lockedMe: Bool { self == .today || self == .upcoming || self == .my }
-
-        /// How the view groups as it opens: by date, by workspace and page (My Tasks), by person (Team), or not.
-        var defaultGroup: TaskGrouping {
-            switch self {
-            case .today, .upcoming: return .due
-            case .my: return .place
-            case .team: return .assignee
-            case .all: return .none
-            }
-        }
-    }
+    typealias TaskList = TaskListKind
 
     enum Menu: Equatable {
         case inbox

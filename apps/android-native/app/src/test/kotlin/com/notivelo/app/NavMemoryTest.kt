@@ -1,5 +1,6 @@
 package com.notivelo.app
 
+import com.notivelo.app.data.AppState
 import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.NavMemory
 import com.notivelo.app.data.NotebookOpen
@@ -7,6 +8,7 @@ import com.notivelo.app.data.Tab
 import com.notivelo.app.data.TaskEdit
 import com.notivelo.app.data.TaskList
 import com.notivelo.app.data.TreeIndex
+import com.notivelo.app.ui.tasks.Json
 import com.notivelo.app.ui.tasks.TaskGrouping
 import com.notivelo.app.ui.tasks.TaskSort
 import com.notivelo.app.ui.tasks.TaskView
@@ -60,7 +62,7 @@ class NavMemoryTest {
         val view = TaskView(q = "launch", priority = setOf(1, 2), sort = TaskSort.Priority, group = TaskGrouping.Assignee)
         val m = NavMemory(
             user = "u1", tab = Tab.Tasks, notebookId = "nb1", phoneNotebookId = "nb1", sectionId = "s1", pageId = "p1",
-            taskList = TaskList.All, everyone = true, openViewId = "v1", view = ViewQuery.encode(view), myGroup = TaskGrouping.Note,
+            taskList = TaskList.All, everyone = true, openViewId = "v1", view = ViewQuery.encode(view, TaskList.All),
             taskWorkspaces = listOf("w1"), lastPages = mapOf("nb1" to "p1", "nb2" to "p2"),
         )
         val back = NavMemory.decode(m.encode())
@@ -76,7 +78,28 @@ class NavMemoryTest {
         val odd = NavMemory.decode("""{"tab":"Nope","taskList":"Gone","myGroup":7}""")!!
         assertEquals(Tab.Notes, odd.tab)
         assertEquals(TaskList.Today, odd.taskList)
-        assertEquals(TaskGrouping.Due, odd.myGroup)
+        assertEquals(TaskView.of(TaskList.Today), odd.applyTasks(AppState()).taskView)
+    }
+
+    /** What version 1 stored: every list shared one view, and only All tasks used its sort, group, search and Status. */
+    private fun old(list: String, myGroup: String = "due", openViewId: String? = null): AppState {
+        val view = """{"filters":{"q":"left over","priority":{"values":["1"],"not":false},"status":"done"},"sort":"title","group":"team"}"""
+        val id = openViewId?.let { ""","openViewId":"$it"""" }.orEmpty()
+        return NavMemory.decode("""{"v":1,"tab":"Tasks","taskList":"$list","myGroup":"$myGroup","view":${Json.str(view)}$id}""")!!.applyTasks(AppState())
+    }
+
+    @Test
+    fun theTasksViewAnOlderVersionStoredStillOpens() {
+        val today = old("Today")
+        assertEquals(TaskView.of(TaskList.Today).copy(priority = setOf(1)), today.taskView)
+        assertEquals(TaskGrouping.Place, old("My").taskView.group)
+        assertEquals(TaskGrouping.Priority, old("My", myGroup = "priority").taskView.group)
+        val all = old("All", openViewId = "v").also { assertEquals("v", it.openViewId) }.taskView
+        assertEquals("left over", all.q)
+        assertEquals(TaskGrouping.Team, all.group)
+        assertEquals(TaskSort.Title, all.sort)
+        // A saved view left behind for another list is not the open one.
+        assertNull(old("Today", openViewId = "v").openViewId)
     }
 
     @Test

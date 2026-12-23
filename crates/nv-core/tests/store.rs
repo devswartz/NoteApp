@@ -288,7 +288,7 @@ fn an_offline_launch_reads_the_stored_copy() {
 }
 
 #[test]
-fn a_database_that_cannot_be_read_is_replaced() {
+fn a_damaged_database_is_set_aside_and_a_new_one_started() {
     let dir = TempDir::new("damaged");
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.db(), [0xAB; 4096]).unwrap();
@@ -297,4 +297,83 @@ fn a_database_that_cannot_be_read_is_replaced() {
     s.reply(200, workspaces());
     core.workspaces().unwrap();
     assert!(core.cached_workspaces().is_some());
+    assert!(core.store_error().is_some());
+    let kept = std::fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().contains(".damaged-"))
+        .expect("the damaged file is kept");
+    assert_eq!(std::fs::read(kept).unwrap(), [0xAB; 4096]);
+}
+
+/// An older build started on a newer build's data (the Store and direct-download Windows apps can
+/// share a folder): the newer file and the unsent edits in it stay.
+#[test]
+fn a_newer_builds_database_is_never_deleted() {
+    let dir = TempDir::new("newer");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    {
+        let store = nv_store::Store::open(dir.db()).unwrap();
+        store.set_account("u1").unwrap();
+        store
+            .put_tree(
+                "w1",
+                &serde_json::from_value(tree(vec![page("p1", false)])).unwrap(),
+            )
+            .unwrap();
+        store
+            .queue_updates("p1", &[b"unsent".to_vec()])
+            .unwrap()
+            .unwrap();
+    }
+    let set_version = |v: u32| {
+        rusqlite::Connection::open(dir.db())
+            .unwrap()
+            .execute(
+                "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
+                [v.to_string()],
+            )
+            .unwrap();
+    };
+    set_version(nv_store::SCHEMA_VERSION + 1);
+    let s = Script::default();
+    let core = signed_in(&s, &dir);
+    assert!(core.store_error().unwrap().contains("schema version"));
+    s.reply(200, workspaces());
+    core.workspaces().unwrap();
+    assert!(core.cached_workspaces().is_some(), "still works offline");
+    s.reply(200, json!({ "ok": true }));
+    core.sign_out();
+    drop(core);
+
+    set_version(nv_store::SCHEMA_VERSION); // the newer build again
+    let core = Core::with_transport(SERVER, Box::new(s.clone()), Some(dir.db()));
+    assert_eq!(core.unsent_pages(), ["p1"]);
+}
+
+/// The last user of this device worked beside a busy file that still has another user's data.
+#[test]
+fn an_offline_start_never_shows_or_sends_another_users_data() {
+    let dir = TempDir::new("offline-other");
+    {
+        let s = Script::default();
+        let core = signed_in(&s, &dir);
+        s.reply(200, workspaces());
+        core.workspaces().unwrap();
+    }
+    let user = |id: &str| User {
+        id: id.into(),
+        email: "b@b.c".into(),
+        name: "Bo".into(),
+        color: "#123456".into(),
+        email_verified: true,
+    };
+    let s = Script::default();
+    let core = Core::with_transport(SERVER, Box::new(s.clone()), Some(dir.db()));
+    core.resume_offline("ref".into(), user("u1"));
+    assert!(core.cached_workspaces().is_some(), "the same user's stays");
+    drop(core);
+    let core = Core::with_transport(SERVER, Box::new(s.clone()), Some(dir.db()));
+    core.resume_offline("ref".into(), user("u2"));
+    assert_eq!(core.cached_workspaces(), None);
 }

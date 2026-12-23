@@ -33,6 +33,7 @@ internal sealed class CheckEmailView : UserControl
         _tick.Tick += (_, _) => { if (--_cooldown <= 0) { _cooldown = 0; _tick.Stop(); } UpdateResend(); };
         Unloaded += (_, _) => _tick.Stop();
         Loaded += (_, _) => { Render(); if (_cooldown > 0) _tick.Start(); _code.Focus(FocusState.Programmatic); };
+        if (Kept.TwiceHook) Loaded += (_, _) => Render();
         ActualThemeChanged += (_, _) => Render();
         AutomationProperties.SetAutomationId(_code, "check-email-code");
         AutomationProperties.SetName(_code, L10n.CheckEmailCodeLabel);
@@ -54,7 +55,7 @@ internal sealed class CheckEmailView : UserControl
 
     private void Render()
     {
-        (_code.Parent as Panel)?.Children.Remove(_code);
+        Kept.Remove(_code);
         _joiningShown = _session.JoiningByInvite;
         var root = new Grid { Background = B("BgSubtle") };
         var col = new StackPanel { Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(16, 24, 16, 24), MaxWidth = 432 };
@@ -83,7 +84,7 @@ internal sealed class CheckEmailView : UserControl
         StyleCode();
         var codeField = new StackPanel { Spacing = 6, Margin = new Thickness(0, 20, 0, 0) };
         codeField.Children.Add(Ui.Text(L10n.CheckEmailCodeLabel, 13, B("Text"), 500));
-        codeField.Children.Add(_code);
+        Kept.Add(codeField, _code);
         card.Children.Add(codeField);
         _confirm = AuthParts.Accent(B, _confirming ? L10n.CheckEmailConfirming : L10n.CheckEmailConfirm, CanConfirm, "check-email-confirm");
         _confirm.Margin = new Thickness(0, 12, 0, 0);

@@ -120,7 +120,7 @@ internal sealed partial class TasksView
 
     // ---- how the view opens, Reset, the open saved view ----
 
-    /// <summary>The saved view open on All tasks, kept per account on this device (AppSettings.LastSavedView) so it reopens after a restart, not only while the app runs.</summary>
+    /// <summary>The saved view that is open, kept per account on this device (AppSettings.LastSavedView) so it reopens after a restart, not only while the app runs.</summary>
     private string? _openedViewId
     {
         get { if (!_openedViewRead) { _openedViewRead = true; _openedViewIdValue = AppSettings.LastSavedView; } return _openedViewIdValue; }
@@ -129,9 +129,18 @@ internal sealed partial class TasksView
     private string? _openedViewIdValue;
     private bool _openedViewRead;
 
-    /// <summary>The saved view open on All tasks: the one opened (or saved) last, or one whose conditions are exactly these; null on the built-in views.</summary>
-    public SavedView? OpenView => View != TaskViewKind.All ? null
-        : (_openedViewId is { } id ? _source.SavedViews.FirstOrDefault(v => v.Id == id) : null) ?? SavedViewRules.Matching(_source.SavedViews, State);
+    /// <summary>The view the open saved view was put on (this run; null: read from the saved view).</summary>
+    private TaskViewKind? _openedOn;
+
+    private TaskViewKind OpenedKind => _openedOn
+        ?? (_openedViewId is { } id && _source.SavedViews.FirstOrDefault(v => v.Id == id) is { } v ? SavedViewRules.BaseOf(v.QueryJson) : TaskViewKind.All);
+
+    /// <summary>The saved view opened (or saved) last, when it belongs on <paramref name="kind"/>.</summary>
+    private SavedView? OpenedOn(TaskViewKind kind) =>
+        _openedViewId is { } id && _source.SavedViews.FirstOrDefault(v => v.Id == id) is { } v && SavedViewRules.BaseOf(v.QueryJson) == kind ? v : null;
+
+    /// <summary>The saved view open on this view: the one opened (or saved) last, or on All tasks one whose conditions are exactly these; null when none.</summary>
+    public SavedView? OpenView => OpenedOn(View) ?? (View == TaskViewKind.All ? SavedViewRules.Matching(_source.SavedViews, State) : null);
 
     /// <summary>How the view opens: a saved view as stored, a built-in view clean (<see cref="TaskViewState.Defaults"/>).</summary>
     public TaskViewState Opened => OpenView is { } v ? SavedViewRules.FromQueryJson(v.QueryJson) : TaskViewState.Defaults(View);
@@ -155,15 +164,16 @@ internal sealed partial class TasksView
         Apply();
     }
 
-    /// <summary>Leaving a saved view for a built-in one: All tasks opens clean again (the web drops what wasn't saved).</summary>
+    /// <summary>Leaving a saved view for a built-in one: the view it was open on is clean again (the web drops what wasn't saved).</summary>
     public void LeaveSavedView()
     {
         if (_openedViewId is null) return;
-        _openedViewId = null;
-        var all = StateOf(TaskViewKind.All);
-        all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
-        all.Calendar = false; all.CalendarWeek = false;
-        AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
+        var kind = OpenedKind;
+        _openedViewId = null; _openedOn = null;
+        var s = StateOf(kind);
+        s.ResetTo(TaskViewState.Defaults(kind));
+        s.Calendar = false; s.CalendarWeek = false;
+        AppSettings.SetTaskView(kind.ToString(), s.ToJson());
     }
 
     /// <summary>May the signed-in user save over this view? Their own; a shared one only as owner or admin (the web's useCanSaveOver).</summary>
@@ -173,11 +183,11 @@ internal sealed partial class TasksView
     private async void SaveOpenView(SavedView v)
     {
         // the query with its base and manual order, the workspaces on screen (a personal view's; a shared one stays in its workspace), list | calendar
-        var json = SavedViewRules.ToSaveJson(State, State.Sort == TaskSort.Manual ? CurrentOrder() : null);
+        var json = SavedViewRules.ToSaveJson(State, State.Sort == TaskSort.Manual ? CurrentOrder() : null, SavedViewRules.BaseKeyOf(v.QueryJson));
         var scope = v.SharedWorkspaceId is null ? TasksAcrossRules.ScopeOf(_source.TaskWorkspaceFilter, _source.Workspaces) : null;
         var err = await _source.ChangeSavedView(v.Id, new SavedViewChange(QueryJson: json, WorkspaceIds: scope, Calendar: State.Calendar, CalendarMode: State.CalendarWeek ? "week" : "month"));
         if (err is not null) { Host?.Toast(err, true); return; }
-        _openedViewId = v.Id;
+        _openedViewId = v.Id; _openedOn = SavedViewRules.BaseOf(v.QueryJson);
         Host?.Toast(L10n.TasksViewSaved);
         Rebuild(); StateChanged?.Invoke();
     }
@@ -201,12 +211,12 @@ internal sealed partial class TasksView
         UIElement? team = null;
         var facts = View == TaskViewKind.Team ? Array.Empty<TaskFact>() : _source.TaskFacts();
         if (View == TaskViewKind.Team) { groups = Array.Empty<TaskGroup>(); team = TeamBody(); }
-        // Upcoming (14 days, a group per day) and My Tasks (by workspace and page) are worked out here, as the web does; the others show the source's lists until changed
-        else if (s.IsDefault && (View is TaskViewKind.Today or TaskViewKind.All || facts.Count == 0)) groups = _source.GetTaskGroups(View);
+        // the lists are worked out here, as the web does; a source without facts (the sample's empty lists) shows its own
+        else if (facts.Count == 0) groups = _source.GetTaskGroups(View);
         else groups = Computed();
         var total = groups.Sum(g => g.Count);
         _listed = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToHashSet();
-        _order = groups.SelectMany(g => g.Tasks).Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).Select(t => t.Id).Distinct().ToList();
+        _order = groups.SelectMany(g => g.Tasks).Where(t => t.Done || !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).Select(t => t.Id).Distinct().ToList();
         _byId = new Dictionary<string, TaskItem>();
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
         _rows.Clear();
@@ -220,7 +230,7 @@ internal sealed partial class TasksView
         UpdateHead();
         if (_count is not null)
         {
-            var of = narrowed ? TaskViewLogic.Filter(TaskViewLogic.Base(View, facts, Context()), TaskViewLogic.LockedFilters(View, opened), Context()).Count : 0;
+            var of = narrowed ? TaskViewLogic.OwnRows(TaskViewLogic.Filter(TaskViewLogic.Base(View, facts, Context()), TaskViewLogic.LockedFilters(View, opened), Context())).Count : 0;
             var text = View == TaskViewKind.Team ? "" : narrowed && total <= of ? L10n.TasksCountOf(total, of) : $"{total} task{(total == 1 ? "" : "s")}";
             _count.Text = text;
             AutomationProperties.SetName(_count, text);
@@ -262,7 +272,7 @@ internal sealed partial class TasksView
         var facts = _source.TaskFacts();
         var open = TaskViewLogic.Base(View, facts, ctx);
         var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, TaskViewLogic.LockedFilters(View, s), ctx);
-        var groups = TaskViewLogic.Grouped(shown, s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, manualOrder: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();
+        var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(shown), s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, manualOrder: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();
         if (View == TaskViewKind.All && s.Status != TaskStatusFilter.Open)
         {
             var done = TaskViewLogic.Filter(facts.Where(t => t.Done), s, ctx).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Select(t => t.Item).ToList();
@@ -297,7 +307,7 @@ internal sealed partial class TasksView
         var open = all.Where(t => !t.Done).ToList();
         if (byTeam)
         {
-            var groups = TaskViewLogic.Grouped(TaskViewLogic.Filter(open, s, ctx), TaskGrouping.Team, TaskSort.Due, ctx);
+            var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(TaskViewLogic.Filter(open, s, ctx)), TaskGrouping.Team, TaskSort.Due, ctx);
             if (groups.Count == 0) root.Children.Add(Ui.Text("No open tasks.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 30, 0, 30); }));
             foreach (var g in groups) root.Children.Add(GroupBlock(g));
             return root;
@@ -345,9 +355,10 @@ internal sealed partial class TasksView
             grid.Children.Add(btn);
         }
         root.Children.Add(grid);
+        var own = TaskViewLogic.OwnRows(TaskViewLogic.Filter(open, s, ctx));
         foreach (var p in people.Where(p => s.TeamFocus is null || s.TeamFocus == p.Id))
         {
-            var rows = TaskViewLogic.Sorted(TaskViewLogic.Filter(Theirs(p).Where(t => !t.Done), s, ctx), TaskSort.Due);
+            var rows = TaskViewLogic.Sorted(own.Where(t => p.Id == "none" ? t.AssigneeId is null : t.AssigneeId == p.Id), TaskSort.Due);
             if (s.TeamFocus is null && rows.Count == 0) continue;
             var g = new TaskGroup(p.Name, rows.Count, false, rows.Select(t => t.Item).ToList());
             var block = GroupBlock(g);

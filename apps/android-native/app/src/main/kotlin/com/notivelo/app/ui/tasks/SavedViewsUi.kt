@@ -52,17 +52,17 @@ fun AppState.canShareViews(): Boolean = shareTarget() != null
 /** The views listed now: every personal view, and the shared views of the workspaces in the filter. */
 fun AppState.listedViews(): List<SavedViewInfo> = savedViews.filter { TasksAcross.listed(it, taskWorkspaces) }
 
-/** The saved view All tasks shows: the one it was opened from, else one the filters match exactly (never "nothing set"). */
+/** The saved view on screen: the one that was opened, else one whose list and setup match exactly (never a list with nothing changed). */
 fun AppState.currentView(): SavedViewInfo? {
-    if (taskList != TaskList.All) return null
-    savedViews.firstOrNull { it.id == openViewId }?.let { return it }
-    if (ViewQuery.isPlain(taskView)) return null
-    return listedViews().firstOrNull { ViewQuery.same(ViewQuery.decode(it.queryJson, taskView), taskView) && !viewEdited(it) }
+    savedViews.firstOrNull { it.id == openViewId && ViewQuery.baseOf(it.queryJson) == taskList }?.let { return it }
+    if (ViewQuery.isPlain(taskView, taskList)) return null
+    return listedViews().firstOrNull { !viewEdited(it) }
 }
 
-/** What is on screen differs from what the view saved: its filters, its workspaces, or list / calendar (week / month). */
+/** What is on screen differs from what the view saved: its list, its filters, its workspaces, or list / calendar (week / month). */
 fun AppState.viewEdited(v: SavedViewInfo): Boolean =
-    !ViewQuery.same(ViewQuery.decode(v.queryJson, taskView), taskView) ||
+    ViewQuery.baseOf(v.queryJson) != taskList ||
+        !ViewQuery.same(ViewQuery.decode(v.queryJson), taskView) ||
         TasksAcross.scopeDiffers(v, taskWorkspaces, workspaces) ||
         TasksAcross.presentationDiffers(v, tasksCalendar, calendar.mode)
 
@@ -161,7 +161,7 @@ fun SavedViewRows(state: AppState, actions: ShellActions, onPicked: () -> Unit) 
 
 /**
  * The Tasks ribbon's Views group: Saved views (My views, then Shared in X; for the open view "Update" when what is on screen changed,
- * and "Delete") and Save view (All tasks, when the filters are not a saved view yet).
+ * and "Delete") and Save view (when what is on screen differs from how the list starts and is not a saved view yet).
  */
 @Composable
 fun SavedViewButtons(
@@ -199,6 +199,6 @@ fun SavedViewButtons(
             }
         }
     }
-    button(Ic.bookmarkPlus, state.taskList == TaskList.All && current == null && !ViewQuery.isPlain(state.taskView), false, false) { saving = true }
+    button(Ic.bookmarkPlus, current == null && !ViewQuery.isPlain(state.taskView, state.taskList), false, false) { saving = true }
     if (saving) SaveViewDialog(state, { name, shareIn -> saving = false; actions.saveView(name, shareIn) }) { saving = false }
 }

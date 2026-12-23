@@ -108,9 +108,9 @@ internal sealed partial class CoreNotesSource
         if (ws is null) return;
         try
         {
-            var fresh = await _session.CallAsync(c => c.Tasks(ws));
+            var (fresh, details) = await _session.CallAsync(c => TasksWithDetails(c, ws));
             if (_disposed) return;
-            SetWorkspaceTasks(ws, fresh); _tasksVersion++; Raise();
+            SetWorkspaceTasks(ws, fresh, details); _tasksVersion++; Raise();
         }
         catch (Exception) { }
     }

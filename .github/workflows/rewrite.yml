@@ -4,11 +4,14 @@ name: Rewrite
 #   editor suite   the editor scenarios (tests/editor/scenarios) against today's TipTap editor,
 #                  headless in Chromium (tests/editor/run-tiptap.ts). nv-editor runs the same
 #                  scenarios in Rust (rust.yml).
+#   task cases     tests/contracts/task-views.json is the same file as on main (scripts/check-task-cases.mjs).
 on:
   push:
     branches: ['rewrite/**']
     paths:
       - 'tests/editor/**'
+      - 'tests/contracts/**'
+      - 'scripts/check-task-cases.mjs'
       - 'src/editor/**'
       - 'src/styles/**'
       - 'shared/**'
@@ -73,3 +76,11 @@ jobs:
           node -e "$probe" || { echo "::error::Chromium does not launch on ${RUNNER_NAME:-?}: its system packages are missing (install once as root: npx playwright install-deps chromium)"; exit 1; }
 
       - run: node --import tsx tests/editor/run-tiptap.ts
+
+      # The shared task-view cases (tests/contracts/README.md) are changed on main and copied here. Runs also when the editor suite failed.
+      # The fetch is here, in the job's own checkout: the script never changes a repository.
+      - name: Task-view cases match main
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch --quiet --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          node scripts/check-task-cases.mjs

@@ -97,6 +97,12 @@ impl Core {
             color: user.color,
             email_verified: user.email_verified,
         };
+        // Before the session is there: nothing of another user kept here is shown, or sent as this one.
+        if self.api.session_refresh_token().is_none() {
+            if let Some(store) = &self.store {
+                let _ = store.set_account(&user.id);
+            }
+        }
         self.api.resume_unchecked(&refresh_token, user);
     }
 

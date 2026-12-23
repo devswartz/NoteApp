@@ -30,7 +30,7 @@ ARM64 Windows builds are cross-compiled on x64, so there is no ARM64 runner.
 | `apple-dev-cert.yml` | `create` | `xcode-27` | notivelo-mac, xcode-26 | – |
 | `apple-native.yml` | `apple` | `xcode-27` | notivelo-mac, xcode-26 | feature-branch builds stay opt-in (`[apple]` / `[testflight]`) |
 | `bdd.yml` | `web`, `summary` / `windows` / `apple` / `android` | `ubuntu-latest` / `windows-latest` / `xcode-27` / `ubuntu-latest` | notivelo-linux / notivelo-win-ui / notivelo-mac / notivelo-linux+kvm | Windows only in a dispatched run (manual only, see below) |
-| `ci.yml` | all | `ubuntu-latest` | notivelo-linux | fork guard; Docker image/builder prune |
+| `ci.yml` | all | `ubuntu-latest` | notivelo-linux | fork guard; `runner-cleanup` after the Docker build |
 | `desktop.yml` (legacy Tauri) | `build` mac / win, `release` | `macos-15` / `windows-latest` / `ubuntu-latest` | notivelo-mac / notivelo-win / notivelo-linux | unchanged: version tags and dispatch |
 | `licences.yml` | all | `NV_RUNNER_LINUX` or `ubuntu-latest` | notivelo-linux | feature-branch pushes no longer depend on the variable |
 | `mac-app-store.yml` | `mas` | `macos-15` | notivelo-mac, xcode-26 | unchanged: **already version tags and dispatch only** |
@@ -235,7 +235,9 @@ hand when it matters.
 - The four runners also share the host's network, so a job that starts the test servers (`ci.yml` e2e shards, `bdd.yml`
   web) first runs `scripts/ci/e2e-ports.sh`: each runner gets its own block of ports, from the letter its name ends with
   (4317 + 10 x (a=0, b=1, ...); `E2E_PORT`, `BDD_PORT`). A new runner on this host needs a name ending in an unused letter.
-- Enough disk for Docker images. `ci.yml` and `publish.yml` prune images older than 24 h and build cache older than 7 days.
+- Enough disk for Docker images. The jobs that build one (`ci.yml` docker, `publish.yml`, `site.yml`) end with
+  `.github/actions/runner-cleanup`, which removes old leftovers. Never run `docker image prune` or `docker system prune` while jobs
+  run, not even with a filter: it breaks their pulls and loads (docs/ci/runner-cleanup.md).
 
 ### Mac (buildmac2014: `notivelo-mac` = buildmac2014-ui, `notivelo-mac-build` = ghrunner; they share one small disk)
 

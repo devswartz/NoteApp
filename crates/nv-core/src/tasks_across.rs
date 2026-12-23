@@ -874,7 +874,7 @@ impl Core {
         patch: Option<&Value>,
     ) -> Result<TaskBulkOutcome, CoreError> {
         self.send_queued_quietly();
-        if self.unsent_task_changes() > 0 {
+        if self.task_changes_waiting() {
             return Err(CoreError::Network {
                 message: "earlier task changes are still waiting".into(),
             });

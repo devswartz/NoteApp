@@ -7,7 +7,6 @@ import com.notivelo.app.tasks.TaskFixtures.today
 import com.notivelo.app.ui.tasks.MemberStats
 import com.notivelo.app.ui.tasks.TeamStats
 import java.time.Instant
-import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -28,7 +27,7 @@ class TeamStatsTest {
 
     @Test
     fun teamListsEveryOpenTaskWithoutACount() {
-        val b = TaskBuckets(listOf(task("a", assignee = "sam"), task("b"), task("c", done = true)), "me", today, ZoneId.of("UTC"))
+        val b = TaskBuckets(listOf(task("a", assignee = "sam"), task("b"), task("c", done = true)), "me", today) { null }
         assertEquals(listOf("a", "b"), b.list(TaskList.Team).map { it.id })
         assertEquals(0, b.count(TaskList.Team))
     }

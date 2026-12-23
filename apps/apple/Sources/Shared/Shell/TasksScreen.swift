@@ -82,66 +82,23 @@ enum Due {
     }
 }
 
-/// The task lists' starting sets and counts (the web's `inBase` and `baseCount`): Today is mine due today or earlier,
-/// Upcoming mine due tomorrow through 14 days ahead, My Tasks all of mine, All tasks and Team everything.
+/// The built-in views' starting sets and the numbers beside them, over `tasks` (`TaskRules`).
 struct TaskBuckets {
-    let tasks: [CoreTask]
-    let session: SessionModel
+    private let tasks: [CoreTask]
+    private let rules: TaskRules<CoreTask>
 
-    private var me: String? { session.shownUser?.id }
-    private var open: [CoreTask] { tasks.filter { !session.isDone($0) && !$0.locked } }
-    private var mine: [CoreTask] { open.filter { session.isMine($0) } }
-
-    var overdue: Int { mine.filter { (Due.days($0.dueDate) ?? 0) < 0 && $0.dueDate != nil }.count }
-
-    /// Subtasks without a date sit under their parent, not in a row of their own (the web's `ownRows`).
-    static func ownRows(_ list: [CoreTask]) -> [CoreTask] {
-        let shown = Set(list.map(\.id))
-        return list.filter { t in t.parentId == nil || t.dueDate != nil || !shown.contains(t.parentId!) }
+    init(tasks: [CoreTask], session: SessionModel) {
+        self.tasks = tasks
+        rules = session.taskRules
     }
 
-    func list(_ l: Shell.TaskList, everyone: Bool = false) -> [CoreTask] {
-        let today = SessionModel.todayString
-        switch l {
-        case .today: return mine.filter { ($0.dueDate ?? "9999") <= today }
-        case .my: return mine
-        case .upcoming:
-            let last = TaskViewModel.upcomingDays.last ?? today
-            return mine.filter { guard let d = $0.dueDate else { return false }; return d > today && d <= last }
-        case .all, .team: return open
-        }
-    }
+    /// My open tasks due before today.
+    var overdue: Int { list(.today).filter { t in t.dueDate.map { $0 < rules.clock.today } ?? false }.count }
 
-    /// What the view lists as it opens (each task once).
-    func count(_ l: Shell.TaskList) -> Int {
-        switch l {
-        case .all, .team: return 0
-        default: return Self.ownRows(list(l)).count
-        }
-    }
+    func list(_ l: Shell.TaskList) -> [CoreTask] { rules.starting(l, tasks) }
 
-    /// My completions per day (the web's `productivity`: completed by me, by local day), keyed yyyy-MM-dd.
-    private var perDay: [String: Int] {
-        var out: [String: Int] = [:]
-        for t in tasks {
-            guard session.isDone(t), let at = t.completedAt, let d = Due.instant(at) else { continue }
-            if let by = session.details[t.id]?.completedBy { if by != me { continue } } else if t.assigneeId != me { continue }
-            out[SessionModel.dayString(d), default: 0] += 1
-        }
-        return out
-    }
-
-    var doneToday: Int { perDay[SessionModel.todayString] ?? 0 }
-
-    /// Days in a row (ending today, or yesterday while nothing is done yet today) with a completion; and the last seven days, oldest first.
-    var progress: (streak: Int, week: [Int]) {
-        let days = perDay
-        func day(_ offset: Int) -> String { SessionModel.dayString(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()) }
-        var streak = 0
-        var offset = days[day(0)] != nil ? 0 : -1
-        while days[day(offset)] != nil, streak < 400 { streak += 1; offset -= 1 }
-        return (streak, (0..<7).map { days[day($0 - 6)] ?? 0 })
-    }
+    /// What the view lists as it opens (each task once); All tasks and Team show no number.
+    func count(_ l: Shell.TaskList) -> Int { l == .all || l == .team ? 0 : rules.count(l, tasks) }
 }
 
 /// Today / Upcoming / My Tasks / All tasks / Team (LOOK.md 4.10; tasks-page.md §3–4): the header, the filter bar, the

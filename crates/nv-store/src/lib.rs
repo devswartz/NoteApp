@@ -18,6 +18,8 @@
 //!   creates, edits and deletes made while the server couldn't be reached, in order, replayed by
 //!   the Core. A change to a task on a page is kept only when a stored tree shows the page
 //!   unlocked (its title is the user's text); `put_tree` drops those of pages now locked.
+//! - **Changes the server refused** stay queued, parked, until they are retried or given up; what
+//!   they made on this device stays too, over any refetch (`refused.rs`).
 //! - Tasks are stored as the server sent them, except **tasks on a page a stored tree shows
 //!   locked**: those are redacted before they are written (`redact_locked_task`: title "Locked
 //!   task", no text, no tags, `locked: true`, as the server's `redactTask` does). The server
@@ -32,26 +34,54 @@
 //!
 //! Records are JSON columns (the `nv-api` types) keyed by id and workspace. The schema has a
 //! version (`SCHEMA_VERSION`) and explicit upgrade steps (`UPGRADES`): a database from an older
-//! app is upgraded in place on open; one from a newer app is refused (`StoreError::TooNew`), and
-//! since the store is only a cache the caller can delete the file and start again.
+//! app is upgraded in place on open; one from a newer app is refused (`StoreError::TooNew`) and
+//! never written to. The store is *not* only a cache: `outbox`, `task_ops` and `tree_ops` hold
+//! the only copy of changes the server has not seen. So a file that can't be used is never
+//! deleted (`open_safely`, `files.rs`; read the rule at `SCHEMA_VERSION` before changing it).
 //!
 //! Every write is one transaction. Deleted rows are overwritten on disk (`secure_delete`). The
 //! last write that failed is kept (`last_error`) and printed to stderr, for diagnostics: callers
 //! treat the store as a cache and carry on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use nv_api::{
     BatchAction, NewTask, Notebook, PageMeta, PlaceTo, Section, Task, TrashedPage, Tree, Workspace,
 };
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The schema version this build writes. Add an upgrade step to `UPGRADES` with every bump.
+///
+/// # Rule: a new format gets a new file name
+///
+/// Every app released with schema 5 or lower and without `open_safely` **deletes** a database
+/// whose version it doesn't know, with the edits waiting in it. Those apps can't be changed, and
+/// an older one can meet a newer one's file: the Microsoft Store and direct-download Windows apps
+/// can share a data folder, and any app can be downgraded. So no version above
+/// `LAST_SHARED_FORMAT` may ever be written to the file name the apps pass in
+/// (`notivelo-<host>.sqlite`, `notivelo.db`). To make schema N (6 or higher):
+///
+/// 1. Open `files::format_path(path, N)` (`notivelo-<host>.vN.sqlite`) as the main file, never
+///    `path` itself. Older apps don't look for that name.
+/// 2. When it doesn't exist yet, move once: copy the newest older file with SQLite (`VACUUM INTO`
+///    a temporary name in the same folder; a plain file copy misses the write-ahead log), upgrade
+///    the copy, then rename it to the vN name. A crash before the rename just starts over. The
+///    copy has the queued changes, so record them as taken over (step 3's marker) in the copy
+///    before the rename.
+/// 3. Leave the old file in its own format: never upgrade it in place. An older app may still use
+///    it, and queue new changes in it, so take those over at every open
+///    (`Store::adopt_queued`: each change exactly once), but don't delete that file while an app
+///    that uses it may be installed.
+///
+/// `a_new_format_needs_a_new_file_name` fails when the version is raised without this.
 pub const SCHEMA_VERSION: u32 = 5;
+
+/// The last format kept under the file name the apps pass in (see `SCHEMA_VERSION`). Never raise it.
+pub const LAST_SHARED_FORMAT: u32 = 5;
 
 /// One step per version: `UPGRADES[n]` takes a database from version `n` to `n + 1`.
 const UPGRADES: &[fn(&Transaction) -> rusqlite::Result<()>] = &[
@@ -249,6 +279,8 @@ pub struct QueuedTaskOp {
     pub workspace_id: String,
     pub task_id: String,
     pub op: TaskOp,
+    /// Why the server refused it; such a change is kept but not sent (`refused.rs`).
+    pub refused: Option<String>,
 }
 
 #[derive(Debug)]
@@ -302,6 +334,23 @@ pub struct PageDoc {
 pub struct Store {
     conn: Mutex<Connection>,
     last_error: Mutex<Option<String>>,
+    /// The database file; None in memory.
+    path: Option<PathBuf>,
+    /// The file the app named (`open_safely`); `path` is another one when that can't be used.
+    main: Option<PathBuf>,
+}
+
+/// How long to wait for another process that has the file locked.
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[cfg(not(test))]
+fn busy_timeout() -> std::time::Duration {
+    BUSY_TIMEOUT
+}
+/// Short in this crate's tests, except where one asks for the real time.
+#[cfg(test)]
+fn busy_timeout() -> std::time::Duration {
+    tests::BUSY.get()
 }
 
 fn now_ms() -> i64 {
@@ -397,6 +446,7 @@ fn redact_stored_tasks(tx: &Transaction, workspace_id: Option<&str>) -> Result<(
 }
 
 fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> {
+    let kept = refused::kept_nodes(tx, workspace_id)?;
     tx.execute("DELETE FROM nodes WHERE workspace_id = ?1", [workspace_id])?;
     let mut insert = tx.prepare(
         "INSERT OR REPLACE INTO nodes (kind, id, workspace_id, ord, locked, json)
@@ -445,6 +495,7 @@ fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> 
         ])?;
     }
     drop(insert);
+    kept.put_back(tx, workspace_id)?;
     // Documents stored before their page was in a tree now belong to this workspace.
     tx.execute(
         "UPDATE page_docs SET workspace_id = ?1 WHERE page_id IN
@@ -481,6 +532,7 @@ fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> 
 }
 
 fn put_tasks_in(tx: &Transaction, workspace_id: &str, tasks: &[Task]) -> Result<()> {
+    let kept = refused::kept_tasks(tx, workspace_id)?;
     tx.execute("DELETE FROM tasks WHERE workspace_id = ?1", [workspace_id])?;
     let mut insert = tx.prepare(
         "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
@@ -493,6 +545,7 @@ fn put_tasks_in(tx: &Transaction, workspace_id: &str, tasks: &[Task]) -> Result<
         insert.execute(params![workspace_id, t.id, i as i64, json])?;
     }
     drop(insert);
+    refused::put_back_tasks(tx, workspace_id, &kept, tasks.len())?;
     mark_stored(tx, "tasks", workspace_id)?;
     Ok(())
 }
@@ -583,7 +636,13 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     if found == SCHEMA_VERSION {
         return Ok(());
     }
-    let tx = conn.transaction()?;
+    // Another process may be creating or upgrading it too: wait for that, then look again.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let found = schema_version(&tx)?;
+    if found >= SCHEMA_VERSION {
+        drop(tx);
+        return migrate(conn);
+    }
     for step in &UPGRADES[found as usize..SCHEMA_VERSION as usize] {
         step(&tx)?;
     }
@@ -596,29 +655,34 @@ fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 impl Store {
-    /// Open (or create) the database at `path` and upgrade it to this build's schema.
+    /// Open (or create) the database at `path` and upgrade it to this build's schema. A database
+    /// from a newer app is refused without writing to it. The apps open with `open_safely`.
     pub fn open(path: impl AsRef<Path>) -> Result<Store> {
-        let conn = Connection::open(path)?;
-        // WAL: readers don't wait for a writer. Returns the new mode as a row.
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        Store::setup(conn)
-    }
-
-    /// Open the database at `path`; if it can't be used (written by a newer app, or damaged),
-    /// delete it and start an empty one. Everything in it is a copy of the server's, so nothing is lost.
-    pub fn open_or_reset(path: impl AsRef<Path>) -> Result<Store> {
         let path = path.as_ref();
-        match Store::open(path) {
-            Ok(s) => Ok(s),
-            Err(_) => {
-                for ext in ["", "-wal", "-shm"] {
-                    let mut p = path.as_os_str().to_owned();
-                    p.push(ext);
-                    let _ = std::fs::remove_file(p);
-                }
-                Store::open(path)
-            }
+        // Read-only first: closing a writable connection would already fold the newer app's
+        // write-ahead log into its file.
+        if let Some(found) = files::peek_version(path)?.filter(|v| *v > SCHEMA_VERSION) {
+            return Err(StoreError::TooNew {
+                found,
+                supported: SCHEMA_VERSION,
+            });
         }
+        let conn = Connection::open(path)?;
+        // Before the first statement: another process may be using the file.
+        conn.busy_timeout(busy_timeout())?;
+        // WAL: readers don't wait for a writer. Returns the new mode as a row.
+        // SQLite doesn't wait by itself here while another process creates the file.
+        let end = Instant::now() + busy_timeout();
+        while let Err(e) = conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())) {
+            let e = StoreError::from(e);
+            if !files::is_busy(&e) || Instant::now() >= end {
+                return Err(e);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let mut store = Store::setup(conn)?;
+        store.path = Some(path.to_path_buf());
+        Ok(store)
     }
 
     /// A store that lives only as long as this value (tests, or no database path).
@@ -628,11 +692,13 @@ impl Store {
 
     fn setup(mut conn: Connection) -> Result<Store> {
         conn.pragma_update(None, "secure_delete", "ON")?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.busy_timeout(busy_timeout())?;
         migrate(&mut conn)?;
         Ok(Store {
             conn: Mutex::new(conn),
             last_error: Mutex::new(None),
+            path: None,
+            main: None,
         })
     }
 
@@ -683,11 +749,20 @@ impl Store {
     pub fn set_account(&self, user_id: &str) -> Result<bool> {
         let current = self.account()?;
         if current.as_deref() == Some(user_id) {
+            if self.account_in_doubt() {
+                self.write(|tx| {
+                    tx.execute("DELETE FROM meta WHERE key = ?1", [files::NEWER_SIGN_IN])?;
+                    Ok(())
+                })?;
+            }
             return Ok(false);
         }
         let cleared = current.is_some();
         if cleared {
-            self.clear()?;
+            self.clear_rows(None)?;
+            if let Some(path) = &self.path {
+                files::remove_set_aside(path);
+            }
         }
         self.write(|tx| {
             tx.execute(
@@ -696,7 +771,28 @@ impl Store {
             )?;
             Ok(())
         })?;
+        // This user's changes may wait in a file used while this one couldn't be opened.
+        if let Some(main) = self
+            .main
+            .as_ref()
+            .filter(|m| self.path.as_ref() == Some(*m))
+        {
+            self.adopt_all(main);
+        }
         Ok(cleared)
+    }
+
+    /// Someone else signed in after `account` did, while this file couldn't be used. Until
+    /// `set_account` says who it is now, don't show what is stored.
+    pub fn account_in_doubt(&self) -> bool {
+        self.conn()
+            .query_row(
+                "SELECT 1 FROM meta WHERE key = ?1",
+                [files::NEWER_SIGN_IN],
+                |_| Ok(()),
+            )
+            .optional()
+            .is_ok_and(|r| r.is_some())
     }
 
     /// A small value the core keeps for the account (`app:<name>`, e.g. the last Catch up
@@ -995,7 +1091,8 @@ impl Store {
 
     /// Keep a task change until the server has it; returns its key. A change to a task on a
     /// page (`page_id`) is refused (None, nothing kept) unless a stored tree shows that page
-    /// unlocked.
+    /// unlocked. A new edit of a task whose create the server refused also corrects that create
+    /// and lets it be sent again.
     pub fn queue_task_op(
         &self,
         workspace_id: &str,
@@ -1009,6 +1106,9 @@ impl Store {
                     return Ok(None);
                 }
             }
+            if let TaskOp::Update { patch } = op {
+                refused::correct_create(tx, None, task_id, patch)?;
+            }
             tx.execute(
                 "INSERT INTO task_ops (workspace_id, task_id, page_id, op, queued_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1018,28 +1118,33 @@ impl Store {
         })
     }
 
-    /// Every queued task change, oldest first. One that can't be read is left out.
+    /// Every queued task change, oldest first, refused ones too (`refused`). One that can't be
+    /// read is left out.
     pub fn task_ops(&self) -> Result<Vec<QueuedTaskOp>> {
         let conn = self.conn();
-        let mut st =
-            conn.prepare("SELECT seq, workspace_id, task_id, op FROM task_ops ORDER BY seq")?;
+        let mut st = conn.prepare(
+            "SELECT seq, workspace_id, task_id, op, json_extract(op, '$._refused')
+             FROM task_ops ORDER BY seq",
+        )?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (seq, workspace_id, task_id, op) = row?;
+            let (seq, workspace_id, task_id, op, refused) = row?;
             if let Ok(op) = from_json(&op) {
                 out.push(QueuedTaskOp {
                     seq,
                     workspace_id,
                     task_id,
                     op,
+                    refused,
                 });
             }
         }
@@ -1052,7 +1157,7 @@ impl Store {
         self.write(|tx| Ok(tx.execute("DELETE FROM task_ops WHERE seq = ?1", [seq])? > 0))
     }
 
-    /// The server has this task change (or refused it for good): forget it.
+    /// The server has this task change: forget it.
     pub fn unqueue_task_op(&self, seq: i64) -> Result<()> {
         self.write(|tx| {
             tx.execute("DELETE FROM task_ops WHERE seq = ?1", [seq])?;
@@ -1150,8 +1255,24 @@ impl Store {
         })
     }
 
-    /// Delete everything (sign-out). The schema stays; so does nothing else.
+    /// Delete everything (sign-out), damaged files set aside earlier included: they hold the
+    /// account's text too. The schema stays; so does nothing else.
     pub fn clear(&self) -> Result<()> {
+        let account = self.account()?;
+        // The app's other files first (files.rs). One that can't be opened now is cleared later.
+        let all = match &self.main {
+            Some(main) => self.clear_other_files(main, account.as_deref()),
+            None => true,
+        };
+        self.clear_rows(account.as_deref().filter(|_| !all))?;
+        if let Some(path) = &self.path {
+            files::remove_set_aside(path);
+        }
+        Ok(())
+    }
+
+    /// Empty this database; `note_sign_out`: the account to clear from another file later.
+    fn clear_rows(&self, note_sign_out: Option<&str>) -> Result<()> {
         self.write(|tx| {
             tx.execute_batch(
                 "DELETE FROM workspaces;
@@ -1164,8 +1285,14 @@ impl Store {
                  DELETE FROM feed;
                  DELETE FROM stored;
                  DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces') OR key LIKE 'app:%';",
+                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces', 'newer_sign_in') OR key LIKE 'app:%';",
             )?;
+            if let Some(account) = note_sign_out {
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    [format!("signed_out:{account}"), now_ms().to_string()],
+                )?;
+            }
             Ok(())
         })?;
         // Push the deletions out of the write-ahead log too (no-op for an in-memory store).
@@ -1273,6 +1400,8 @@ impl Store {
 }
 
 mod feed;
+mod files;
+mod refused;
 pub use feed::{
     AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,
     FeedPage, NodeKind, QueuedTreeOp, TreeOp,

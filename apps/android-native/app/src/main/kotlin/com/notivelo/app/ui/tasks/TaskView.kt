@@ -3,19 +3,21 @@ package com.notivelo.app.ui.tasks
 import androidx.compose.runtime.Immutable
 import com.notivelo.app.data.Due
 import com.notivelo.app.data.TaskEdit
-import com.notivelo.app.data.TaskGroup
+import com.notivelo.app.data.TaskList
+import com.notivelo.app.data.TasksAcross
 import com.notivelo.core.Task
 import com.notivelo.core.TaskDetail
 import com.notivelo.core.TaskTag
 import com.notivelo.core.TaskTeam
 import com.notivelo.core.Tree
 import com.notivelo.core.WorkspaceMember
+import java.text.Collator
 import java.time.LocalDate
 
 /*
  * How the task views are filtered, sorted and grouped: the web's `taskViews.ts` / `taskViewState.ts` and the Apple app's
- * `TaskViewState`, as one immutable value in `AppState.taskView`. Filters apply to every view (the views other than All tasks
- * are always open tasks); Status, Sort and search apply to All tasks; Group to All tasks and My Tasks.
+ * `TaskViewState`, as one immutable value in `AppState.taskView`. Filters, search, sort, group and Completed apply to every view;
+ * what a view starts with is [TaskView.of], what it shows is ViewContents.kt.
  */
 
 enum class TaskStatusFilter(val key: String, val label: String) { Open("open", "Open"), Done("done", "Completed"), Any("any", "All") }
@@ -30,19 +32,20 @@ enum class TaskSort(val key: String, val label: String) {
 }
 
 enum class TaskGrouping(val key: String, val label: String) {
-    None("none", "None"), Due("due", "Due date"), Assignee("assignee", "Assignee"), Team("team", "Team"), Note("note", "Page"), Priority("priority", "Priority"),
+    None("none", "None"), Due("due", "Due date"), Assignee("assignee", "Assignee"), Team("team", "Team"), Note("note", "Page"), Place("place", "Workspace & page"), Priority("priority", "Priority"),
 }
 
 enum class FilterKind(val label: String, val negatable: Boolean) {
     Status("Status", false), Assignee("Assignee", true), AssignedBy("Assigned by", true), Tags("Tags", false), NoTags("Without tags", false),
     Team("Team", true), Priority("Priority", true), Due("Due", false), Source("Source", true), Notebook("Notebook", true), Section("Section", true),
-    /** One page's tasks: set by the note's Task menu ("Open in Tasks", the web's `?page=`), not in the filter menus. */
-    Page("Page", false),
+    /** One page's tasks: set by the note's Task menu ("Open in Tasks", the web's `?page=`) or a saved view, not in the filter menus. */
+    Page("Page", true),
 }
 
 /**
  * One heading and its rows. [date]: the day it stands for; [canAdd]: "Add task" under it (with that day). The group's "Add task" also
  * starts with what the group stands for (TaskRow.tsx `InlineAdd`): its person [assigneeId] or [unassigned], and its team [teamId].
+ * [workspaceId], [workspace]: the workspace the group stands under ("Workspace & page"), with a heading of its own over its first group.
  */
 class TaskBlock(
     val key: String,
@@ -54,9 +57,11 @@ class TaskBlock(
     val assigneeId: String? = null,
     val unassigned: Boolean = false,
     val teamId: String? = null,
+    val workspaceId: String? = null,
+    val workspace: String? = null,
 ) {
     /** The same group with other rows (manual order). */
-    fun withTasks(rows: List<Task>) = TaskBlock(key, title, overdue, date, canAdd, rows, assigneeId, unassigned, teamId)
+    fun withTasks(rows: List<Task>) = TaskBlock(key, title, overdue, date, canAdd, rows, assigneeId, unassigned, teamId, workspaceId, workspace)
 }
 
 /** What filtering and grouping read besides the tasks. */
@@ -70,6 +75,8 @@ class TaskContext(
     val tags: List<TaskTag> = emptyList(),
     /** The workspace chips that are on (empty: every workspace). */
     val workspaces: Set<String> = emptySet(),
+    /** Every workspace's id and name, in the workspace list's order. */
+    val workspaceNames: List<Pair<String, String>> = emptyList(),
 )
 
 @Immutable
@@ -97,8 +104,8 @@ data class TaskView(
     val q: String = "",
     val sort: TaskSort = TaskSort.Due,
     val group: TaskGrouping = TaskGrouping.None,
-    /** My Tasks: by date (the day groups), page or priority. */
-    val myGroup: TaskGrouping = TaskGrouping.Due,
+    /** The finished tasks too, under the list ("Completed"). */
+    val showCompleted: Boolean = false,
     /** A saved view's manual order (its query's `order`: top-level task ids), used when [sort] is Manual. */
     val order: List<String> = emptyList(),
 ) {
@@ -120,7 +127,7 @@ data class TaskView(
     /** The conditions that are on (search text is separate). */
     val activeKinds: List<FilterKind> get() = FilterKind.entries.filter { isOn(it) }
 
-    /** The conditions other than Status (the views other than All tasks are always open). */
+    /** The conditions other than Status. */
     val activeFilters: List<FilterKind> get() = activeKinds.filter { it != FilterKind.Status }
 
     fun negate(kind: FilterKind, on: Boolean) = copy(negated = if (on) negated + kind else negated - kind)
@@ -189,8 +196,8 @@ data class TaskView(
         val weekEnd = ctx.today.plusDays(7).toString()
         val query = if (includeSearch) q.trim().lowercase() else ""
         // Tags and teams match by name across the selected workspaces (§4): a stored id stands for every id of that name; a team
-        // with the same name in two workspaces matches its own subteams in each.
-        val teamNames = ctx.teams.map { it.id to it.name }
+        // matches by its full name ("Sales › North"), so a subteam is never the same-named one of another team.
+        val teamNames = ctx.teams.map { it.id to TaskEdit.teamLabel(it, ctx.teams) }
         val scope = teams.filter { it != "none" }.associateWith { id ->
             val same = com.notivelo.app.data.TasksAcross.expandByName(listOf(id), teamNames)
             if (includeSubteams) same + ctx.teams.filter { it.parentId != null && it.parentId in same }.map { it.id } else same
@@ -217,7 +224,7 @@ data class TaskView(
             if (query.isNotEmpty() && !t.title.lowercase().contains(query) && !t.description.lowercase().contains(query)) return@filter false
             val ok = hit(FilterKind.Assignee, assignee) { v ->
                 when (v) {
-                    "me" -> t.assigneeId != null && t.assigneeId == me
+                    "me" -> com.notivelo.app.data.CalendarGrid.isMine(t, me, ctx.details[t.id]?.createdBy)
                     "unassigned" -> t.assigneeId == null
                     "others" -> t.assigneeId != null && t.assigneeId != me
                     else -> t.assigneeId == v
@@ -236,7 +243,7 @@ data class TaskView(
                 hit(FilterKind.Source, source) { v -> if (v == "notes") t.pageId != null else t.pageId == null } &&
                 hit(FilterKind.Notebook, notebooks) { v -> t.pageId?.let { pageNotebook[it] } == v } &&
                 hit(FilterKind.Section, sections) { v -> t.pageId?.let { pageSections[it] }?.contains(v) == true } &&
-                (pages.isEmpty() || t.pageId in pages) &&
+                hit(FilterKind.Page, pages) { v -> t.pageId == v } &&
                 (anyTags.isEmpty() || t.tagIds.any { it in anyTags }) &&
                 (noneTags.isEmpty() || t.tagIds.none { it in noneTags }) &&
                 hit(FilterKind.Team, teams) { v ->
@@ -290,12 +297,22 @@ data class TaskView(
     }
 
     companion object {
+        /** What a view starts with (the web's defaults): sorted by due date, Team by person, My tasks by workspace and page, the others by day. */
+        fun of(list: TaskList): TaskView = TaskView(
+            group = when (list) {
+                TaskList.All -> TaskGrouping.None
+                TaskList.Team -> TaskGrouping.Assignee
+                TaskList.My -> TaskGrouping.Place
+                TaskList.Today, TaskList.Upcoming -> TaskGrouping.Due
+            },
+        )
+
         fun sorted(list: List<Task>, by: TaskSort, order: List<String> = emptyList()): List<Task> = when (by) {
             TaskSort.Manual -> ManualOrder.apply(list, order)
             TaskSort.Due -> list.sortedWith(compareBy<Task>({ it.dueDate ?: "9999" }, { it.dueTime ?: "99" }, { it.priority.toInt() }, { it.createdAt }))
             TaskSort.Priority -> list.sortedWith(compareBy<Task>({ it.priority.toInt() }, { it.dueDate ?: "9999" }))
             TaskSort.Created -> list.sortedByDescending { it.createdAt }
-            TaskSort.Title -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            TaskSort.Title -> list.sortedWith(compareBy(Collator.getInstance()) { it.title })
         }
 
         /** "Today · Sat 21 Nov", "Tomorrow · Sun 22 Nov", a weekday, then "Mon 30 Nov". */
@@ -312,24 +329,24 @@ data class TaskView(
 
         /** [list] sorted, then grouped as the web's `groupBy`: Overdue first; No date, Unassigned, No team, Not on a page last. */
         fun grouped(list: List<Task>, by: TaskGrouping, sort: TaskSort, ctx: TaskContext, order: List<String> = emptyList()): List<TaskBlock> {
+            if (by == TaskGrouping.Place) return places(list, sort, ctx, order)
             val items = sorted(list, sort, order)
             if (by == TaskGrouping.None) return listOf(TaskBlock("all", "", false, null, false, items))
-            val order = mutableListOf<String>()
-            val heads = HashMap<String, TaskBlock>()
+            // Two people (or pages) of the same name are two groups: the key holds the id, [Head.order] only what they are sorted by.
+            class Head(val block: TaskBlock, val order: String)
+            val heads = LinkedHashMap<String, Head>()
             val rows = HashMap<String, MutableList<Task>>()
             // "Add task" under every group but Overdue (TaskRow.tsx), with the group's day, person or team.
-            fun add(k: String, title: String, t: Task, overdue: Boolean = false, date: String? = null, assignee: String? = null, unassigned: Boolean = false, team: String? = null) {
-                if (k !in heads) {
-                    heads[k] = TaskBlock(k, title, overdue, date, !overdue, emptyList(), assignee, unassigned, team)
-                    order += k
-                }
+            fun add(k: String, title: String, t: Task, order: String = k, overdue: Boolean = false, date: String? = null, assignee: String? = null, unassigned: Boolean = false, team: String? = null) {
+                if (k !in heads) heads[k] = Head(TaskBlock(k, title, overdue, date, !overdue, emptyList(), assignee, unassigned, team), order)
                 rows.getOrPut(k) { mutableListOf() } += t
             }
             val today = ctx.today.toString()
             val teamOrder = orderedTeams(ctx.teams)
+            val teamKeys = teamOrder.map { TasksAcross.nameKey(TaskEdit.teamLabel(it, ctx.teams)) }
             for (t in items) {
                 when (by) {
-                    TaskGrouping.None -> {}
+                    TaskGrouping.None, TaskGrouping.Place -> {}
                     TaskGrouping.Due -> {
                         val d = t.dueDate
                         if (d == null) add("~none", "No date", t)
@@ -338,31 +355,72 @@ data class TaskView(
                     }
                     TaskGrouping.Assignee -> {
                         val m = ctx.members.firstOrNull { it.id == t.assigneeId }
-                        if (m != null) add("a" + m.name + m.id, m.name, t, assignee = m.id) else add("~", "Unassigned", t, unassigned = true)
+                        if (m != null) add("a" + m.id, m.name, t, order = m.name, assignee = m.id) else add("~", "Unassigned", t, unassigned = true)
                     }
                     TaskGrouping.Priority -> add(t.priority.toString(), if (t.priority.toInt() == 4) "No priority" else "Priority ${t.priority}", t)
                     TaskGrouping.Team -> {
-                        // By merged name (§4): the same team name in two workspaces is one group.
+                        // By merged full name (§4): the same team in two workspaces is one group; same-named subteams of two teams are two.
                         val id = ctx.details[t.id]?.teamId
-                        val own = teamOrder.firstOrNull { it.id == id }
-                        val i = if (own == null) -1 else teamOrder.indexOfFirst { com.notivelo.app.data.TasksAcross.nameKey(it.name) == com.notivelo.app.data.TasksAcross.nameKey(own.name) && it.parentId == null == (own.parentId == null) }
-                        if (id != null && i >= 0) add("t" + i.toString().padStart(5, '0'), TaskEdit.teamLabel(teamOrder[i], ctx.teams), t, team = teamOrder[i].id) else add("~", "No team", t)
+                        val own = if (id == null) -1 else teamOrder.indexOfFirst { it.id == id }
+                        val i = if (own < 0) -1 else teamKeys.indexOf(teamKeys[own])
+                        if (i >= 0) add("t" + i.toString().padStart(5, '0'), TaskEdit.teamLabel(teamOrder[i], ctx.teams), t, team = teamOrder[i].id) else add("~", "No team", t)
                     }
                     TaskGrouping.Note -> {
                         val page = t.pageId?.let { id -> ctx.tree?.pages?.firstOrNull { it.id == id } }
-                        if (page != null) add("p" + page.title + page.id, page.title.ifEmpty { "Untitled" }, t) else add("~", "Not on a page", t)
+                        val title = page?.title.orEmpty().ifEmpty { "Untitled" }
+                        if (page != null) add("p" + page.id, title, t, order = title) else add("~", "Not on a page", t)
                     }
                 }
             }
             fun rank(k: String) = if (k.startsWith("!")) 0 else if (k.startsWith("~")) 2 else 1
-            return order.sortedWith(compareBy<String>({ rank(it) }, { it })).map { k ->
-                val h = heads.getValue(k)
-                h.withTasks(rows.getValue(k))
+            val collator = Collator.getInstance()
+            val byName = by == TaskGrouping.Assignee || by == TaskGrouping.Note
+            val sortedHeads = heads.entries.sortedWith { (ka, a), (kb, b) ->
+                (rank(ka) - rank(kb)).takeIf { it != 0 }
+                    ?: (if (byName) collator.compare(a.order, b.order) else a.order.compareTo(b.order)).takeIf { it != 0 }
+                    // Pages of one title stay in the order of their first task; people of one name go by id.
+                    ?: if (by == TaskGrouping.Note) 0 else ka.compareTo(kb)
             }
+            return sortedHeads.map { (k, h) -> h.block.withTasks(rows.getValue(k)) }
         }
 
-        /** The day groups of Today, Upcoming and My Tasks as blocks ("Add task" under every group but Overdue). */
-        fun fromGroups(groups: List<TaskGroup>): List<TaskBlock> =
-            groups.map { TaskBlock(it.title, it.title, it.overdue, it.date, !it.overdue, it.tasks) }
+        /**
+         * "Workspace & page" (the web's `placeGroups`): each workspace in the workspace list's order; in it its pages ("Notebook › Page", by
+         * name), then the tasks on pages this device has not ("Other pages"), then those on no page ("Standalone").
+         */
+        private fun places(list: List<Task>, sort: TaskSort, ctx: TaskContext, order: List<String>): List<TaskBlock> {
+            class Place(val rank: Int, val part: Int, val label: String, val key: String, val workspaceId: String, val tasks: MutableList<Task> = mutableListOf())
+            val pages = ctx.tree?.pages.orEmpty().associateBy { it.id }
+            val sections = ctx.tree?.sections.orEmpty().associateBy { it.id }
+            val notebooks = ctx.tree?.notebooks.orEmpty().associateBy { it.id }
+            val names = ctx.workspaceNames.toMap()
+            val places = LinkedHashMap<String, Place>()
+            for (t in list) {
+                val page = t.pageId?.let { pages[it] }
+                val part = if (page != null) 0 else if (t.pageId != null) 1 else 2
+                val key = t.workspaceId + ":" + (page?.id ?: if (part == 1) "~page" else "~none")
+                places.getOrPut(key) {
+                    val label = when {
+                        page != null -> {
+                            val notebook = sections[page.sectionId]?.let { notebooks[it.notebookId] }?.name
+                            (if (notebook.isNullOrEmpty()) "" else "$notebook › ") + page.title.ifEmpty { "Untitled" }
+                        }
+                        part == 1 -> "Other pages"
+                        else -> "Standalone"
+                    }
+                    val rank = ctx.workspaceNames.indexOfFirst { it.first == t.workspaceId }.let { if (it < 0) Int.MAX_VALUE else it }
+                    Place(rank, part, label, key, t.workspaceId)
+                }.tasks += t
+            }
+            val collator = Collator.getInstance()
+            return places.values
+                .sortedWith(compareBy<Place>({ it.rank }, { it.workspaceId }, { it.part }).thenBy(collator) { it.label.lowercase() }.thenBy { it.key })
+                .map { p ->
+                    val rows = if (sort == TaskSort.Due) {
+                        p.tasks.sortedWith(compareBy<Task>({ it.dueDate ?: "9999" }, { it.priority.toInt() }, { it.dueTime ?: "99" }, { it.createdAt }))
+                    } else sorted(p.tasks, sort, order)
+                    TaskBlock(p.key, p.label, false, null, false, rows, workspaceId = p.workspaceId, workspace = names[p.workspaceId] ?: "Shared with you")
+                }
+        }
     }
 }

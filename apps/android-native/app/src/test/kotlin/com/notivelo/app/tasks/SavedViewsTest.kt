@@ -1,5 +1,6 @@
 package com.notivelo.app.tasks
 
+import com.notivelo.app.data.TaskList
 import com.notivelo.app.ui.tasks.FilterKind
 import com.notivelo.app.ui.tasks.Json
 import com.notivelo.app.ui.tasks.TaskDueFilter
@@ -18,14 +19,13 @@ class SavedViewsTest {
     @Test
     fun aViewRoundTrips() {
         val v = TaskView(
-            status = TaskStatusFilter.Any, assignee = setOf("me", "u2"), assignedBy = setOf("me"), tags = setOf("t1"), noTags = setOf("t2"),
+            status = TaskStatusFilter.Done, showCompleted = true, assignee = setOf("me", "u2"), assignedBy = setOf("me"), tags = setOf("t1"), noTags = setOf("t2"),
             teams = setOf("staff"), priority = setOf(1, 4), due = TaskDueFilter.Week, source = setOf("notes"), notebooks = setOf("nb"),
             sections = setOf("s"), includeSubteams = false, negated = setOf(FilterKind.Assignee, FilterKind.Team), q = "say \"hi\"\n",
             sort = TaskSort.Priority, group = TaskGrouping.Team,
         )
-        val back = ViewQuery.decode(ViewQuery.encode(v))
+        val back = ViewQuery.decode(ViewQuery.encode(v, TaskList.All))
         assertEquals(v, back)
-        assertTrue(ViewQuery.same(v, back.copy(myGroup = TaskGrouping.Note)))
     }
 
     @Test
@@ -59,10 +59,34 @@ class SavedViewsTest {
     }
 
     @Test
+    fun aViewKeepsTheListItWasMadeIn() {
+        for (list in TaskList.entries) {
+            val json = ViewQuery.encode(TaskView.of(list), list)
+            assertEquals(list, ViewQuery.baseOf(json))
+            assertEquals(TaskView.of(list), ViewQuery.decode(json))
+        }
+        // Made before views had a base, or with one this app does not know: All tasks.
+        assertEquals(TaskList.All, ViewQuery.baseOf("""{"filters":{}}"""))
+        assertEquals(TaskList.All, ViewQuery.baseOf("""{"base":"someday"}"""))
+        assertEquals(TaskList.All, ViewQuery.baseOf("not json"))
+    }
+
+    @Test
+    fun statusAllIsOpenWithCompleted() {
+        val v = ViewQuery.decode("""{"filters":{"status":"any"}}""")
+        assertEquals(TaskStatusFilter.Open, v.status)
+        assertTrue(v.showCompleted)
+        assertTrue(ViewQuery.same(TaskView(status = TaskStatusFilter.Any), v))
+        assertTrue(ViewQuery.decode("""{"filters":{},"showCompleted":true}""").showCompleted)
+    }
+
+    @Test
     fun plainAndSame() {
-        assertTrue(ViewQuery.isPlain(TaskView()))
-        assertTrue(ViewQuery.isPlain(TaskView(myGroup = TaskGrouping.Priority)))
-        assertFalse(ViewQuery.isPlain(TaskView(tags = setOf("x"))))
+        // Plain is how the list itself starts: My Tasks by workspace and page, Today by day.
+        for (list in TaskList.entries) assertTrue(list.name, ViewQuery.isPlain(TaskView.of(list), list))
+        assertFalse(ViewQuery.isPlain(TaskView.of(TaskList.My).copy(group = TaskGrouping.Due), TaskList.My))
+        assertFalse(ViewQuery.isPlain(TaskView.of(TaskList.Today).copy(showCompleted = true), TaskList.Today))
+        assertFalse(ViewQuery.isPlain(TaskView(tags = setOf("x")), TaskList.All))
         assertTrue(ViewQuery.same(TaskView(tags = setOf("a", "b")), TaskView(tags = setOf("b", "a"))))
     }
 

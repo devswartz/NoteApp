@@ -613,7 +613,7 @@ For a fresh session taking over the Windows stream. The newest dated section bel
 
   - Tree rows have no Invoke pattern, so test helpers click when Invoke isn't supported.
 
-  - Moving a live element to a new parent during a rebuild crashes with COMException 0x800F1000 ("No installed components were detected"). Keep elements persistent. Toasts, the task sheet and subtasks have all hit this.
+  - Moving a live element to a new parent during a rebuild crashes with COMException 0x800F1000 ("No installed components were detected"). Keep elements persistent. Toasts, the task sheet and subtasks have all hit this. An element that must move (a box frame, a sign-in field) goes through `Kept` (Controls/Ui.cs), never `if (el.Parent is Panel p) p.Children.Remove(el)`: `Parent` is null until the new content has loaded, so a second rebuild in the same frame skips the removal (the v1.5.117 start-up crash; `RebuildTwiceTests`).
 
   - `Canvas.SetZIndex` with large values throws: host overlays in a Grid with small z values.
 

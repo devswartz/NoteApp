@@ -27,17 +27,20 @@ internal sealed partial class TasksView
 
     // ---- saved views ----
 
-    /// <summary>Open a saved view: its conditions replace All tasks' (kept on this device like the other view choices). The shell then shows All tasks.</summary>
+    /// <summary>Open a saved view on the view it was made from (<see cref="SavedViewRules.BaseOf"/>, which the shell then shows): its conditions replace that view's (kept on
+    /// this device like the other view choices) until it is left.</summary>
     public void OpenSavedView(SavedView v)
     {
-        var all = StateOf(TaskViewKind.All);
-        SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), all);
+        LeaveSavedView();
+        var kind = SavedViewRules.BaseOf(v.QueryJson);
+        var s = StateOf(kind);
+        SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), s);
         // tasks across workspaces: the view's list | calendar and its workspaces (a shared view: its workspace; a view whose workspaces are gone keeps the filter
         // and asks to pick again)
-        all.Calendar = v.Calendar; all.CalendarWeek = v.CalendarMode == "week";
-        _openedViewId = v.Id;
+        s.Calendar = v.Calendar; s.CalendarWeek = v.CalendarMode == "week";
+        _openedViewId = v.Id; _openedOn = kind;
         if (TasksAcrossRules.FilterOf(v, _source.Workspaces) is { } ws) SetWorkspaces(ws);
-        AppSettings.SetTaskView(TaskViewKind.All.ToString(), StateOf(TaskViewKind.All).ToJson());
+        AppSettings.SetTaskView(kind.ToString(), StateOf(kind).ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
     }
@@ -45,11 +48,11 @@ internal sealed partial class TasksView
     /// <summary>"New view": All tasks from a clean slate.</summary>
     public void NewView()
     {
+        LeaveSavedView();
         var all = StateOf(TaskViewKind.All);
         all.ClearAll();
         all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
         all.Calendar = false; all.CalendarWeek = false;
-        _openedViewId = null;
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
@@ -70,7 +73,16 @@ internal sealed partial class TasksView
     public void SaveView()
     {
         if (Host is null) return;
-        SavedViewsUi.Save(Host, StateOf(TaskViewKind.All), null, id => { _openedViewId = id; Rebuild(); StateChanged?.Invoke(); });
+        var key = View == TaskViewKind.All && OpenView is { } v ? SavedViewRules.BaseKeyOf(v.QueryJson) : "all";
+        SavedViewsUi.Save(Host, StateOf(TaskViewKind.All), key, null, id => SavedAs(id, TaskViewKind.All));
+    }
+
+    /// <summary>A view was saved from what <paramref name="on"/> shows: it is now the one open there (one open on another view is left).</summary>
+    private void SavedAs(string id, TaskViewKind on)
+    {
+        if (_openedViewId is not null && OpenedKind != on) LeaveSavedView();
+        _openedViewId = id; _openedOn = on;
+        Rebuild(); StateChanged?.Invoke();
     }
 
     public void ShowSavedViews(FrameworkElement anchor)
@@ -79,8 +91,12 @@ internal sealed partial class TasksView
         SavedViewsUi.RibbonMenu(Host, anchor, StateOf(TaskViewKind.All), View == TaskViewKind.All, OpenView, SaveView);
     }
 
-    /// <summary>The saved view All tasks is showing (its conditions are exactly the view's); null when none.</summary>
-    public SavedView? ShownView => View == TaskViewKind.All ? SavedViewRules.Matching(_source.SavedViews, State) : null;
+    /// <summary>The saved view the list is showing (its conditions are exactly the view's); null when none.</summary>
+    public SavedView? ShownView => ShownOn(View);
+
+    /// <summary>The same for the view the shell is about to show: All tasks shows any view its conditions match, the others the one opened on them.</summary>
+    public SavedView? ShownOn(TaskViewKind kind) => kind == TaskViewKind.All ? SavedViewRules.Matching(_source.SavedViews, StateOf(kind))
+        : OpenedOn(kind) is { } v && SavedViewRules.Same(StateOf(kind), v.QueryJson) ? v : null;
 
     private UIElement? ViewChip()
     {

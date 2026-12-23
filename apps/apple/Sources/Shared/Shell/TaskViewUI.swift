@@ -16,7 +16,7 @@ struct TaskFilterMenu: View {
         return nil
     }
 
-    // The pickers list the people, tags and teams of the selected workspaces (§4); tags and teams once per name.
+    // The pickers list the people, tags and teams of the selected workspaces (§4); tags once per name, teams per full label.
     private var people: [WorkspaceMember] { session.scopeMembers(shell.tv.workspaces) }
     private var tagList: [TaskTag] { TaskNames.mergedTags(session.scopeTags(shell.tv.workspaces)) }
     private var teamList: [TaskTeam] { TaskNames.mergedTeams(session.scopeTeams(shell.tv.workspaces)) }
@@ -24,7 +24,13 @@ struct TaskFilterMenu: View {
     private func toggleTag(_ t: TaskTag, _ set: inout Set<String>) { TaskNames.toggle(t, &set, all: session.allTags) }
     private func tagOn(_ t: TaskTag, _ set: Set<String>) -> Bool { TaskNames.isPicked(t.name, set, all: session.allTags) }
     private func toggleTeam(_ t: TaskTeam, _ set: inout Set<String>) { TaskNames.toggleTeam(t, &set, all: session.shownTeams) }
-    private func teamOn(_ t: TaskTeam, _ set: Set<String>) -> Bool { TaskNames.isPickedTeam(t.name, set, all: session.shownTeams) }
+    private func teamOn(_ t: TaskTeam, _ set: Set<String>) -> Bool { TaskNames.isPickedTeam(t, set, all: session.shownTeams) }
+
+    /// A ticked team has subteams in the list.
+    private func hasTickedParent(_ tv: TaskViewState) -> Bool {
+        let parents = Set(teamList.compactMap { $0.parentId })
+        return teamList.contains { parents.contains($0.id) && teamOn($0, tv.teams) }
+    }
 
     private func toggle<T: Hashable>(_ set: inout Set<T>, _ v: T) {
         if set.contains(v) { set.remove(v) } else { set.insert(v) }
@@ -204,7 +210,7 @@ struct TaskFilterMenu: View {
                     }
                 }
                 // The web shows this once a ticked team has subteams.
-                if teamList.contains(where: { t in t.parentId.map { tv.teams.contains($0) } ?? false }) {
+                if hasTickedParent(tv) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Include subteams", checked: tv.includeSubteams) { tv.includeSubteams.toggle() }
                 }

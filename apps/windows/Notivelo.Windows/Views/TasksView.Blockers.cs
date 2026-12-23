@@ -64,7 +64,7 @@ internal sealed partial class TasksView
             save.Click += (_, _) =>
             {
                 if (canSave) SaveOpenView(view);
-                else if (Host is not null) SavedViewsUi.Save(Host, State, view.Name + " (copy)", id => { _openedViewId = id; Rebuild(); StateChanged?.Invoke(); });
+                else if (Host is not null) SavedViewsUi.Save(Host, State, SavedViewRules.BaseKeyOf(view.QueryJson), view.Name + " (copy)", id => SavedAs(id, SavedViewRules.BaseOf(view.QueryJson)));
             };
             actions.Children.Add(save);
             var reset = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text(L10n.TasksReset, 13, B("Text2"), 500) };

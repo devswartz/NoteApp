@@ -36,6 +36,8 @@ regex = "1"
 [dev-dependencies]
 # For the stand-in collab server (crates/nv-sync/tests/support) in tests/live.rs.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# To give a store the schema version of a newer app (tests/store.rs).
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Android only: the certificate verifier (rustls-platform-verifier) calls into the JVM, so the app
 # hands it a Context once at start-up (src/android.rs, NotiveloCore.initAndroid in kotlin/).

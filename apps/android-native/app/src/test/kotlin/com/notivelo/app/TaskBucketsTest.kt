@@ -7,7 +7,6 @@ import com.notivelo.app.data.TaskList
 import com.notivelo.app.data.withDone
 import com.notivelo.core.Task
 import java.time.LocalDate
-import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,7 +14,6 @@ import org.junit.Test
 
 class TaskBucketsTest {
     private val today = LocalDate.of(2026, 11, 21) // a Saturday
-    private val utc = ZoneId.of("UTC")
 
     private fun day(offset: Int) = today.plusDays(offset.toLong()).toString()
 
@@ -29,7 +27,7 @@ class TaskBucketsTest {
         updatedAt = "2026-11-20T00:00:00Z", locked = locked,
     )
 
-    private fun buckets(vararg tasks: Task) = TaskBuckets(tasks.toList(), "me", today, utc)
+    private fun buckets(vararg tasks: Task) = TaskBuckets(tasks.toList(), "me", today) { if (it.id == "myOwn") "me" else "sam" }
 
     @Test
     fun todayHoldsMineDueTodayOrEarlier() {
@@ -40,17 +38,18 @@ class TaskBucketsTest {
     }
 
     @Test
-    fun upcomingIsTheNextTwoWeeksOverdueIncluded() {
-        val b = buckets(task("late", -1), task("in14", 14), task("in15", 15), task("none"), task("theirs", 2, assignee = "sam"))
-        assertEquals(listOf("late", "in14"), b.list(TaskList.Upcoming).map { it.id })
+    fun upcomingIsTomorrowToTwoWeeksOn() {
+        val b = buckets(task("late", -1), task("today", 0), task("in1", 1), task("in14", 14), task("in15", 15), task("none"), task("theirs", 2, assignee = "sam"))
+        assertEquals(listOf("in1", "in14"), b.list(TaskList.Upcoming).map { it.id })
         // Everyone adds the other people's tasks.
-        assertEquals(setOf("late", "in14", "theirs"), b.list(TaskList.Upcoming, everyone = true).map { it.id }.toSet())
+        assertEquals(setOf("in1", "in14", "theirs"), b.list(TaskList.Upcoming, everyone = true).map { it.id }.toSet())
     }
 
     @Test
     fun myTasksAreAllMineOpen() {
-        val b = buckets(task("a", 5), task("b"), task("c", assignee = null), task("d", done = true))
-        assertEquals(listOf("a", "b"), b.list(TaskList.My).map { it.id })
+        val b = buckets(task("a", 5), task("b"), task("c", assignee = null), task("myOwn", assignee = null), task("d", done = true))
+        // An unassigned task is its maker's.
+        assertEquals(listOf("a", "b", "myOwn"), b.list(TaskList.My).map { it.id })
     }
 
     @Test
@@ -61,27 +60,13 @@ class TaskBucketsTest {
     }
 
     @Test
-    fun groupsByDayWithOverdueFirstAndNoDateLast() {
-        val b = buckets(task("later", 9), task("none"), task("tomorrow", 1), task("today2", 0, priority = 3), task("today1", 0, priority = 1), task("late", -2), task("thu", 5))
-        val groups = b.groups(TaskList.My)
-        assertEquals(
-            listOf("Overdue", "Today · Sat 21 Nov", "Tomorrow · Sun 22 Nov", "Thursday", "Mon 30 Nov", "No date"),
-            groups.map { it.title },
-        )
-        assertEquals(listOf(true, false, false, false, false, false), groups.map { it.overdue })
-        // Within a day, urgent first.
-        assertEquals(listOf("today1", "today2"), groups[1].tasks.map { it.id })
-    }
-
-    @Test
-    fun countsDoneTodayInTheViewersDay() {
-        val b = buckets(
-            task("a", done = true, completedAt = "2026-11-21T08:00:00Z"),
-            task("b", done = true, completedAt = "2026-11-20T23:59:00Z"),
-            task("c", done = true, completedAt = "2026-11-21T09:00:00Z", assignee = "sam"),
-            task("d"),
-        )
-        assertEquals(1, b.doneToday)
+    fun aSubtaskFoldedUnderItsListedParentIsNotCounted() {
+        val parent = task("parent", 0)
+        val b = buckets(parent, task("folded").copy(parentId = "parent"), task("dated", 1).copy(parentId = "parent"), task("elsewhere").copy(parentId = "gone"))
+        assertEquals(4, b.list(TaskList.My).size)
+        assertEquals(3, b.count(TaskList.My))
+        assertEquals(1, b.count(TaskList.Today))
+        assertEquals(1, b.count(TaskList.Upcoming))
     }
 
     @Test

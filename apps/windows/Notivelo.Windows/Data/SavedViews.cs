@@ -57,6 +57,7 @@ public static class SavedViewRules
             Values("assignedBy", s.AssignedBy, s.AssignedByNot);
             Values("assignee", s.Assignee, s.AssigneeNot);
             Values("notebookId", s.Notebooks, s.NotebookNot);
+            Values("pageId", s.Pages, s.PageNot);
             Values("priority", s.Priority.Select(p => p.ToString()), s.PriorityNot);
             w.WriteString("due", DueKey(s.Due));
             w.WriteString("q", s.Q.Trim());
@@ -94,7 +95,27 @@ public static class SavedViewRules
         return root.ToJsonString();
     }
 
-    /// <summary>The conditions a saved query holds; anything unreadable is left at the plain All tasks (no filters, sort by date, no groups).</summary>
+    /// <summary>The view a saved query opens on (its <c>base</c>; the web's setupFromQuery). "team" opens on All tasks: the same tasks, and the Team view here is a page of
+    /// people without conditions.</summary>
+    public static TaskViewKind BaseOf(string? queryJson) => BaseKeyOf(queryJson) switch { "today" => TaskViewKind.Today, "upcoming" => TaskViewKind.Upcoming, "my" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
+
+    /// <summary>The <c>base</c> as it is saved ("all" when it is missing or not known).</summary>
+    public static string BaseKeyOf(string? queryJson)
+    {
+        if (string.IsNullOrWhiteSpace(queryJson)) return "all";
+        try
+        {
+            using var doc = JsonDocument.Parse(queryJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("base", out var b) && b.ValueKind == JsonValueKind.String
+                && b.GetString() is "today" or "upcoming" or "my" or "team" ? doc.RootElement.GetProperty("base").GetString()! : "all";
+        }
+        catch (JsonException) { return "all"; }
+    }
+
+    /// <summary>The <c>base</c> a view of the list is saved with.</summary>
+    public static string BaseKey(TaskViewKind view) => view switch { TaskViewKind.Today => "today", TaskViewKind.Upcoming => "upcoming", TaskViewKind.MyTasks => "my", TaskViewKind.Team => "team", _ => "all" };
+
+    /// <summary>The conditions a saved query holds; without a <c>group</c> it groups as its base does; anything unreadable is left at the plain All tasks (no filters, sort by date, no groups).</summary>
     public static TaskViewState FromQueryJson(string? json)
     {
         var s = new TaskViewState { Group = TaskGrouping.None };
@@ -116,6 +137,7 @@ public static class SavedViewRules
                 }
                 bool NotOf(string key) => f.TryGetProperty(key, out var e) && e.ValueKind == JsonValueKind.Object && e.TryGetProperty("not", out var n) && n.ValueKind == JsonValueKind.True;
                 s.Assignee = Pick("assignee").ToHashSet();
+                s.Pages = Pick("pageId").ToHashSet(); s.PageNot = NotOf("pageId");
                 s.AssignedBy = Pick("assignedBy").ToHashSet(); s.AssignedByNot = NotOf("assignedBy");
                 s.AssigneeNot = NotOf("assignee"); s.PriorityNot = NotOf("priority"); s.TeamNot = NotOf("teamId"); s.SourceNot = NotOf("source"); s.NotebookNot = NotOf("notebookId"); s.Notebooks = Pick("notebookId").ToHashSet(); s.SectionNot = NotOf("sectionId"); s.Sections = Pick("sectionId").ToHashSet();
                 s.Priority = Pick("priority").Select(p => int.TryParse(p, out var n) ? n : 0).Where(n => n is >= 1 and <= 4).ToHashSet();
@@ -130,6 +152,7 @@ public static class SavedViewRules
                 if (f.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String)
                     s.Status = st.GetString() switch { "done" => TaskStatusFilter.Done, "any" => TaskStatusFilter.Any, _ => TaskStatusFilter.Open };
             }
+            s.Group = TaskViewState.Defaults(BaseKeyOf(json) == "team" ? TaskViewKind.Team : BaseOf(json)).Group;
             if (root.TryGetProperty("sort", out var so) && so.ValueKind == JsonValueKind.String)
                 s.Sort = so.GetString() switch { "priority" => TaskSort.Priority, "created" => TaskSort.Created, "title" => TaskSort.Title, "manual" => TaskSort.Manual, _ => TaskSort.Due };
             if (root.TryGetProperty("group", out var g) && g.ValueKind == JsonValueKind.String)
@@ -146,6 +169,7 @@ public static class SavedViewRules
     /// <summary>Copy the conditions of <paramref name="from"/> onto <paramref name="to"/> (opening a saved view on All tasks).</summary>
     public static void Apply(TaskViewState from, TaskViewState to)
     {
+        to.Pages = new(from.Pages); to.PageNot = from.PageNot;
         to.AssignedBy = new(from.AssignedBy); to.AssignedByNot = from.AssignedByNot;
         to.AssigneeNot = from.AssigneeNot; to.PriorityNot = from.PriorityNot; to.TeamNot = from.TeamNot; to.SourceNot = from.SourceNot; to.Notebooks = new(from.Notebooks); to.NotebookNot = from.NotebookNot; to.Sections = new(from.Sections); to.SectionNot = from.SectionNot; to.Status = from.Status; to.Assignee = new(from.Assignee); to.Tags = new(from.Tags); to.TagsNone = new(from.TagsNone); to.Teams = new(from.Teams); to.Priority = new(from.Priority);
         to.Due = from.Due; to.Source = new(from.Source); to.IncludeSubteams = from.IncludeSubteams; to.Q = from.Q; to.Sort = from.Sort; to.Group = from.Group; to.ShowCompleted = from.ShowCompleted;
@@ -161,7 +185,7 @@ public static class SavedViewRules
         var plain = ToQueryJson(new TaskViewState { Group = TaskGrouping.None });
         var now = ToQueryJson(state);
         if (now == plain) return null;
-        return views.FirstOrDefault(v => ToQueryJson(FromQueryJson(v.QueryJson)) == now);
+        return views.FirstOrDefault(v => BaseOf(v.QueryJson) == TaskViewKind.All && ToQueryJson(FromQueryJson(v.QueryJson)) == now);   // the others open on their own view
     }
 
     /// <summary>The saved view the list shows once its sort was switched to Manual on a view the person may not change (its order is then kept on this device):
@@ -172,7 +196,7 @@ public static class SavedViewRules
         string Unsorted(TaskViewState s) { var was = s.Sort; s.Sort = TaskSort.Due; var j = ToQueryJson(s); s.Sort = was; return j; }
         var now = Unsorted(state);
         if (now == plain) return null;
-        return views.FirstOrDefault(v => Unsorted(FromQueryJson(v.QueryJson)) == now);
+        return views.FirstOrDefault(v => BaseOf(v.QueryJson) == TaskViewKind.All && Unsorted(FromQueryJson(v.QueryJson)) == now);
     }
 
     /// <summary>Most task ids a view's manual order holds (the server's limit).</summary>

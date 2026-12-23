@@ -41,6 +41,8 @@ android {
             java.srcDir(layout.buildDirectory.dir("generated/bdd/androidTest/kotlin"))
             assets.srcDir("../../../features/fixtures")
         }
+        // The task-view cases every app shares (tests/contracts/README.md), read by TaskViewContractTest.
+        getByName("test") { resources.srcDir("../../../tests/contracts") }
     }
 }
 

@@ -17,8 +17,15 @@
 //!
 //! Queued tree change bodies (`nv_store::TreeOp`) are the REST bodies, plus the parent the URL
 //! needs: `Create` of a section carries `notebookId`, of a page `sectionId` (both taken out
-//! before the POST). `Move` bodies are exactly the `/move` bodies (`index`, `notebookId`,
-//! `parentId`, `sectionId`).
+//! before the POST). A create is sent with the local id as `id`: a server with `"clientIds"` in
+//! its `/health` `features` makes the node under it and answers the same node to a repeat, so
+//! a create whose answer was lost doesn't make a second one. Older servers ignore it.
+//!
+//! What the server refuses is kept (`refused_changes`), with what it made on this device, until
+//! it is sent again (`retry_refused_changes`, a forced sync, a new edit of it; creates also when
+//! the app starts) or given up (`discard_refused_change`).
+//!
+//! `Move` bodies are exactly the `/move` bodies (`index`, `notebookId`, `parentId`, `sectionId`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -51,7 +58,8 @@ pub(crate) fn feed_error(e: ApiError) -> FeedError {
             code,
             ..
         } => match status {
-            s if s >= 500 || s == 429 => FeedError::Offline(message),
+            // 408, 425: too slow or too early, not a no.
+            s if s >= 500 || matches!(s, 408 | 425 | 429) => FeedError::Offline(message),
             // A 401 here came after a refresh that worked (or a device secret the server no
             // longer takes): not a sign-out. Only `ApiError::SignedOut` (401 on /auth/refresh) is.
             404 => FeedError::NotFound,
@@ -84,6 +92,19 @@ fn s(v: &Value, k: &str) -> String {
 }
 
 impl ApiFeed {
+    fn has_feature(&self, name: &str) -> Result<bool, FeedError> {
+        match self.api.call::<Value>("GET", "/health", None) {
+            Ok(v) => Ok(v["features"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|x| x == name))),
+            Err(e) => match feed_error(e) {
+                e @ (FeedError::Offline(_) | FeedError::SignedOut) => Err(e),
+                // An older server without /health or `features`.
+                _ => Ok(false),
+            },
+        }
+    }
+
     /// The node a create made, as the store has it locally, under the server's id (or, if the
     /// local copy is gone, as the create's body describes it).
     fn created(&self, q: &QueuedTreeOp, body: &Value, id: &str) -> SentNode {
@@ -147,28 +168,15 @@ impl ApiFeed {
 
 impl FeedServer for ApiFeed {
     fn has_feed(&self) -> Result<bool, FeedError> {
-        match self.api.call::<Value>("GET", "/health", None) {
-            Ok(v) => Ok(v["features"]
-                .as_array()
-                .is_some_and(|f| f.iter().any(|x| x == "changes"))),
-            Err(e) => match feed_error(e) {
-                e @ (FeedError::Offline(_) | FeedError::SignedOut) => Err(e),
-                // An older server without /health or `features`.
-                _ => Ok(false),
-            },
-        }
+        self.has_feature("changes")
     }
 
     fn has_account_feed(&self) -> Result<bool, FeedError> {
-        match self.api.call::<Value>("GET", "/health", None) {
-            Ok(v) => Ok(v["features"]
-                .as_array()
-                .is_some_and(|f| f.iter().any(|x| x == "feed"))),
-            Err(e) => match feed_error(e) {
-                e @ (FeedError::Offline(_) | FeedError::SignedOut) => Err(e),
-                _ => Ok(false),
-            },
-        }
+        self.has_feature("feed")
+    }
+
+    fn creates_are_idempotent(&self) -> Result<bool, FeedError> {
+        self.has_feature("clientIds")
     }
 
     fn account_changes(&self, since: &str, limit: u32) -> Result<FeedPage, FeedError> {
@@ -222,6 +230,7 @@ impl FeedServer for ApiFeed {
         match &q.op {
             TreeOp::Create { body } => {
                 let mut sent = body.clone();
+                sent["id"] = json!(q.node_id);
                 let url = match q.kind {
                     NodeKind::Notebook => {
                         format!("/workspaces/{}/notebooks", enc(&q.workspace_id))
@@ -302,9 +311,9 @@ pub struct SyncSummary {
     pub offline: bool,
     /// Queued changes the server took.
     pub sent: u32,
-    /// Queued tree and task changes still waiting.
+    /// Queued tree and task changes still waiting to be sent (not those the server refused).
     pub waiting: u32,
-    /// Queued changes the server refused for good (dropped), as "kind id: reason".
+    /// Queued changes the server refused (kept: see `Core::refused_changes`), as "kind id: reason".
     pub refused: Vec<String>,
     /// Local ids that got the server's id (also told to `SyncListener::on_ids_remapped`).
     pub remapped: Vec<IdRemap>,
@@ -313,7 +322,7 @@ pub struct SyncSummary {
     pub queued_pages: Vec<String>,
 }
 
-/// What is waiting to be sent.
+/// What is on this device only: waiting to be sent, or refused by the server and kept.
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct PendingChanges {
     /// Queued notebook / section / page changes.
@@ -337,6 +346,25 @@ pub struct QueuedTreeChange {
     pub node_id: String,
     /// "create", "update", "move" or "delete".
     pub op: String,
+}
+
+/// A change the server refused, kept on this device: for a list where the user tries it again
+/// (`retry_refused_changes`) or gives it up (`discard_refused_change`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RefusedChange {
+    /// Its key, with `kind`, for `discard_refused_change`.
+    pub seq: i64,
+    pub workspace_id: String,
+    /// "notebook", "section", "page" or "task".
+    pub kind: String,
+    pub record_id: String,
+    /// "create", "update", "move", "delete", or for tasks also "detach", "duplicate", "batch",
+    /// "restore", "notes".
+    pub op: String,
+    /// The server's reason.
+    pub reason: String,
+    /// The name or title it is about, as this device has it ("" when unknown).
+    pub title: String,
 }
 
 /// Hears sync events that can happen on any call that sends queued changes (sync, push, the
@@ -467,9 +495,22 @@ impl Core {
 
     /// Tell what a push did: offline state, refusals, remapped ids.
     fn pushed(&self, p: &PushReport) {
-        self.set_offline(p.offline);
+        if p.offline || p.sent > 0 || !p.refused.is_empty() || !p.unclear.is_empty() {
+            self.set_offline(p.offline);
+        }
+        for (op, sent) in &p.placed {
+            self.tasks.model.record_sent(op, sent);
+        }
+        if !p.unclear.is_empty() {
+            self.set_sync_error(format!("not confirmed: {}", p.unclear.join("; ")));
+        }
         if !p.refused.is_empty() {
             self.set_sync_error(format!("refused: {}", p.refused.join("; ")));
+        }
+        for r in p.unclear.iter().chain(&p.refused) {
+            if r.starts_with("task ") {
+                self.task_failed_msg(format!("queued change to {r}"));
+            }
         }
         if !p.remapped.is_empty() {
             if let Some(l) = self.listener() {
@@ -478,9 +519,15 @@ impl Core {
         }
     }
 
+    /// Queued changes to send, those the server refused left out.
     fn waiting(&self) -> u32 {
-        let p = self.pending();
-        p.tree_changes + p.task_changes
+        let Some(store) = &self.store else {
+            return 0;
+        };
+        let tree = store.tree_ops().unwrap_or_default();
+        let tasks = store.task_ops().unwrap_or_default();
+        (tree.iter().filter(|q| q.refused.is_none()).count()
+            + tasks.iter().filter(|q| q.refused.is_none()).count()) as u32
     }
 
     fn pending(&self) -> PendingChanges {
@@ -521,14 +568,16 @@ impl Core {
         }
     }
 
-    /// Whether tree changes are queued (any workspace, or `workspace_id`).
+    /// Whether tree changes wait to be sent (any workspace, or `workspace_id`). Refused ones don't
+    /// count: they may stay for long, and the stored tree keeps what they made.
     pub(crate) fn tree_ops_queued(&self, workspace_id: Option<&str>) -> bool {
         self.store
             .as_ref()
             .and_then(|s| s.tree_ops().ok())
             .is_some_and(|ops| {
-                ops.iter()
-                    .any(|q| workspace_id.is_none_or(|w| q.workspace_id == w))
+                ops.iter().any(|q| {
+                    q.refused.is_none() && workspace_id.is_none_or(|w| q.workspace_id == w)
+                })
             })
     }
 
@@ -585,6 +634,10 @@ impl Core {
         };
         let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
         let p = if push {
+            if force_resync {
+                // The user asked for everything: also what the server refused before.
+                let _ = feed.store().retry_refused(false);
+            }
             let p = self.push_locked()?;
             if p.offline {
                 return Ok(self.summary(p, None));
@@ -646,6 +699,7 @@ impl Core {
             kind,
             node_id: node_id.to_string(),
             op,
+            refused: None,
         };
         let (Some(store), Some(feed), false) =
             (&self.store, self.feed_sync(), workspace_id.is_empty())
@@ -665,23 +719,33 @@ impl Core {
             return Ok(id);
         };
         let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
+        // A node the server never took: nothing to delete there.
+        if matches!(q.op, TreeOp::Delete) && store.discard_refused_node(node_id).unwrap_or(false) {
+            return Ok(node_id.to_string());
+        }
         let queued = feed
             .queue_tree_op(workspace_id, kind, node_id, &q.op)
             .map_err(core_error)?;
-        if queued.is_none() {
+        let Some(seq) = queued else {
             return Err(CoreError::Server {
                 status: 403,
                 message: "this page is locked".into(),
                 code: Some("page_locked".into()),
             });
-        }
+        };
         if let Err(e) = local(store) {
             self.set_sync_error(format!("local apply of {} {node_id}: {e}", kind.as_str()));
         }
         let p = self.push_locked()?;
-        let tag = format!("{} {node_id}:", kind.as_str());
-        if let Some(r) = p.refused.iter().find(|r| r.starts_with(&tag)) {
-            let message = r[tag.len()..].trim().to_string();
+        let refused = store
+            .tree_ops()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|q| q.seq == seq)
+            .and_then(|q| q.refused);
+        if let Some(message) = refused {
+            // The user is told at once and nothing was built on it yet: don't keep it.
+            let _ = store.discard_tree_op(seq);
             // Put the stored copy right (its feed entries were skipped meanwhile).
             if let Ok(r) = feed.resync(workspace_id) {
                 self.overlay_after(workspace_id, &r);
@@ -737,8 +801,9 @@ impl Core {
         self.run_sync(&workspace_id, false, false)
     }
 
-    /// Send queued changes, then refetch the workspace in full ("refresh everything"; also after
-    /// unlocking or relocking locked pages, which change what tasks show without a feed entry).
+    /// Send queued changes, those the server refused before too, then refetch the workspace in
+    /// full ("refresh everything"; also after unlocking or relocking locked pages, which change
+    /// what tasks show without a feed entry).
     pub fn resync_workspace(&self, workspace_id: String) -> Result<SyncSummary, CoreError> {
         self.run_sync(&workspace_id, true, true)
     }
@@ -756,7 +821,8 @@ impl Core {
         self.feed.offline.load(Ordering::SeqCst)
     }
 
-    /// What is waiting to be sent (all zero without a store).
+    /// What only this device has: changes waiting to be sent, and those the server refused
+    /// (`refused_changes`). All zero without a store.
     pub fn pending_changes(&self) -> PendingChanges {
         self.pending()
     }
@@ -778,6 +844,101 @@ impl Core {
                 op: op_name(&q.op).to_string(),
             })
             .collect()
+    }
+
+    /// The changes the server refused, oldest first, tree changes before task changes. They stay
+    /// on this device (counted in `pending_changes`) until tried again or given up.
+    pub fn refused_changes(&self) -> Vec<RefusedChange> {
+        let Some(store) = &self.store else {
+            return Vec::new();
+        };
+        let text =
+            |v: &Value, path: &str| v.pointer(path).and_then(Value::as_str).map(str::to_string);
+        let op_of = |v: &Value| text(v, "/op").unwrap_or_default();
+        let mut out = Vec::new();
+        for q in store.tree_ops().unwrap_or_default() {
+            let Some(reason) = q.refused else { continue };
+            let op = serde_json::to_value(&q.op).unwrap_or_default();
+            let tree = store.tree(&q.workspace_id).ok().flatten();
+            let id = &q.node_id;
+            let title = tree.and_then(|t| match q.kind {
+                NodeKind::Notebook => t
+                    .notebooks
+                    .into_iter()
+                    .find(|n| n.id == *id)
+                    .map(|n| n.name),
+                NodeKind::Section => t.sections.into_iter().find(|n| n.id == *id).map(|n| n.name),
+                NodeKind::Page => t.pages.into_iter().find(|n| n.id == *id).map(|n| n.title),
+            });
+            out.push(RefusedChange {
+                seq: q.seq,
+                workspace_id: q.workspace_id,
+                kind: q.kind.as_str().to_string(),
+                op: op_of(&op),
+                reason,
+                title: title
+                    .or_else(|| text(&op, "/body/title"))
+                    .or_else(|| text(&op, "/body/name"))
+                    .unwrap_or_default(),
+                record_id: q.node_id,
+            });
+        }
+        for q in store.task_ops().unwrap_or_default() {
+            let Some(reason) = q.refused else { continue };
+            let op = serde_json::to_value(&q.op).unwrap_or_default();
+            let stored = store.task(&q.task_id).ok().flatten().map(|t| t.title);
+            out.push(RefusedChange {
+                seq: q.seq,
+                workspace_id: q.workspace_id,
+                kind: "task".into(),
+                op: op_of(&op),
+                reason,
+                title: stored
+                    .or_else(|| text(&op, "/task/title"))
+                    .or_else(|| text(&op, "/tasks/0/title"))
+                    .unwrap_or_default(),
+                record_id: q.task_id,
+            });
+        }
+        out
+    }
+
+    /// Send the changes the server refused once more (with everything else queued). Those it
+    /// refuses again are in the summary's `refused` and stay. Sync afterwards to see the result.
+    pub fn retry_refused_changes(&self) -> Result<SyncSummary, CoreError> {
+        let Some(store) = &self.store else {
+            return Ok(SyncSummary::default());
+        };
+        let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
+        store
+            .retry_refused(false)
+            .map_err(|e| core_error(e.into()))?;
+        let p = self.push_locked()?;
+        Ok(self.summary(p, None))
+    }
+
+    /// Give up a refused change (`RefusedChange::kind` and `seq`) for good. What only existed on
+    /// this device goes with it: a refused new page with its text, a new section or notebook with
+    /// everything made in it, a new task with its new subtasks. Ask the user first. False when it
+    /// is no longer there (or no longer refused).
+    pub fn discard_refused_change(&self, kind: String, seq: i64) -> Result<bool, CoreError> {
+        let Some(store) = &self.store else {
+            return Ok(false);
+        };
+        let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
+        let there = self
+            .refused_changes()
+            .iter()
+            .any(|r| r.seq == seq && r.kind == kind);
+        if !there {
+            return Ok(false);
+        }
+        if kind == "task" {
+            store.discard_task_op(seq)
+        } else {
+            store.discard_tree_op(seq)
+        }
+        .map_err(|e| core_error(e.into()))
     }
 
     /// Whether `node_id` was made offline and the server doesn't have it yet (its id is still

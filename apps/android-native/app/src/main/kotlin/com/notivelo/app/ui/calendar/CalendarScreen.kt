@@ -72,9 +72,8 @@ import java.time.LocalDate
 @Composable
 fun rememberCalendarTasks(state: AppState): CalendarTasks {
     val ctx = com.notivelo.app.ui.tasks.taskContext(state)
-    val zone = if (state.preview) java.time.ZoneId.of("UTC") else java.time.ZoneId.systemDefault()
     return remember(state.tasks, ctx, state.taskView, state.taskList, state.everyone) {
-        com.notivelo.app.ui.tasks.CalendarSet.of(state.tasks, state.taskList, state.taskView, ctx, state.everyone, zone)
+        com.notivelo.app.ui.tasks.CalendarSet.of(state.tasks, state.taskList, state.taskView, ctx, state.everyone)
     }
 }
 

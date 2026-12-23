@@ -43,7 +43,7 @@ jobs:
     name: checks (UI tests, look, scroll test, typing and Mac screenshots)
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
-    timeout-minutes: 330 # Intel 2014 Mac at most: builds ~15, Mac shots 30, look 70, scroll 95, typing 45, uploads/cleanup
+    timeout-minutes: 440 # Intel 2014 Mac at most: builds ~15, Mac shots 30, look 70, scroll 120+120, typing 45, uploads/cleanup
     env:
       CHECKS: 'true'
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
@@ -188,18 +188,34 @@ jobs:
 
       # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
       # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
-      - name: Scroll test (iPhone, iPad)
+      - name: Scroll test (iPhone)
+        id: scroll_iphone
         if: env.CHECKS == 'true'
-        # No compile here: test-without-building against the build-for-testing above. Per simulator: up to 15 min boot + 30 min tests.
-        timeout-minutes: 95
-        run: bash scripts/ci/apple-scroll-test.sh "$RUNNER_TEMP/dd-ios" "$RUNNER_TEMP/dd-uitest"
+        # No compile here: test-without-building against the build-for-testing above. Per simulator: boot and settle (bounded, see the script) + up to 30 min tests, one retry.
+        timeout-minutes: 120
+        run: bash scripts/ci/apple-scroll-test.sh "$RUNNER_TEMP/dd-ios" "$RUNNER_TEMP/dd-uitest" iphone
+      # The iPhone's logs are uploaded before the iPad leg starts, so they survive a runner that dies there.
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-logs-iphone
+          path: |
+            ${{ runner.temp }}/dd-uitest-scroll-*.log
+            ${{ runner.temp }}/dd-uitest-scroll-*-diagnose.txt
+          if-no-files-found: ignore
+          retention-days: 5
+      # Also after a failed iPhone leg (both legs report, as when they were one step).
+      - name: Scroll test (iPad)
+        if: ${{ !cancelled() && env.CHECKS == 'true' && steps.scroll_iphone.outcome != 'skipped' }}
+        timeout-minutes: 120
+        run: bash scripts/ci/apple-scroll-test.sh "$RUNNER_TEMP/dd-ios" "$RUNNER_TEMP/dd-uitest" ipad
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
         with:
           name: ui-test-logs
           path: |
-            ${{ runner.temp }}/dd-uitest-scroll-*.log
-            ${{ runner.temp }}/dd-uitest-scroll-*-diagnose.txt
+            ${{ runner.temp }}/dd-uitest-scroll-ipad*.log
+            ${{ runner.temp }}/dd-uitest-scroll-ipad*-diagnose.txt
           if-no-files-found: ignore
           retention-days: 5
       # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).

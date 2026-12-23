@@ -110,7 +110,11 @@ public class ParityTests
         OpenTasks(h);
         Assert.Equal("done=0", Status(h, "task-circle-t-launch"));
         Invoke(h, "task-circle-t-launch");
-        AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=1" ? "x" : null, "the task ticked");
+        AppHost.Wait(() => Gone(h, "task-row-t-launch") ? "x" : null, "the finished task gone from Today (its open tasks only, as on the web)");
+        Press(h, "ribbon-all-tasks");
+        Press(h, "ribbon-completed");                            // the finished tasks, folded under the open ones
+        Press(h, "tasks-completed-toggle");
+        AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=1" ? "x" : null, "the task ticked, in the Completed section");
     });
 
     [Fact]
@@ -289,8 +293,14 @@ public class ParityTests
         Invoke(h, "pick-due-today");
         Invoke(h, "quickadd-ok");
         AppHost.Wait(() => Gone(h, "quickadd-card") ? "x" : null, "the dialog closed");
-        AppHost.Wait(() => h.Window.FindAllDescendants().Any(e => e.Properties.AutomationId.ValueOrDefault?.StartsWith("task-row-") == true
-            && e.Properties.Name.ValueOrDefault == "Plan the offsite") ? "x" : null, "the new task in the Today list");
+        bool Listed() => h.Window.FindAllDescendants().Any(e => e.Properties.AutomationId.ValueOrDefault?.StartsWith("task-row-") == true
+            && e.Properties.Name.ValueOrDefault == "Plan the offsite");
+        Press(h, "ribbon-all-tasks");                            // it is Sam's: in All tasks, not in Today (my tasks only, as on the web)
+        AppHost.Wait(() => Listed() ? "x" : null, "the new task in All tasks");
+        Press(h, "ribbon-today");
+        AppHost.Wait(() => NameOf(h, "tasks-title") == "Today" ? "x" : null, "the Today view");
+        Find(h, "task-row-t-launch");                            // the list is drawn
+        Assert.False(Listed(), "a task assigned to somebody else is not in Today");
         Invoke(h, "rail-search");                                // open its sheet from search (a mouse click on the row is unreliable under UIA)
         Find(h, "search-input");
         h.Type("offsite");

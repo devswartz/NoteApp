@@ -7,9 +7,15 @@
 //! One `sync` of a workspace:
 //!
 //! 1. **Push**: queued tree changes (`Store::tree_ops`), then queued task changes
-//!    (`Store::task_ops`), oldest first. Stops at the first one the server can't be reached for
-//!    (the rest wait for the next sync); drops one the server refuses for good and marks its
-//!    workspace for a resync, since the feed entries for that record were skipped meanwhile.
+//!    (`Store::task_ops`), oldest first. A change leaves the queue only when the server took it:
+//!    - the server can't be reached: stop, the rest wait for the next sync;
+//!    - refused: the change is **parked** (`Store::park_tree_op`): kept, but not sent again until
+//!      something changes. What it made on this device stays. Its workspace is resynced;
+//!    - an answer that can't be read: it stays queued and is sent again by the next sync, unless
+//!      a second one could make a second record: then it is parked too.
+//!
+//!    Changes that need something still in the queue (a page in a section the server refused) are
+//!    held behind it; everything else goes on.
 //! 2. **Pull**: with no cursor, **bootstrap** (`since=head`, then the full tree and tasks, stored
 //!    with that cursor in one transaction), then pull from it. Otherwise loop `changes(since)`
 //!    while `hasMore`; each page and its cursor are stored in one transaction.
@@ -23,13 +29,15 @@
 //! Page documents are not part of this: they sync over `/collab` (`LiveDoc`). The report lists
 //! pages with queued edits (`SyncReport::queued_pages`) so the Core can open them briefly to send.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
 use nv_api::{Notebook, PageMeta, Section, Task, Tree};
 use nv_store::{
-    AccountApplied, Applied, ChangesPage, FeedPage, NodeKind, QueuedTreeOp, Store, TaskOp, TreeOp,
+    AccountApplied, Applied, ChangesPage, FeedPage, NodeKind, QueuedTaskOp, QueuedTreeOp, Store,
+    TaskOp, TreeOp,
 };
+use serde_json::Value;
 
 /// Why a feed call failed, as the sync needs to tell it.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,11 +52,12 @@ pub enum FeedError {
     /// 404: the workspace is gone or this account is no longer a member (or a write's target is
     /// gone).
     NotFound,
-    /// The server refused a write for good (other 4xx): it is dropped.
+    /// The server refused a write (other 4xx): it is kept, and not sent again by itself.
     Refused { status: u16, message: String },
     /// No session: sign in again.
     SignedOut,
-    /// Anything else (an answer this client can't read, a store failure).
+    /// Anything else (an answer this client can't read, a store failure). The server may or may
+    /// not have done what was asked.
     Other(String),
 }
 
@@ -126,6 +135,11 @@ pub trait FeedServer: Send + Sync {
     /// Send one queued tree change. A `Create` answers with the node as created (its id may
     /// differ from the local one); a delete of a node already gone should answer `Ok(Done)`.
     fn send_tree_op(&self, op: &QueuedTreeOp) -> Result<SentNode, FeedError>;
+    /// Whether creating a node twice under the same local id gives one node (`"clientIds"` in
+    /// `GET /api/health` `features`), so a create whose answer was lost can be sent again.
+    fn creates_are_idempotent(&self) -> Result<bool, FeedError> {
+        Ok(false)
+    }
     /// Whether the server has the account-wide feed (`"feed"` in `GET /api/health`
     /// `features`). Servers (and fakes) without it answer false.
     fn has_account_feed(&self) -> Result<bool, FeedError> {
@@ -144,16 +158,88 @@ pub trait FeedServer: Send + Sync {
 pub struct PushReport {
     /// Changes the server took.
     pub sent: u32,
-    /// Changes the server refused for good (dropped), as "kind id: reason".
+    /// Changes the server refused in this push (kept, parked), as "kind id: reason".
     pub refused: Vec<String>,
+    /// Changes whose answer couldn't be read (still queued, sent again), as "kind id: reason".
+    pub unclear: Vec<String>,
     /// Workspaces that had a change refused: their state is resynced.
     pub refused_workspaces: BTreeSet<String>,
-    /// Changes still queued (the server couldn't be reached).
+    /// Changes still to be sent (the server couldn't be reached, the answer couldn't be read, or
+    /// they are held behind one that isn't there yet). Parked ones don't count.
     pub waiting: u32,
     /// Whether it stopped because the server couldn't be reached.
     pub offline: bool,
+    /// What the server answered to placement changes (move, bulk, …) that were queued.
+    pub placed: Vec<(TaskOp, SentTask)>,
     /// Local ids that got a server id: (local, server).
     pub remapped: Vec<(String, String)>,
+}
+
+impl PushReport {
+    fn not_taken(&mut self, what: &str, workspace_id: &str, e: &FeedError, parked: bool) {
+        let line = format!("{what}: {e}");
+        if parked {
+            self.refused.push(line);
+            self.refused_workspaces.insert(workspace_id.to_string());
+        } else {
+            self.unclear.push(line);
+            self.waiting += 1;
+        }
+    }
+}
+
+/// What later queued changes have to wait for, during one push.
+#[derive(Default)]
+struct Line {
+    /// Records the server doesn't have (their create isn't through): nothing that names one can
+    /// be sent.
+    missing: HashSet<String>,
+    /// Records with a change that isn't through: later changes to them keep their order.
+    behind: HashSet<String>,
+}
+
+impl Line {
+    fn holds(&self, targets: &[String], op: &Value) -> bool {
+        targets
+            .iter()
+            .any(|t| self.missing.contains(t) || self.behind.contains(t))
+            || (!self.missing.is_empty() && names(op, &self.missing))
+    }
+    fn hold(&mut self, targets: &[String], makes: &[String]) {
+        self.behind.extend(targets.iter().cloned());
+        self.missing.extend(makes.iter().cloned());
+    }
+}
+
+/// Whether any text in `v` is one of `ids`.
+fn names(v: &Value, ids: &HashSet<String>) -> bool {
+    match v {
+        Value::String(s) => ids.contains(s),
+        Value::Array(a) => a.iter().any(|v| names(v, ids)),
+        Value::Object(o) => o.values().any(|v| names(v, ids)),
+        _ => false,
+    }
+}
+
+fn to_value(op: &impl serde::Serialize) -> Result<Value, FeedError> {
+    serde_json::to_value(op).map_err(|e| FeedError::Other(e.to_string()))
+}
+
+/// Local ids of the tasks a queued change makes.
+fn made_tasks(q: &QueuedTaskOp) -> Vec<String> {
+    match &q.op {
+        TaskOp::Create { .. } => vec![q.task_id.clone()],
+        TaskOp::Duplicate { copies, .. } => copies.iter().map(|(_, c)| c.clone()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The tasks a queued change is about.
+fn task_targets(q: &QueuedTaskOp, op: &Value) -> Vec<String> {
+    let ids = op["ids"].as_array().into_iter().flatten();
+    std::iter::once(q.task_id.clone())
+        .chain(ids.filter_map(|i| i.as_str().map(str::to_string)))
+        .collect()
 }
 
 /// What one `sync` of a workspace did.
@@ -418,67 +504,108 @@ impl<S: FeedServer> FeedSync<S> {
 
     fn push_locked(&self) -> Result<PushReport, FeedError> {
         let mut out = PushReport::default();
-        // Tree changes. Re-read after each: a remap rewrites the ones after it.
-        loop {
-            let ops = self.store.tree_ops()?;
-            let Some(q) = ops.first() else { break };
-            match self.server.send_tree_op(q) {
+        let mut line = Line::default();
+        // Tree changes. Read again after each: a remap rewrites the ones after it.
+        let mut after = 0;
+        while let Some(q) = self.store.tree_ops()?.into_iter().find(|q| q.seq > after) {
+            after = q.seq;
+            let made = matches!(q.op, TreeOp::Create { .. });
+            let targets = [q.node_id.clone()];
+            let makes = if made { &targets[..] } else { &[] };
+            if q.refused.is_some() {
+                line.missing.extend(makes.iter().cloned());
+                continue;
+            }
+            let op = to_value(&q.op)?;
+            if line.holds(&targets, &op) {
+                line.hold(&targets, makes);
+                out.waiting += 1;
+                continue;
+            }
+            let what = format!("{} {}", q.kind.as_str(), q.node_id);
+            let (e, park) = match self.server.send_tree_op(&q) {
                 Ok(sent) => {
-                    self.tree_sent(q, sent, &mut out)?;
+                    self.tree_sent(&q, sent, &mut out)?;
+                    self.store.supersede_tree(&q.node_id, q.seq, &q.op)?;
+                    self.store.unqueue_tree_op(q.seq)?;
                     out.sent += 1;
+                    continue;
                 }
-                Err(FeedError::Offline(_)) => {
-                    out.offline = true;
-                    out.waiting = ops.len() as u32 + self.store.task_ops()?.len() as u32;
-                    return Ok(out);
-                }
+                Err(FeedError::Offline(_)) => return self.stopped(out),
                 Err(FeedError::SignedOut) => return Err(FeedError::SignedOut),
-                Err(e) => {
-                    out.refused
-                        .push(format!("{} {}: {e}", q.kind.as_str(), q.node_id));
-                    out.refused_workspaces.insert(q.workspace_id.clone());
-                    if matches!(q.op, TreeOp::Create { .. }) {
-                        self.store.remove_node(q.kind, &q.node_id)?;
-                    }
+                // The session, not the change: sent again later.
+                Err(e @ FeedError::Refused { status: 401, .. }) => (e, false),
+                Err(e @ FeedError::Other(_)) => {
+                    let park = made && !self.server.creates_are_idempotent().unwrap_or(false);
+                    (e, park)
                 }
+                Err(e) => (e, true),
+            };
+            line.hold(&targets, makes);
+            if park {
+                self.store.park_tree_op(q.seq, &e.to_string())?;
             }
-            self.store.unqueue_tree_op(q.seq)?;
+            out.not_taken(&what, &q.workspace_id, &e, park);
         }
-        // Task changes.
-        // Read the queue again after each change: a sent duplicate renames local ids in the ones after it.
-        let total = self.store.task_ops()?.len() as u32;
-        let mut i = 0u32;
-        while let Some(q) = self.store.task_ops()?.into_iter().next() {
-            match self.server.send_task_op(&q.workspace_id, &q.task_id, &q.op) {
-                Ok(SentTask::Task(t)) => {
-                    self.store.put_task(&t)?;
+        // Task changes, read again likewise: a sent duplicate renames local ids.
+        let mut after = 0;
+        while let Some(q) = self.store.task_ops()?.into_iter().find(|q| q.seq > after) {
+            after = q.seq;
+            let makes = made_tasks(&q);
+            let op = to_value(&q.op)?;
+            let targets = task_targets(&q, &op);
+            if q.refused.is_some() {
+                line.missing.extend(makes);
+                continue;
+            }
+            if line.holds(&targets, &op) {
+                line.hold(&targets, &makes);
+                out.waiting += 1;
+                continue;
+            }
+            let what = format!("task {}", q.task_id);
+            let (e, park) = match self.server.send_task_op(&q.workspace_id, &q.task_id, &q.op) {
+                Ok(sent) => {
+                    if matches!(sent, SentTask::Placed { .. }) {
+                        out.placed.push((q.op.clone(), sent.clone()));
+                    }
+                    match sent {
+                        SentTask::Task(t) => self.store.put_task(&t)?,
+                        SentTask::Deleted => {
+                            self.store.remove_task(&q.task_id)?;
+                        }
+                        SentTask::Placed { tasks, gone, remap } => {
+                            apply_placed(&self.store, &tasks, &gone, &remap)?
+                        }
+                    }
+                    self.store.supersede_task(&q.task_id, Some(q.seq), &q.op)?;
+                    self.store.unqueue_task_op(q.seq)?;
                     out.sent += 1;
+                    continue;
                 }
-                Ok(SentTask::Deleted) => {
-                    self.store.remove_task(&q.task_id)?;
-                    out.sent += 1;
-                }
-                Ok(SentTask::Placed { tasks, gone, remap }) => {
-                    apply_placed(&self.store, &tasks, &gone, &remap)?;
-                    out.sent += 1;
-                }
-                Err(FeedError::Offline(_)) => {
-                    out.offline = true;
-                    out.waiting = total.saturating_sub(i);
-                    return Ok(out);
-                }
+                Err(FeedError::Offline(_)) => return self.stopped(out),
                 Err(FeedError::SignedOut) => return Err(FeedError::SignedOut),
-                Err(e) => {
-                    out.refused.push(format!("task {}: {e}", q.task_id));
-                    out.refused_workspaces.insert(q.workspace_id.clone());
-                    if matches!(q.op, TaskOp::Create { .. }) {
-                        self.store.remove_task(&q.task_id)?;
-                    }
-                }
+                Err(e @ FeedError::Refused { status: 401, .. }) => (e, false),
+                // A second duplicate would make second copies; anything else can be repeated.
+                Err(e @ FeedError::Other(_)) => (e, matches!(q.op, TaskOp::Duplicate { .. })),
+                Err(e) => (e, true),
+            };
+            line.hold(&targets, &makes);
+            if park {
+                self.store.park_task_op(q.seq, &e.to_string())?;
             }
-            self.store.unqueue_task_op(q.seq)?;
-            i += 1;
+            out.not_taken(&what, &q.workspace_id, &e, park);
         }
+        Ok(out)
+    }
+
+    /// The server can't be reached: everything not parked waits.
+    fn stopped(&self, mut out: PushReport) -> Result<PushReport, FeedError> {
+        out.offline = true;
+        let tree = self.store.tree_ops()?;
+        let tasks = self.store.task_ops()?;
+        out.waiting = (tree.iter().filter(|q| q.refused.is_none()).count()
+            + tasks.iter().filter(|q| q.refused.is_none()).count()) as u32;
         Ok(out)
     }
 

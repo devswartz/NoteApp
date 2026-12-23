@@ -40,12 +40,13 @@ object OfflineSync {
         else -> null
     }
 
-    /** What to say about changes the server refused for good (they were undone here): the first reason. */
+    /** What to say about changes the server refused (the core keeps them on this device, see its `refusedChanges`): the first reason. */
     fun refusedNotice(refused: List<String>): String? {
         val first = refused.firstOrNull() ?: return null
         val reason = first.substringAfter(": ", "").trim()
         val more = if (refused.size > 1) " (and ${refused.size - 1} more)" else ""
-        return if (reason.isEmpty()) "A change could not be saved and was undone$more." else "A change could not be saved and was undone: $reason$more"
+        val said = "A change could not be synced and is kept on this device"
+        return if (reason.isEmpty()) "$said$more." else "$said: $reason$more"
     }
 
     /** Pages whose offline edits wait in the outbox and are not open (an open page sends its own). */

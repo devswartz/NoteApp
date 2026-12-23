@@ -49,128 +49,59 @@ struct TaskViewModel {
 
     init(base: Shell.TaskList, tv: TaskViewState, session: SessionModel) {
         self.base = base
-        let buckets = TaskBuckets(tasks: session.shownTasks, session: session)
-        let start = buckets.list(base)
+        let start = session.taskRules.starting(base, session.shownTasks)
         list = tv.filter(start, session: session)
-        total = TaskBuckets.ownRows(tv.filter(start, session: session, opened: true)).count
+        total = TaskRules<CoreTask>.ownRows(tv.filter(start, session: session, opened: true)).count
         narrowed = tv.narrowed
         dirty = tv.dirty
         let picked = tv.workspaces
         chipsHideAll = !picked.isEmpty && session.workspaces.count > 1 && !start.contains { picked.contains($0.workspaceId) }
     }
 
-    /// The groups: Today and Upcoming have their own date groups when grouped by due date; Group: Assignee and Team carry
-    /// each group's numbers (the old Team cards').
+    /// The groups, with their headings in words; Group: Assignee and Team carry each group's numbers.
     func blocks(_ tv: TaskViewState, _ shell: Shell, _ session: SessionModel) -> [TaskBlock] {
-        var out: [TaskBlock]
-        let sort = tv.sort
-        let order = TaskOrder.shared.order(for: base, shell, session)
-        if tv.group == .due && (base == .today || base == .upcoming) {
-            out = base == .today ? Self.todayGroups(list) : Self.upcomingGroups(list)
-            if sort == .manual {
-                out = TaskOrder.shared.arranged(out, list: base, shell, session)
-            } else if sort != .due {
-                out = out.map { b in
-                    var b = b
-                    b.tasks = TaskViewState.sorted(b.tasks, by: sort)
-                    return b
-                }
+        let rules = session.taskRules
+        var q = ViewQuery(tv)
+        q.base = base
+        q.order = TaskOrder.shared.order(for: base, shell, session)
+        let numbered = q.group == .assignee || q.group == .team
+        // Over the selected workspaces, as the list (§4 counts).
+        let counted = numbered ? session.scopedTasks(tv.workspaces) : []
+        return rules.blocks(q, list).map { b in
+            var b = b
+            if let day = b.dueDate { b.title = dayTitle(day, rules.clock) }
+            if b.overdue { b.title = L10n.taskViewOverdue }
+            if base == .all || base == .team || q.group == .place { b.canAdd = false }
+            if numbered {
+                let n = rules.numbers(b, by: q.group, in: counted)
+                b.note = "\(n.open) open" + (n.overdue > 0 ? " \u{00B7} \(n.overdue) overdue" : "") + " \u{00B7} \(n.doneThisWeek) done this week"
+                b.noteDanger = n.overdue > 0
             }
-        } else {
-            out = TaskViewState.grouped(list, by: tv.group, sort: sort, order: order, session: session)
+            return b
         }
-        if base == .all || base == .team || tv.group == .place {
-            out = out.map { b in
-                var b = b
-                b.canAdd = false
-                return b
-            }
-        }
-        if tv.group == .assignee || tv.group == .team { out = out.map { Self.withNumbers($0, tv.group, session, scope: tv.workspaces) } }
-        return out.filter { !$0.tasks.isEmpty }
     }
 
-    /// Today: Overdue (only when there is some), then today's group.
-    static func todayGroups(_ list: [CoreTask]) -> [TaskBlock] {
-        let today = SessionModel.todayString
-        let sorted = TaskViewState.sorted(list, by: .due)
-        let late = sorted.filter { ($0.dueDate ?? today) < today }
-        let now = sorted.filter { $0.dueDate == today }
-        var out: [TaskBlock] = []
-        if !late.isEmpty { out.append(TaskBlock(key: "!overdue", title: L10n.taskViewOverdue, overdue: true, tasks: late)) }
-        let title = "Today \u{00B7} " + Due.format(Date(), "EEE d MMM")
-        out.append(TaskBlock(key: today, title: title, dueDate: today, canAdd: true, tasks: now))
-        return out
+    /// A day's heading: Today and Upcoming name every day ("Today · Tue 9 Dec", "Tomorrow", then "Wed 10 Dec").
+    private func dayTitle(_ day: String, _ clock: TaskClock) -> String {
+        let named = Due.date(day).map { Due.format($0, "EEE d MMM") } ?? day
+        switch base {
+        case .today: return day == clock.today ? "Today \u{00B7} " + named : named
+        case .upcoming: return day == clock.day(plus: 1) ? "Tomorrow" : named
+        case .my, .all, .team: return TaskViewState.dayTitle(day)
+        }
     }
 
     /// The days Upcoming covers: tomorrow through 14 days ahead.
     static var upcomingDays: [String] {
-        (1...14).map { SessionModel.dayString(Calendar.current.date(byAdding: .day, value: $0, to: Date()) ?? Date()) }
-    }
-
-    /// Upcoming: one group per day that has tasks ("Tomorrow", then "Wed 10 Dec").
-    static func upcomingGroups(_ list: [CoreTask]) -> [TaskBlock] {
-        let days = upcomingDays
-        var out: [TaskBlock] = []
-        for (i, d) in days.enumerated() {
-            let tasks = TaskViewState.sorted(list.filter { $0.dueDate == d }, by: .due)
-            guard !tasks.isEmpty else { continue }
-            let title = i == 0 ? "Tomorrow" : (Due.date(d).map { Due.format($0, "EEE d MMM") } ?? d)
-            out.append(TaskBlock(key: d, title: title, dueDate: d, canAdd: true, tasks: tasks))
-        }
-        return out
-    }
-
-    /// "7 open · 2 overdue · 3 done this week" for a person's (or a team's) group.
-    static func withNumbers(_ b: TaskBlock, _ group: TaskGrouping, _ session: SessionModel, scope: Set<String> = []) -> TaskBlock {
-        guard let first = b.tasks.first else { return b }
-        // Over the selected workspaces, as the list (§4 counts); a team group counts every team of its name.
-        let all = session.scopedTasks(scope).filter { !$0.locked }
-        let scoped: [CoreTask]
-        if group == .assignee {
-            let who = first.assigneeId
-            scoped = all.filter { $0.assigneeId == who }
-        } else {
-            let names = Dictionary(session.shownTeams.map { ($0.id, TaskNames.key($0.name)) }, uniquingKeysWith: { a, _ in a })
-            let team = session.details[first.id]?.teamId.flatMap { names[$0] }
-            scoped = all.filter { session.details[$0.id]?.teamId.flatMap { names[$0] } == team }
-        }
-        let weekAgo = Date().addingTimeInterval(-7 * 86400)
-        let open = scoped.filter { !session.isDone($0) }
-        let overdue = open.filter { ($0.dueDate.flatMap { Due.days($0) } ?? 0) < 0 }.count
-        let done = scoped.filter { t in
-            guard session.isDone(t), let at = t.completedAt, let d = Due.instant(at) else { return false }
-            return d > weekAgo
-        }.count
-        var out = b
-        out.note = "\(open.count) open" + (overdue > 0 ? " \u{00B7} \(overdue) overdue" : "") + " \u{00B7} \(done) done this week"
-        out.noteDanger = overdue > 0
-        return out
+        let clock = TaskClock()
+        return TaskRules<CoreTask>.upcomingDays.map { clock.day(plus: $0) }
     }
 
     /// The finished tasks that belong to the view (its Completed section, or Status: Completed), newest first.
     func done(_ tv: TaskViewState, _ session: SessionModel) -> [CoreTask] {
-        let today = SessionModel.todayString
-        let last = Self.upcomingDays.last ?? today
-        let finished = session.shownTasks.filter { session.isDone($0) && !$0.locked }
-        let fits: (CoreTask) -> Bool
-        switch base {
-        case .today:
-            fits = { t in
-                guard session.isMine(t), let at = t.completedAt, let d = Due.instant(at) else { return false }
-                return SessionModel.dayString(d) == today
-            }
-        case .upcoming:
-            fits = { t in
-                guard session.isMine(t), let d = t.dueDate else { return false }
-                return d > today && d <= last
-            }
-        case .my:
-            fits = { session.isMine($0) }
-        case .all, .team:
-            fits = { _ in true }
-        }
-        return tv.filter(finished.filter(fits), session: session).sorted { ($0.completedAt ?? "") > ($1.completedAt ?? "") }
+        var q = ViewQuery(tv)
+        q.base = base
+        return session.taskRules.completed(q, session.shownTasks, workspaces: tv.workspaces)
     }
 
     /// Finished tasks by the day they were finished ("Today", "Yesterday", "Mon 1 Dec").
@@ -323,13 +254,11 @@ struct ProductivityLine: View {
 
     var body: some View {
         let p = palette
-        let b = TaskBuckets(tasks: session.shownTasks, session: session)
-        let progress = b.progress
-        let left = b.count(.today)
+        let progress = session.taskRules.progress(session.shownTasks)
         Button { open = true } label: {
             HStack(spacing: 10) {
-                part("\(b.doneToday)", "done", p)
-                part("\(left)", "left", p)
+                part("\(progress.doneToday)", "done", p)
+                part("\(progress.left)", "left", p)
                 if progress.streak > 0 { part("\u{1F525} \(progress.streak)", progress.streak == 1 ? "day" : "days", p) }
             }
             .padding(.horizontal, 8).frame(height: 28)
@@ -337,7 +266,7 @@ struct ProductivityLine: View {
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .accessibilityLabel("Your progress: the last 7 days")
         .popover(isPresented: $open) {
-            StatsCard(done: b.doneToday, left: left, progress: progress)
+            StatsCard(done: progress.doneToday, left: progress.left, progress: (streak: progress.streak, week: progress.week))
                 .frame(width: 360).padding(8)
                 .presentationCompactAdaptation(.popover)
         }
@@ -565,7 +494,7 @@ struct WeekStrip: View {
     var body: some View {
         let p = palette
         var counts: [String: Int] = [:]
-        for t in TaskBuckets.ownRows(list) { if let d = t.dueDate { counts[d, default: 0] += 1 } }
+        for t in TaskRules<CoreTask>.ownRows(list) { if let d = t.dueDate { counts[d, default: 0] += 1 } }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(TaskViewModel.upcomingDays, id: \.self) { d in

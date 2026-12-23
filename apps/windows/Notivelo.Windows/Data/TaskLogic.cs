@@ -93,20 +93,16 @@ internal static class TaskLogic
         return null;
     }
 
-    /// <summary>Teams and their subteams, each parent followed by its children, names in order (Apple's orderedTeams).</summary>
+    /// <summary>Teams and their subteams, each parent followed by its children, in the order they are given: the server's, which is the workspace's own (the web's orderedTeams).</summary>
     public static IReadOnlyList<TeamInfo> Order(IEnumerable<TeamInfo> teams)
     {
         var all = teams.ToList();
-        int Cmp(TeamInfo a, TeamInfo b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
         var top = all.Where(t => t.ParentId is null || all.All(x => x.Id != t.ParentId)).ToList();
-        top.Sort(Cmp);
         var res = new List<TeamInfo>();
         foreach (var t in top)
         {
             res.Add(t with { Depth = 0 });
-            var kids = all.Where(c => c.ParentId == t.Id).ToList();
-            kids.Sort(Cmp);
-            res.AddRange(kids.Select(c => c with { Depth = 1 }));
+            res.AddRange(all.Where(c => c.ParentId == t.Id).Select(c => c with { Depth = 1 }));
         }
         return res;
     }

@@ -51,6 +51,9 @@ refetch), `offline: bool`, `sent: u32`, `waiting: u32`, `refused: [String]` ("ki
 `QueuedTreeChange`: `seq: i64`, `workspaceId: String`, `kind: String` (notebook|section|page),
 `nodeId: String`, `op: String` (create|update|move|delete).
 
+`RefusedChange`: `seq: i64`, `workspaceId: String`, `kind: String` (notebook|section|page|task),
+`recordId: String`, `op: String`, `reason: String` (the server's), `title: String` ("" when unknown).
+
 `SyncListener` (foreign trait; called on the core's calling thread, keep it short, hop to the UI thread):
 `onIdsRemapped(remaps: [IdRemap])`, `onOfflineChanged(offline: bool)`.
 
@@ -68,6 +71,9 @@ func pushChanges() throws -> SyncSummary
 func isOffline() -> Bool
 func pendingChanges() -> PendingChanges
 func queuedTreeChanges() -> [QueuedTreeChange]
+func refusedChanges() -> [RefusedChange]
+func retryRefusedChanges() throws -> SyncSummary
+func discardRefusedChange(kind: String, seq: Int64) throws -> Bool
 func isLocalNode(nodeId: String) -> Bool
 func lastSyncedAt(workspaceId: String) -> Int64?          // Unix ms
 func syncError() -> String?
@@ -101,6 +107,9 @@ fun pushChanges(): SyncSummary
 fun isOffline(): Boolean
 fun pendingChanges(): PendingChanges
 fun queuedTreeChanges(): List<QueuedTreeChange>
+fun refusedChanges(): List<RefusedChange>
+fun retryRefusedChanges(): SyncSummary
+fun discardRefusedChange(kind: String, seq: Long): Boolean
 fun isLocalNode(nodeId: String): Boolean
 fun lastSyncedAt(workspaceId: String): Long?
 fun syncError(): String?
@@ -134,6 +143,9 @@ SyncSummary PushChanges();
 bool IsOffline();
 PendingChanges PendingChanges();
 List<QueuedTreeChange> QueuedTreeChanges();
+List<RefusedChange> RefusedChanges();
+SyncSummary RetryRefusedChanges();
+bool DiscardRefusedChange(string kind, long seq);
 bool IsLocalNode(string nodeId);
 long? LastSyncedAt(string workspaceId);
 string? SyncError();
@@ -164,9 +176,19 @@ void QueueDeletePage(string pageId);
 - `queueCreateSection` / `queueCreatePage` need the parent in a stored tree to work offline; a parent no
   stored tree has (and every `queue*` call on a Core without a store) goes straight to the server and
   throws `Network` offline, like the online-only calls.
-- A change the server refuses for good (4xx) is dropped: the `queue*` call throws `Server` (status 400,
-  the server's message) and the workspace is refetched so the stored tree is right again. Refusals of
-  changes queued earlier come back in `SyncSummary.refused` (and `syncError()`).
+- A change the server refuses (4xx) at once, while the user makes it, is not kept: the `queue*` call throws
+  `Server` (status 400, the server's message) and the workspace is refetched so the stored tree is right again.
+- A change queued earlier that the server refuses is **kept** (since 2026-12-23): it comes back in
+  `SyncSummary.refused` (and `syncError()`) and stays in `refusedChanges()`, still counted in
+  `pendingChanges()` but not in `SyncSummary.waiting`. What a refused create made (page, text, tasks) stays on
+  the device, over refetches and restarts, and changes that need it wait with it; of a refused rename or move
+  the server's record is shown. It is sent again by `retryRefusedChanges()`, by `resyncWorkspace` /
+  `resyncAll`, after a new edit of it, and, creates only, when the app starts. `discardRefusedChange` gives it
+  up, with everything that exists only because of it: ask the user first.
+- An answer that can't be read is not a refusal: the change waits and is sent again, and `syncError()` says so.
+- Creates carry the local id as `id`. A server with `"clientIds"` in its `/health` `features` makes the node
+  under it and answers a repeat with the same node. On an older server a create whose answer couldn't be read
+  is kept as refused instead of being repeated at once, since the repeat could make a second one.
 - A change to a page the stored tree shows locked is refused locally: `Server` 403, code `page_locked`.
 - Positions shown offline are local guesses (`positionAt`); the server's arrive with the next sync.
 - `tree()` and the online-only tree calls no longer overwrite the stored tree while tree changes are

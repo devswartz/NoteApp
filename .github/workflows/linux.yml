@@ -5,6 +5,7 @@ name: Linux (Uno)
 # allow no sudo or system installs, so the jobs that need system packages run in a throwaway container and apt-get there:
 # core in ubuntu:22.04 (the glibc baseline), app in ubuntu:26.04 (what ubuntu-latest is now; 24.04 has no ibus-anthy, so the IME phase failed), parity in python:3.12-slim.
 # Container jobs give the workspace back to the runner user at the end (root-owned files would break the next checkout).
+# Every job is skipped for a pull request from a fork: fork code never runs on a self-hosted runner.
 # Status and run ids: docs/rewrite/status/linux.md.
 #   core  - libnv_core.so + C# bindings on ubuntu-22.04 (glibc baseline: the .so then runs on 22.04 and newer)
 #   tests - Notivelo.Core.Tests and Notivelo.Windows.Tests on Linux against that .so
@@ -60,6 +61,7 @@ env:
 jobs:
   core:
     name: core (.so, ubuntu-22.04)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     container: { image: 'ubuntu:22.04' }
     timeout-minutes: 60
@@ -79,11 +81,11 @@ jobs:
         with:
           path: target/linux/NotiveloCore
           key: linux-core-v2-2204-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'scripts/build-linux.sh') }}
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         if: steps.core-cache.outputs.cache-hit != 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.core-cache.outputs.cache-hit != 'true'
         with:
           key: linux-2204
@@ -122,6 +124,7 @@ jobs:
 
   tests:
     name: Core.Tests + Windows.Tests on Linux
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     needs: core
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
@@ -166,6 +169,7 @@ jobs:
 
   app:
     name: app (build + Xvfb run)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     needs: core
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     container: { image: 'ubuntu:26.04' }
@@ -275,7 +279,7 @@ jobs:
   parity:
     name: look parity (Windows | Linux | difference)
     needs: app
-    if: ${{ always() && needs.app.result != 'skipped' && inputs.windows_run_id != '' }}
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.app.result != 'skipped' && inputs.windows_run_id != '' }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     container: { image: 'python:3.12-slim' }
     timeout-minutes: 10

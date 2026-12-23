@@ -68,11 +68,11 @@ public class TaskLogicTests
     }
 
     [Fact]
-    public void Teams_are_listed_parent_then_subteams_by_name()
+    public void Teams_are_listed_parent_then_subteams_in_the_workspaces_order()
     {
         TeamInfo T(string id, string name, string? parent = null) => new(id, name, name, "#000000", parent);
         var order = TaskLogic.Order(new[] { T("w", "Web", "e"), T("s", "Staff"), T("e", "Engineering"), T("d", "Design"), T("a", "Apps", "e"), T("o", "Orphan", "gone") });
-        Assert.Equal(new[] { "Design", "Engineering", "Apps", "Web", "Orphan", "Staff" }, order.Select(t => t.Name).ToArray());
+        Assert.Equal(new[] { "Staff", "Engineering", "Web", "Apps", "Design", "Orphan" }, order.Select(t => t.Name).ToArray());
         Assert.Equal(new[] { 0, 0, 1, 1, 0, 0 }, order.Select(t => t.Depth).ToArray());
         Assert.Equal("Engineering › Web", TaskLogic.TeamLabel("Web", "Engineering"));
         Assert.Equal("Staff", TaskLogic.TeamLabel("Staff", null));

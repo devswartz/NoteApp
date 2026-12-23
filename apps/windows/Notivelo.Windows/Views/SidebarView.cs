@@ -844,7 +844,7 @@ internal sealed class SidebarView : ThemedControl
         // tasks across workspaces: "My views" (always), then "Shared in X" for each workspace in the Tasks filter that has shared views
         var sections = TasksAcrossRules.Sections(_source.SavedViews, _source.TaskWorkspaceFilter, _source.Workspaces, _source.UserId);
         var list = sections.SelectMany(x => x.Views).ToList();
-        var shown = TaskView == TaskViewKind.All && Host?.TasksState() is { } st ? SavedViewRules.Matching(list, st) : null;
+        var shown = TaskView != TaskViewKind.All ? Host?.TasksShownView() : Host?.TasksState() is { } st ? SavedViewRules.Matching(list, st) : null;
         foreach (var sec in sections)
         {
             if (sec.WorkspaceId is not null)
@@ -874,7 +874,7 @@ internal sealed class SidebarView : ThemedControl
         return new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
-    /// <summary>A saved view of the Tasks panel (the web's SavedViews list, Apple's sidebar rows): its name opens it on All tasks, "…" has rename, update, share and delete.</summary>
+    /// <summary>A saved view of the Tasks panel (the web's SavedViews list, Apple's sidebar rows): its name opens it on the view it was made from, "…" has rename, update, share and delete.</summary>
     private UIElement SavedViewRow(SavedView v, bool selected)
     {
         var g = Cols(Px(16), Star, Auto);
@@ -894,7 +894,7 @@ internal sealed class SidebarView : ThemedControl
         var more = Ui.IconButton("ellipsis", 15, 24, 24, "View options");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "sidebar-view-more-" + v.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, "View options: " + v.Name);
-        more.Click += (_, _) => { if (Host is not null) SavedViewsUi.RowMenu(Host, more, v, TaskView == TaskViewKind.All ? Host.TasksState() : null); };
+        more.Click += (_, _) => { if (Host is not null) SavedViewsUi.RowMenu(Host, more, v, TaskView == TaskViewKind.All || TaskView == SavedViewRules.BaseOf(v.QueryJson) ? Host.TasksState() : null, TaskView); };
         Grid.SetColumn(more, 2);
         g.Children.Add(more);
         var row = Row(32, 7, selected, null, g, new Thickness(10, 0, 4, 0));

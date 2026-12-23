@@ -95,6 +95,33 @@ internal sealed class CursorBorder : Grid
     public CursorBorder(InputSystemCursorShape shape) => ProtectedCursor = InputSystemCursor.Create(shape);
 }
 
+/// <summary>Moves an element that is kept across rebuilds (a box frame, a text field being typed in) into the panel of the new content.
+/// FrameworkElement.Parent is null until the content the element was put in has loaded, so when a view is rebuilt twice within one frame (it loads and its theme
+/// changes together, as at start-up) Parent says "none" while the panel of the first build still holds the element: adding it to the next panel then throws
+/// COMException 0x800F1000 and the app ends. So the panel is remembered here.</summary>
+internal static class Kept
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, Panel> Holders = new();
+
+    /// <summary>Test hook (NOTIVELO_REBUILD_TWICE=1, with a NOTIVELO_SOURCE test mode only): the page and the sign-in screens build themselves again in the frame they load in.</summary>
+    public static readonly bool TwiceHook = Environment.GetEnvironmentVariable("NOTIVELO_REBUILD_TWICE") == "1" && Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 };
+
+    /// <summary>Put <paramref name="el"/> in <paramref name="panel"/>, out of the panel that has it now.</summary>
+    public static void Add(Panel panel, FrameworkElement el)
+    {
+        Remove(el);
+        panel.Children.Add(el);
+        Holders.AddOrUpdate(el, panel);
+    }
+
+    /// <summary>Take the element out of the panel that has it, if any.</summary>
+    public static void Remove(FrameworkElement el)
+    {
+        if (Holders.TryGetValue(el, out var held)) { held.Children.Remove(el); Holders.Remove(el); }
+        if (el.Parent is Panel p) p.Children.Remove(el);
+    }
+}
+
 /// <summary>Base for views built in code: <see cref="Build"/> runs when the control loads and whenever the theme it is shown in
 /// changes, so every brush comes from <see cref="B"/> for the right theme (Hybrid shows Dark chrome beside a Light page).</summary>
 internal abstract class ThemedControl : UserControl
