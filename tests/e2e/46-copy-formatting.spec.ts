@@ -215,3 +215,67 @@ test('pasting onto the empty canvas makes a new box with the lists: from HTML, a
   await expect(page.locator('.canvas-box:not(.is-ready)')).toHaveCount(3);
   expect(await outline(page.locator('.canvas-box', { hasText: 'Shopping' }))).toEqual(['Shopping', '- milk', '  - oat', '- eggs', '1. wake', '2. coffee']);
 });
+
+// Part of a line: the words alone, pasted inside the line the caret is in (not as a block of their own).
+const PARTIAL = [box(0, 0, 520, [p(text('one two three four')), ul(li('alpha beta gamma delta'))]), box(0, 300, 520, [p(text('Target line here')), ul(li('bullet target here'))])];
+const par = (page: Page, t: string) => page.locator('.canvas-box p', { hasText: new RegExp(t) }).first(); // (a string would ignore case)
+/** Drag over `words` (part of the line that holds them). */
+async function selectWords(page: Page, words: string) {
+  const a = await pointIn(par(page, words), words, 'start');
+  const b = await pointIn(par(page, words), words, 'end');
+  await page.mouse.move(a.x - 1, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 1, b.y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(words);
+}
+/** Put the caret just before `word` and paste. */
+async function pasteBefore(page: Page, word: string) {
+  const line = par(page, word);
+  // (A click straight after a paste can be lost: click until the caret is in the line.)
+  await expect(async () => {
+    const pt = await pointIn(line, word, 'start');
+    await page.mouse.click(pt.x, pt.y);
+    expect(await line.evaluate((el) => el.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
+  }).toPass();
+  await page.keyboard.press('ControlOrMeta+v');
+}
+const paragraphs = (box: Locator) => box.locator('.ProseMirror p').evaluateAll((ps) => ps.map((el) => el.textContent ?? '').filter(Boolean));
+
+for (const how of ['right-click Copy', 'Ctrl+C'] as const) {
+  const copy = async (page: Page, words: string) => {
+    await selectWords(page, words);
+    if (how === 'Ctrl+C') return page.keyboard.press('ControlOrMeta+c');
+    const pt = await pointIn(par(page, words), words);
+    await page.mouse.click(pt.x, pt.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy' }).click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  };
+
+  test(`part of a paragraph (${how}) pastes inside a line: the line is not split, a bullet gets no new item`, async ({ page, context, request }) => {
+    const user = await createUser(request, 'Ines Inline');
+    await signInContext(context, user);
+    await canvasPage(request, page, user, `Part ${how}`, PARTIAL);
+    await copy(page, 'two three');
+    await expect.poll(async () => (await clipboardParts(page)).plain).toBe('two three');
+    await pasteBefore(page, 'line');
+    await expect(par(page, 'Target')).toHaveText('Target two threeline here');
+    await pasteBefore(page, 'target');
+    await expect(par(page, 'bullet')).toHaveText('bullet two threetarget here');
+    expect(await paragraphs(target(page))).toEqual(['Target two threeline here', 'bullet two threetarget here']);
+    expect(await outline(target(page))).toEqual(['Target two threeline here', '- bullet two threetarget here']);
+  });
+
+  test(`part of a bullet (${how}) pastes as words, without its bullet`, async ({ page, context, request }) => {
+    const user = await createUser(request, 'Bo Bullet');
+    await signInContext(context, user);
+    await canvasPage(request, page, user, `Bullet part ${how}`, PARTIAL);
+    await copy(page, 'beta gamma');
+    await expect.poll(async () => (await clipboardParts(page)).plain).toBe('beta gamma');
+    await pasteBefore(page, 'line');
+    await expect(par(page, 'Target')).toHaveText('Target beta gammaline here');
+    await pasteBefore(page, 'target');
+    await expect(par(page, 'bullet')).toHaveText('bullet beta gammatarget here');
+    expect(await outline(target(page))).toEqual(['Target beta gammaline here', '- bullet beta gammatarget here']);
+  });
+}
