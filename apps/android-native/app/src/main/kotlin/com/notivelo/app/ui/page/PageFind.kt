@@ -206,10 +206,11 @@ object PageFindRules {
 /** Every match on the page drawn with the page's blocks (what [PageFindRules.matches] needs from them). */
 internal fun pageMatches(boxes: List<PageBox>, content: List<BoxContent>, query: String, env: PageEnv): List<FindMatch> {
     val byId = content.associateBy { it.boxId ?: "default" }
+    val hidden = if (env.hideDone) content.flatMap { c -> HiddenTasks.of(c.nodes) { env.tasks[it]?.done } }.toSet() else emptySet()
     return PageFindRules.matches(
         PageFindRules.order(PageLayout.withDefault(boxes, content)), byId, query,
         { children -> inlineString(children, env, BlockCtx(), env.body, 400).text },
-        { id -> env.tasks[id]?.takeUnless { it.done && env.hideDone }?.title },
+        { id -> env.tasks[id]?.takeUnless { id in hidden }?.title },
     )
 }
 

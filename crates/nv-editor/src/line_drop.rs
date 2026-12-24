@@ -46,10 +46,16 @@ pub struct LineRow {
 
 /// The rows of a document, top to bottom (lineDropCore.ts `lineRows`).
 pub fn line_rows(doc: &Node) -> Vec<LineRow> {
+    shown_rows(doc, &|_| false)
+}
+
+/// `line_rows` without the task lines `hidden` says the view hides, and everything under them.
+fn shown_rows(doc: &Node, hidden: &dyn Fn(&Node) -> bool) -> Vec<LineRow> {
     fn walk(
         n: &Node,
         start: usize,
         skip_first: bool,
+        hidden: &dyn Fn(&Node) -> bool,
         path: &mut Vec<String>,
         out: &mut Vec<LineRow>,
     ) {
@@ -57,7 +63,7 @@ pub fn line_rows(doc: &Node) -> Vec<LineRow> {
         for (i, c) in n.content.iter().enumerate() {
             let here = pos;
             pos += c.node_size();
-            if skip_first && i == 0 {
+            if skip_first && i == 0 || hidden(c) {
                 continue;
             }
             if c.is_list() {
@@ -78,7 +84,7 @@ pub fn line_rows(doc: &Node) -> Vec<LineRow> {
                         line_end: item_at + 1 + first.node_size(),
                         containers: path.clone(),
                     });
-                    walk(item, item_at + 1, true, path, out);
+                    walk(item, item_at + 1, true, hidden, path, out);
                     path.pop();
                 }
                 path.pop();
@@ -89,7 +95,7 @@ pub fn line_rows(doc: &Node) -> Vec<LineRow> {
                     containers: path.clone(),
                 });
                 path.push(c.kind.clone());
-                walk(c, here + 1, false, path, out);
+                walk(c, here + 1, false, hidden, path, out);
                 path.pop();
             } else {
                 out.push(LineRow {
@@ -101,7 +107,7 @@ pub fn line_rows(doc: &Node) -> Vec<LineRow> {
         }
     }
     let mut out = Vec::new();
-    walk(doc, 0, false, &mut Vec::new(), &mut out);
+    walk(doc, 0, false, hidden, &mut Vec::new(), &mut out);
     out
 }
 
@@ -222,9 +228,9 @@ impl Editor {
         })
     }
 
-    /// The rows a drag of `src` can drop between: every row but the dragged line's own.
+    /// The rows a drag of `src` can drop between: every row on screen but the dragged line's own.
     pub fn line_drop_rows(&self, src: &LineSource) -> Vec<LineRow> {
-        line_rows(&self.doc)
+        shown_rows(&self.doc, &|n| self.is_hidden_line(n))
             .into_iter()
             .filter(|r| r.pos < src.remove_from || r.pos >= src.remove_to)
             .collect()
@@ -249,6 +255,10 @@ impl Editor {
             let r = resolve(doc, p);
             let parent = r.parent(doc);
             if parent.is_textblock() || parent.is_leaf() || parent.is("codeBlock") {
+                continue;
+            }
+            // Never into a task the view hides: the line would vanish with it.
+            if (1..=r.depth()).any(|d| self.is_hidden_line(r.node(doc, d))) {
                 continue;
             }
             let fits = |k: &str| {
@@ -566,6 +576,28 @@ mod tests {
             crate::tasks::task_parents(&ed.doc)["c"].as_deref(),
             Some("p")
         );
+    }
+
+    #[test]
+    fn hidden_tasks_are_no_rows_and_nothing_goes_into_them() {
+        let mut ed = editor("<taskRef taskId=\"p\"></taskRef><taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef><paragraph>end</paragraph>");
+        ed.hidden_tasks = vec!["h".into()];
+        let src = ed.line_source(at(&ed, "end")).unwrap();
+        let rows = ed.line_drop_rows(&src);
+        assert_eq!(rows.len(), 1, "only the shown task");
+        let spots = ed.line_drop_spots(&src, rows.first(), rows.get(1));
+        assert!(!spots.is_empty());
+        for (i, s) in spots.iter().enumerate() {
+            let mut ed = editor(&show(&ed));
+            ed.hidden_tasks = vec!["h".into()];
+            let src = ed.line_source(at(&ed, "end")).unwrap();
+            ed.line_drop(&src, s);
+            assert!(
+                show(&ed).contains("<taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef>"),
+                "spot {i}: {}",
+                show(&ed)
+            );
+        }
     }
 
     #[test]

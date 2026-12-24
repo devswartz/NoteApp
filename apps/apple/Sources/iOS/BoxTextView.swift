@@ -892,7 +892,7 @@ final class BoxTextView: UIView, UITextInput {
             // A nested task goes one level out; a top-level one stays as it is (never deleted).
             _ = engine(fromProtocol: false, edits: false) { (try? $0.command(name: "titleBackspaceAtStart", argsJson: "")) ?? false }
         } else {
-            _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
+            _ = engine(fromProtocol: false, edits: false) { Self.key(chord, $0) }
         }
         editor.edited()
         if editor.session.state().focusTaskId == nil {
@@ -1176,6 +1176,8 @@ final class BoxTextView: UIView, UITextInput {
             shownDocJSON = marked == nil ? state.docJson : nil
             if let doc = BoxNode.document(json: state.docJson) {
                 var r = renderer.render(doc)
+                // Tab, moves and drags go past the completed tasks hidden here.
+                s.setHiddenTasks(ids: r.hiddenTasks)
                 if r.length != len {
                     // Never expected (the renderer walks the tree as the engine does); stay usable.
                     r = BoxRendering(string: NSAttributedString(string: text as String + "\u{200B}", attributes: [.font: UIFont.systemFont(ofSize: 16)]), markers: [], decorations: [], length: len, topMargin: 0)
@@ -1365,6 +1367,13 @@ final class BoxTextView: UIView, UITextInput {
         return before && after
     }
 
+    /// A chord for the engine; a line Tab puts under a folded task unfolds it.
+    private static func key(_ chord: String, _ session: EditorSession) -> Bool {
+        let used = session.key(chord: chord)
+        if used, chord == "Tab" { BoxTextRenderer.unfoldAround(session) }
+        return used
+    }
+
     /// A key chord for the engine (EDITOR.md 4 and 10.2). False when the engine didn't use it.
     @discardableResult
     func sendKey(_ chord: String) -> Bool {
@@ -1377,7 +1386,7 @@ final class BoxTextView: UIView, UITextInput {
         if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
         if PagePicks.handle(chord, in: self) { return true }
         guard editor != nil else { return false }
-        let handled = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) } ?? false
+        let handled = engine(fromProtocol: false, edits: false) { Self.key(chord, $0) } ?? false
         if handled { PageHistory.shared.refresh() }
         return handled
     }

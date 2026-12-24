@@ -1559,7 +1559,7 @@ final class MacBoxView: NSTextView, EditorTarget {
            let json = String(data: ids, encoding: .utf8) {
             _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
         }
-        _ = engine(edits: false) { $0.key(chord: chord) }
+        _ = engine(edits: false) { Self.key(chord, $0) }
         editor.edited()
         if editor.session.state().focusTaskId == nil { refocus() }
     }
@@ -1794,6 +1794,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             shownDocJSON = marked == nil ? state.docJson : nil
             if let doc = BoxNode.document(json: state.docJson) {
                 var r = renderer.render(doc)
+                // Tab, moves and drags go past the completed tasks hidden here.
+                s.setHiddenTasks(ids: r.hiddenTasks)
                 if r.length != len {
                     // Never expected (the renderer walks the tree as the engine does); stay usable.
                     r = BoxRendering(string: NSAttributedString(string: (text as String) + "\u{200B}", attributes: [.font: NSFont.systemFont(ofSize: 16)]),
@@ -2002,6 +2004,13 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     // MARK: Keys
 
+    /// A chord for the engine; a line Tab puts under a folded task unfolds it.
+    private static func key(_ chord: String, _ session: EditorSession) -> Bool {
+        let used = session.key(chord: chord)
+        if used, chord == "Tab" { BoxTextRenderer.unfoldAround(session) }
+        return used
+    }
+
     /// A key chord for the engine (EDITOR.md 4 and 10.2). False when the engine didn't use it.
     @discardableResult
     func sendKey(_ chord: String) -> Bool {
@@ -2010,7 +2019,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
         if PagePicks.handle(chord, in: self) { return true }
         guard editor != nil else { return false }
-        let handled = engine(edits: false) { $0.key(chord: chord) } ?? false
+        let handled = engine(edits: false) { Self.key(chord, $0) } ?? false
         if handled { PageHistory.shared.refresh() }
         return handled
     }
