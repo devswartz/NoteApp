@@ -14,6 +14,7 @@ import { Extension } from '@tiptap/core';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { useStore } from '../store.ts';
+import { isHiddenLine } from './hiddenLines.ts';
 import { TASK, dropLineTransaction, dropSpots, lineRows, lineSource, spotContext, withoutSource, type DropSpot, type LineRow, type LineSource } from './lineDropCore.ts';
 
 /** How far left of the box the gutter counts as the box (the grips and fold arrows live there). */
@@ -76,6 +77,9 @@ function spotLeft(view: EditorView, removed: ReturnType<typeof withoutSource>, s
     const dom = domAt(view, old);
     const name = $p.parent.type.name;
     if (!dom) return null;
+    // Never into a task the page hides (a completed one): the line would vanish with it.
+    const line = name === TASK ? dom.querySelector('.task-ref') : dom.closest('.task-ref');
+    if (line && isHiddenLine(line)) return null;
     if (name === TASK) {
       // A task's notes: indented under its title. Hidden while it has none: from the task's own left edge.
       const kids = dom.querySelector('.task-ref-children');

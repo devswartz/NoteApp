@@ -23,6 +23,42 @@ export interface ChildBlock {
   $pos: ResolvedPos;
 }
 
+/**
+ * Is this block a line the page hides now ("Show completed tasks" off, ./hideDoneTasks.ts)? Keys that act on "the line
+ * above" or "the next line" mean the one on screen, so they pass over hidden ones. Default: nothing is hidden.
+ */
+export type IsHidden = (node: PMNode, pos: number) => boolean;
+export const NONE_HIDDEN: IsHidden = () => false;
+
+/** The nearest shown block before (-1) or after (1) the block starting at `$pos`, in the same container; null when there is none. */
+export function shownSibling($pos: ResolvedPos, dir: -1 | 1, hidden: IsHidden = NONE_HIDDEN): { node: PMNode; pos: number } | null {
+  const { parent } = $pos;
+  let pos = dir === 1 ? $pos.pos + ($pos.nodeAfter?.nodeSize ?? 0) : $pos.pos;
+  for (let i = $pos.index() + dir; i >= 0 && i < parent.childCount; i += dir) {
+    const node = parent.child(i);
+    if (dir === -1) pos -= node.nodeSize;
+    if (!hidden(node, pos)) return { node, pos };
+    if (dir === 1) pos += node.nodeSize;
+  }
+  return null;
+}
+
+/** Where the caret goes from `at`, down (1) or up (-1): the nearest line or picture that isn't in a hidden task. */
+export function shownSelection(doc: PMNode, at: number, dir: -1 | 1, hidden: IsHidden = NONE_HIDDEN): Selection {
+  let found: Selection | null = null;
+  doc.descendants((n, pos) => {
+    if ((dir === 1 && found) || n.isInline || hidden(n, pos)) return false;
+    const end = pos + n.nodeSize;
+    if (dir === 1 ? end <= at : pos >= at) return false;
+    if (dir === 1 ? pos >= at : end <= at) {
+      if (n.isTextblock) found = TextSelection.create(doc, dir === 1 ? pos + 1 : end - 1);
+      else if (n.isAtom && NodeSelection.isSelectable(n)) found = NodeSelection.create(doc, pos);
+    }
+    return !n.isTextblock;
+  });
+  return found ?? Selection.near(doc.resolve(Math.min(at, doc.content.size)), dir);
+}
+
 const blockAt = (state: EditorState, pos: number): ChildBlock => {
   const $pos = state.doc.resolve(pos);
   return { pos, node: $pos.nodeAfter!, $pos };
@@ -70,18 +106,19 @@ function moveSelection(tr: Transaction, sel: Selection, oldStart: number, newSta
 }
 
 /**
- * Tab: move `block` into the task just before it, as its last child. A list joins a list of the same kind that ends
- * the task's children. False when the block before isn't a task.
+ * Tab: move `block` into the task just above it on screen, as its last child (hidden tasks in between stay where they
+ * are, below it). A list joins a list of the same kind that ends the task's children. False when the block above isn't
+ * a task.
  */
-export function indentIntoTask(state: EditorState, block: ChildBlock | null, dispatch?: (tr: Transaction) => void): boolean {
+export function indentIntoTask(state: EditorState, block: ChildBlock | null, dispatch?: (tr: Transaction) => void, hidden: IsHidden = NONE_HIDDEN): boolean {
   if (!block) return false;
   const { $pos, node, pos } = block;
-  const index = $pos.index();
-  if (index === 0) return false;
-  const task = $pos.parent.child(index - 1);
+  const above = shownSibling($pos, -1, hidden);
+  if (!above) return false;
+  const task = above.node;
   if (task.type.name !== TASK || !task.type.validContent(task.content.append(Fragment.from(node)))) return false;
   if (!dispatch) return true;
-  const insertAt = pos - 1; // the end of the task's content
+  const insertAt = above.pos + task.nodeSize - 1; // the end of the task's content
   const tr = state.tr.delete(pos, pos + node.nodeSize).insert(insertAt, node);
   const last = task.lastChild;
   const join = !(state.selection instanceof NodeSelection) && !!last && LISTS.has(node.type.name) && last.type === node.type;
@@ -108,15 +145,17 @@ export function liftOutOfTask(state: EditorState, block: ChildBlock | null, disp
   return true;
 }
 
-/** Enter on an empty paragraph that is a task's last child: leave the task (the line moves out, below it). */
-export function exitEmptyLastChild(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
+/** Enter on an empty paragraph that is a task's last (shown) child: leave the task (the line moves out, below it). */
+export function exitEmptyLastChild(state: EditorState, dispatch?: (tr: Transaction) => void, hidden: IsHidden = NONE_HIDDEN): boolean {
   const { selection } = state;
   if (!selection.empty || !(selection instanceof TextSelection)) return false;
   const { $from } = selection;
   if ($from.depth < 2 || $from.parent.type.name !== 'paragraph' || $from.parent.content.size) return false;
   const task = $from.node(-1);
-  if (task.type.name !== TASK || $from.index(-1) !== task.childCount - 1) return false;
-  return liftOutOfTask(state, blockAt(state, $from.before()), dispatch);
+  if (task.type.name !== TASK) return false;
+  const line = blockAt(state, $from.before());
+  if (shownSibling(line.$pos, 1, hidden)) return false;
+  return liftOutOfTask(state, line, dispatch);
 }
 
 /** The depth of the task whose first line the cursor's line is (its first child, or the first line of its first list), or -1. */
@@ -164,14 +203,14 @@ export function unwrapTask(tr: Transaction, pos: number, lead: PMNode[] = [], go
 
 /**
  * The task a line belongs with, for "Add checklist": the innermost task whose notes it is in, else the task just
- * above it. Its position, or -1.
+ * above it on screen. Its position, or -1.
  */
-export function taskNear($pos: ResolvedPos): number {
+export function taskNear($pos: ResolvedPos, hidden: IsHidden = NONE_HIDDEN): number {
   for (let d = $pos.depth; d > 0; d--) if ($pos.node(d).type.name === TASK) return $pos.before(d);
   if ($pos.depth < 1) return -1;
   const $line = $pos.doc.resolve($pos.before($pos.depth));
-  const prev = $line.nodeBefore;
-  return prev?.type.name === TASK ? $line.pos - prev.nodeSize : -1;
+  const above = shownSibling($line, -1, hidden);
+  return above?.node.type.name === TASK ? above.pos : -1;
 }
 
 /**
@@ -327,23 +366,23 @@ function placeSelection(tr: Transaction, sel: Selection, oldStart: number, size:
 }
 
 /**
- * Tab in a task's title: one level in, under the line just above. Below a task it becomes that task's last child (a
+ * Tab in a task's title: one level in, under the line just above on screen (never a hidden task). Below a task it becomes that task's last child (a
  * subtask); below a list it goes under the list's last item. False when there's nothing above to go under (the first
  * line, or right under the text of the bullet it is already in).
  */
-export function indentTask(state: EditorState, pos: number, dispatch?: (tr: Transaction) => void): boolean {
+export function indentTask(state: EditorState, pos: number, dispatch?: (tr: Transaction) => void, hidden: IsHidden = NONE_HIDDEN): boolean {
   const block = blockAt(state, pos);
   if (block.node?.type.name !== TASK) return false;
   const { $pos, node } = block;
-  const index = $pos.index();
-  if (index === 0) return false;
-  const prev = $pos.parent.child(index - 1);
-  if (prev.type.name === TASK) return indentIntoTask(state, block, dispatch);
+  const above = shownSibling($pos, -1, hidden);
+  if (!above) return false;
+  const prev = above.node;
+  if (prev.type.name === TASK) return indentIntoTask(state, block, dispatch, hidden);
   if (!LISTS.has(prev.type.name) || !prev.lastChild) return false;
   const item = prev.lastChild;
   if (!item.type.validContent(item.content.append(Fragment.from(node)))) return false;
   if (!dispatch) return true;
-  const insertAt = pos - 2; // the end of the list's last item (before its closing token and the list's)
+  const insertAt = above.pos + prev.nodeSize - 2; // the end of the list's last item (before its closing token and the list's)
   const tr = state.tr.delete(pos, pos + node.nodeSize).insert(insertAt, node);
   placeSelection(tr, state.selection, pos, node.nodeSize, insertAt);
   dispatch(tr.scrollIntoView());
@@ -353,9 +392,9 @@ export function indentTask(state: EditorState, pos: number, dispatch?: (tr: Tran
 /**
  * Shift+Tab (and Backspace at the start of its title) in a nested task: one level out. Out of a task's notes it goes
  * just below that task; out of a bullet's item it goes just below the item, splitting the list there (the lines that
- * were under it in the item come along as its notes). False at the top level.
+ * were under it in the item come along as its notes; hidden tasks among them stay in the item). False at the top level.
  */
-export function outdentTask(state: EditorState, pos: number, dispatch?: (tr: Transaction) => void): boolean {
+export function outdentTask(state: EditorState, pos: number, dispatch?: (tr: Transaction) => void, hidden: IsHidden = NONE_HIDDEN): boolean {
   const block = blockAt(state, pos);
   if (block.node?.type.name !== TASK) return false;
   const { $pos, node } = block;
@@ -368,9 +407,10 @@ export function outdentTask(state: EditorState, pos: number, dispatch?: (tr: Tra
   const container = $pos.node(listDepth - 1);
   const i = $pos.index();
   const k = $pos.index(listDepth);
-  const keepItem = parent.copy(parent.content.cut(0, $pos.parentOffset));
   const tail: PMNode[] = [];
-  parent.forEach((c, _o, j) => j > i && tail.push(c));
+  const stay: PMNode[] = [];
+  parent.forEach((c, offset, j) => j > i && (hidden(c, $pos.start() + offset) ? stay : tail).push(c));
+  const keepItem = parent.copy(parent.content.cut(0, $pos.parentOffset).append(Fragment.fromArray(stay)));
   const task = node.copy(node.content.append(Fragment.fromArray(tail)));
   const before: PMNode[] = [];
   const after: PMNode[] = [];

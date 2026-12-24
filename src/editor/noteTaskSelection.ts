@@ -6,6 +6,7 @@
 // The selection is a set of task ids for one page, across its text boxes; the lines show it (class "is-picked") and
 // the note's bulk bar (NoteBulkBar.tsx) acts on it. Order is the lines' order on screen.
 import { create } from 'zustand';
+import { isHiddenLine } from './hiddenLines.ts';
 
 interface NoteSelState {
   pageId: string | null;
@@ -32,7 +33,7 @@ export function lineIds(root: ParentNode = document): string[] {
   const out: string[] = [];
   for (const el of root.querySelectorAll<HTMLElement>('.ProseMirror .task-ref[data-task-id]:not(.is-missing)')) {
     // Completed tasks hidden on this page ("Show completed tasks" off) can't be picked.
-    if (el.closest('.hide-done-tasks .task-ref.is-done')) continue;
+    if (isHiddenLine(el)) continue;
     const id = el.dataset.taskId!;
     if (!seen.has(id)) (seen.add(id), out.push(id));
   }

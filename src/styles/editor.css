@@ -579,6 +579,8 @@ body:has(.task-ref.is-select-mode) .block-handle { display: none !important; }
   .task-ref.is-select-mode > .task-ref-inner { min-height: 44px; -webkit-tap-highlight-color: transparent; }
 }
 
-/* "Show completed tasks" off for this page (the Task menu): completed lines (and their notes) are hidden. */
-.hide-done-tasks .ProseMirror:where(:not(.suite-module .ProseMirror)) .task-ref.is-done { display: none; }
+/* "Show completed tasks" off for this page (the Task menu): completed lines (and their notes) are hidden.
+   A completed task with an open task anywhere under it stays, so an open task is never hidden with its parent.
+   Code asks the screen which lines are hidden (src/editor/hiddenLines.ts), so this is the only place with the rule. */
+.hide-done-tasks .ProseMirror:where(:not(.suite-module .ProseMirror)) .task-ref.is-done:not(:has(.task-ref:not(.is-done, .is-missing))) { display: none; }
 /* Phones: the Tasks page's bar (src/styles/tasks.css): Complete · Due · Assign · Move · More, icons over words. */

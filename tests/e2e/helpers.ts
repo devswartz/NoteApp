@@ -97,7 +97,7 @@ export async function createTask(request: APIRequestContext, user: TestUser, wsI
 }
 
 export async function listTasks(request: APIRequestContext, user: TestUser, wsId = user.wsId) {
-  return api<{ id: string; title: string; status: string; pageId: string | null; assigneeId: string | null; dueDate: string | null }[]>(
+  return api<{ id: string; title: string; status: string; parentId?: string | null; pageId: string | null; assigneeId: string | null; dueDate: string | null }[]>(
     request, 'GET', `/workspaces/${wsId}/tasks`, user.token,
   );
 }
