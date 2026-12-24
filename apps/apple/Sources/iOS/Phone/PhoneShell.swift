@@ -87,7 +87,7 @@ struct PhoneShell: View {
         .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
-        .accessibilityLabel(back ? "Back" : "Forward")
+        .accessibilityLabel(back ? L10n.historyBack : L10n.historyForward)
         .accessibilityIdentifier(back ? "nav-back" : "nav-forward")
     }
 

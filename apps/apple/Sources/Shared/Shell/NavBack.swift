@@ -108,8 +108,8 @@ struct HistoryButtons: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            button(back: true, "arrow-left", "Back", "nav-back")
-            button(back: false, "arrow-right", "Forward", "nav-forward")
+            button(back: true, "arrow-left", L10n.historyBack, "nav-back")
+            button(back: false, "arrow-right", L10n.historyForward, "nav-forward")
         }
     }
 

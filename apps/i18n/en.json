@@ -465,6 +465,8 @@
   "signOut.unsynced.title": "You have {n} unsynced changes",
   "signOut.unsynced.message": "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.",
   "signOut.unsynced.confirm": "Sign out",
+  "history.back": "Back",
+  "history.forward": "Forward",
   "spell.ignore": "Ignore",
   "spell.learn": "Learn Spelling"
 }

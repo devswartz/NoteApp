@@ -123,6 +123,8 @@ public static class L10n
     public static string FindNext => Get("find_next", "Next match");
     public static string FindNoMatches => Get("find_noMatches", "No matches");
     public static string FindPrevious => Get("find_previous", "Previous match");
+    public static string HistoryBack => Get("history_back", "Back");
+    public static string HistoryForward => Get("history_forward", "Forward");
     public static string ImageAltHint => Get("imageAlt_hint", "Describe the image for people who can’t see it. Screen readers read this out.");
     public static string ImageAltMenu => Get("imageAlt_menu", "Alt Text…");
     public static string ImageAltPlaceholder => Get("imageAlt_placeholder", "Describe the image for people who can't see it");

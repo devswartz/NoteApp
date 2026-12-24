@@ -103,6 +103,8 @@
   <data name="find_next" xml:space="preserve"><value>Next match</value></data>
   <data name="find_noMatches" xml:space="preserve"><value>No matches</value></data>
   <data name="find_previous" xml:space="preserve"><value>Previous match</value></data>
+  <data name="history_back" xml:space="preserve"><value>Back</value></data>
+  <data name="history_forward" xml:space="preserve"><value>Forward</value></data>
   <data name="imageAlt_hint" xml:space="preserve"><value>Describe the image for people who can’t see it. Screen readers read this out.</value></data>
   <data name="imageAlt_menu" xml:space="preserve"><value>Alt Text…</value></data>
   <data name="imageAlt_placeholder" xml:space="preserve"><value>Describe the image for people who can't see it</value></data>

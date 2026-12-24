@@ -210,8 +210,8 @@ struct MacCommands: Commands {
         // Tasks view as a calendar or a list (docs/rewrite/tasks-workspaces-calendar.md §5).
         CommandMenu("Go") {
             Group {
-                Button("Back") { bridge.goHistory(back: true) }.keyboardShortcut(focus.active ? nil : KeyboardShortcut("[", modifiers: .command))
-                Button("Forward") { bridge.goHistory(back: false) }.keyboardShortcut(focus.active ? nil : KeyboardShortcut("]", modifiers: .command))
+                Button(L10n.historyBack) { bridge.goHistory(back: true) }.keyboardShortcut(focus.active ? nil : KeyboardShortcut("[", modifiers: .command))
+                Button(L10n.historyForward) { bridge.goHistory(back: false) }.keyboardShortcut(focus.active ? nil : KeyboardShortcut("]", modifiers: .command))
                 Divider()
                 Button("Notes") { bridge.showNotes() }.keyboardShortcut("8", modifiers: .command)
                 Button("Today") { bridge.showTasks(.today) }.keyboardShortcut("1", modifiers: .command)
