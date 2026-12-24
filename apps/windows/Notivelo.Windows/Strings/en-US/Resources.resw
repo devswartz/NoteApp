@@ -369,6 +369,7 @@
   <data name="taskDetail_placeOnPage" xml:space="preserve"><value>Place on page…</value></data>
   <data name="taskDetail_promote" xml:space="preserve"><value>Promote to a task</value></data>
   <data name="taskDetail_setTime" xml:space="preserve"><value>Set time</value></data>
+  <data name="taskLine_tags" xml:space="preserve"><value>Tags: {0}</value></data>
   <data name="taskRow_addTags" xml:space="preserve"><value>Add tags</value></data>
   <data name="taskRow_assign" xml:space="preserve"><value>Assign</value></data>
   <data name="taskRow_assignedNamed" xml:space="preserve"><value>Assigned: {0}</value></data>

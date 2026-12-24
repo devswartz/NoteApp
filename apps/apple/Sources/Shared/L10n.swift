@@ -459,6 +459,9 @@ enum L10n {
     static var taskDetailPlaceOnPage: String { NSLocalizedString("taskDetail.placeOnPage", value: "Place on page…", comment: "") }
     static var taskDetailPromote: String { NSLocalizedString("taskDetail.promote", value: "Promote to a task", comment: "") }
     static var taskDetailSetTime: String { NSLocalizedString("taskDetail.setTime", value: "Set time", comment: "") }
+    static func taskLineTags(tags: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskLine.tags", value: "Tags: %1$@", comment: ""), tags.description)
+    }
     static var taskRowAddTags: String { NSLocalizedString("taskRow.addTags", value: "Add tags", comment: "") }
     static var taskRowAssign: String { NSLocalizedString("taskRow.assign", value: "Assign", comment: "") }
     static func taskRowAssignedNamed(name: CustomStringConvertible) -> String {

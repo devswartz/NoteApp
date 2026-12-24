@@ -329,6 +329,7 @@
   "taskDetail.delete": "Delete task",
   "taskDetail.addTag": "Add tag",
   "taskDetail.noTags": "No tags",
+  "taskLine.tags": "Tags: {tags}",
   "quickCapture.windowTitle": "Quick Capture",
   "singleInstance.unreachable": "Notivelo is already running, but its window can't be opened. End Notivelo in Task Manager (or restart Windows), then open it again. Your notes are kept.",
   "common.previous": "Previous",

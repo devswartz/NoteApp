@@ -17,9 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.parseHex
@@ -86,9 +88,10 @@ internal fun TaskLineTagPills(task: Task, tags: LineTags, env: PageEnv, actions:
     val p = env.palette
     val state = LocalTaskMenuState.current
     var open by remember(task.id) { mutableStateOf(false) }
+    val label = stringResource(R.string.taskLine_tags, tags.title)
     Row(
         Modifier.widthIn(max = LineTagRules.GROUP_MAX.dp).testTag("task-line-tags-${task.id}")
-            .semantics { contentDescription = "Tags: ${tags.title}" }
+            .semantics { contentDescription = label }
             .then(if (canChange && state != null) Modifier.tappable { open = true } else Modifier),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
