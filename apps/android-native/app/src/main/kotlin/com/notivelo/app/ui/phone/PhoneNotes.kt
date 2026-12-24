@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
+import com.notivelo.app.data.NotebookOpen
 import com.notivelo.app.ui.pages.canEditNotebook
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
@@ -49,7 +50,7 @@ fun NotesContent(state: AppState, index: TreeIndex?, actions: ShellActions, onNo
     when {
         page != null && index != null -> com.notivelo.app.ui.page.PageScreen(state, page, index, phone = true, scrollPx = scrollPx)
         section != null && index != null -> SectionScreen(index, section, state, actions, onNotYet)
-        notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet, state.canEditNotebook(notebook.id))
+        notebook != null && index != null -> NotebookScreen(index, notebook, state, actions, onNotYet, state.canEditNotebook(notebook.id))
         else -> NotebooksScreen(state, index, state.treeLoading, actions) { com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, true) }
     }
 }
@@ -147,7 +148,7 @@ private fun BackLink(onClick: () -> Unit) {
 }
 
 @Composable
-private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit, canEdit: Boolean) {
+private fun NotebookScreen(index: TreeIndex, notebook: Notebook, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit, canEdit: Boolean) {
     val p = pal()
     Column(Modifier.fillMaxSize().padding(top = 20.dp).padding(horizontal = 16.dp)) {
         BackLink { actions.back() }
@@ -160,6 +161,13 @@ private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellA
             if (canEdit) SecondaryButton("New section", Ic.plus, { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) })
         }
         Spacer(Modifier.height(18.dp))
+        // The page last open here, unless it was deleted or moved to another notebook.
+        NotebookOpen.LastPage.target(index, notebook.id, state.lastPages)?.let { last ->
+            Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
+                ContinueRow(last) { actions.openPage(last.id) }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
         val sections = index.sections(notebook)
         if (sections.isEmpty()) {
             WText("No sections in this notebook.", 15f, p.textMuted, lineHeight = 1.5f)
@@ -168,6 +176,29 @@ private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellA
                 for (s in sections) SectionRow(s, index, 0) { actions.openSection(it.id) }
             }
         }
+    }
+}
+
+@Composable
+private fun ContinueRow(page: PageMeta, onClick: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .hairline(p.border)
+            .tappable(onClick)
+            .testTag("continue-row")
+            .padding(start = 12.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            val icon = page.icon
+            if (!icon.isNullOrEmpty()) WText(icon, 15f, p.text, lineHeight = 1f) else LIcon(Ic.fileText, 16.dp, p.textMuted)
+        }
+        Spacer(Modifier.width(12.dp))
+        WText("Continue: ${page.title.ifEmpty { "Untitled" }}", 16f, p.text, Modifier.weight(1f))
+        LIcon(Ic.chevronRight, 16.dp, p.textMuted)
     }
 }
 

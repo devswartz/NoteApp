@@ -160,7 +160,8 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
             MenuSurface(open, { open = false }) {
                 com.notivelo.app.ui.NotebookGroupsMenu(state, notebook.id, { id ->
                     open = false
-                    actions.selectNotebook(id)
+                    actions.openPhoneNotebook(id)
+                    onClose()
                 }, { ws ->
                     open = false
                     actions.pages.open(com.notivelo.app.ui.newNotebookDialog(ws))

@@ -143,6 +143,14 @@ enum NavMemory {
     }
 
     /// The page to open for a notebook by the "When opening a notebook" setting; nil: the notebook's overview.
+    /// The page last open in this notebook, if it is still there (the phone notebook screen's "Continue" row).
+    static func lastPage(notebook nb: String, _ session: SessionModel) -> String? {
+        guard let tree = session.shownTree else { return nil }
+        return ContinuePage.pageId(last: notebookPages(session.user?.id)[nb], notebook: nb,
+                                   pageSection: { id in tree.pages.first { $0.id == id }?.sectionId },
+                                   sectionNotebook: { id in tree.sections.first { $0.id == id }?.notebookId })
+    }
+
     static func pageToOpen(notebook nb: String, _ session: SessionModel) -> String? {
         guard let tree = session.shownTree else { return nil }
         let sectionNb = Dictionary(tree.sections.map { ($0.id, $0.notebookId) }, uniquingKeysWith: { a, _ in a })
@@ -150,8 +158,7 @@ enum NavMemory {
         case .overview:
             return nil
         case .last:
-            guard let id = notebookPages(session.user?.id)[nb], let page = tree.pages.first(where: { $0.id == id }), sectionNb[page.sectionId] == nb else { return nil }
-            return id
+            return lastPage(notebook: nb, session)
         case .first:
             let index = TreeIndex(tree)
             guard let notebook = index.notebooks.first(where: { $0.id == nb }) else { return nil }
@@ -193,17 +200,21 @@ extension Shell {
         }
     }
 
-    /// Open a notebook (the notebook picker, the phone's notebook list): its last page, its first page or its overview, as
-    /// Settings → Opening says.
+    /// Open a notebook (the notebook picker, the phone's notebook list). On a phone it always shows the notebook's sections
+    /// (only tapping a page opens a page); elsewhere its last page, its first page or its overview, as Settings → Opening says.
     func openNotebook(_ nb: String, _ session: SessionModel, phone: Bool) {
         menu = nil
         notebookId = nb
+        if phone {
+            phoneNotebook = nb
+            route = .notes
+            drawerOpen = false
+            return
+        }
         if NavMemory.enabled, let page = NavMemory.pageToOpen(notebook: nb, session) {
-            if phone { phoneNotebook = nb }
             open(page: page)
             return
         }
-        if phone { phoneNotebook = nb }
         route = .notes
     }
 
