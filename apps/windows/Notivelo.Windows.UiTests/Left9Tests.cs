@@ -5,7 +5,7 @@ using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 namespace Notivelo.Windows.UiTests;
 
 /// <summary>The left9 batch on the offline sample: Favourites in the sidebar, the search palette's commands, F6 region cycling and the About legal links ("Create page" in the [[ menu needs a page that is in the tree: unit-tested only).
-/// Keyboard and menu paths only. Written, not run, on the dev PC: they run on the CI runner only.</summary>
+/// Keyboard and menu paths, and one real pointer drag (the Favourites drop hint). Written, not run, on the dev PC: they run on the CI runner only.</summary>
 public class Left9Tests
 {
     private static AutomationElement Find(AppHost h, string id, int ms = 20000) =>
@@ -50,6 +50,27 @@ public class Left9Tests
         WaitGone(h, "fav-row-lists");
         Press(h, "fav-more-sandbox"); Press(h, "menu-favourite");
         WaitGone(h, "sidebar-favourites");                              // the last one gone: the group goes
+    });
+
+    [Fact]
+    public void With_nothing_pinned_a_page_drag_offers_a_drop_hint_that_pins_it() => AppHost.Run(nameof(With_nothing_pinned_a_page_drag_offers_a_drop_hint_that_pins_it), h =>
+    {
+        Assert.False(Exists(h, "sidebar-favourites-hint"));             // not dragging: nothing there
+        var from = Find(h, "page-row-lists").BoundingRectangle;
+        var start = new System.Drawing.Point(from.Left + from.Width / 2, from.Top + from.Height / 2);
+        FlaUI.Core.Input.Mouse.Position = start;
+        FlaUI.Core.Input.Mouse.Down(FlaUI.Core.Input.MouseButton.Left);
+        try
+        {
+            for (var i = 1; i <= 6; i++) { FlaUI.Core.Input.Mouse.Position = new System.Drawing.Point(start.X, start.Y - i * h.Px(5)); Thread.Sleep(60); }
+            var to = Find(h, "sidebar-favourites-hint").BoundingRectangle;
+            var end = new System.Drawing.Point(to.Left + to.Width / 2, to.Top + to.Height / 2);
+            FlaUI.Core.Input.Mouse.Position = end; Thread.Sleep(150);
+            FlaUI.Core.Input.Mouse.Position = new System.Drawing.Point(end.X + h.Px(4), end.Y); Thread.Sleep(150);
+        }
+        finally { FlaUI.Core.Input.Mouse.Up(FlaUI.Core.Input.MouseButton.Left); }
+        Find(h, "fav-row-lists");
+        WaitGone(h, "sidebar-favourites-hint");                         // something is pinned: the hint is gone
     });
 
     // ---- the palette's commands ----

@@ -300,6 +300,7 @@
   <data name="shortcuts_zoomOutDrawing" xml:space="preserve"><value>Zoom out (drawing)</value></data>
   <data name="sidebar_addOne" xml:space="preserve"><value>Add one</value></data>
   <data name="sidebar_createOne" xml:space="preserve"><value>Create one</value></data>
+  <data name="sidebar_dropToPin" xml:space="preserve"><value>Drop a page here to pin it</value></data>
   <data name="sidebar_favourites" xml:space="preserve"><value>Favourites</value></data>
   <data name="sidebar_newPage" xml:space="preserve"><value>New page</value></data>
   <data name="sidebar_noPagesYet" xml:space="preserve"><value>No pages in this section yet.</value></data>

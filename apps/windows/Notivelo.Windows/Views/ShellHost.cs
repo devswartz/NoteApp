@@ -27,6 +27,9 @@ internal sealed class ShellHost
     public Func<string> Place { get; set; } = () => "other";
     /// <summary>Raised when the favourites change, so the sidebar draws them again.</summary>
     public event Action? FavouritesChanged;
+    /// <summary>Raised when a sidebar drag starts or ends (the tree and the pages panel are two instances): the empty Favourites group shows or hides.</summary>
+    public event Action? PageDragChanged;
+    public void RaisePageDragChanged() => PageDragChanged?.Invoke();
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
     /// <summary>Catch up: the bell's second tab and the follow levels (never part of the bell's badge or the taskbar badge).</summary>

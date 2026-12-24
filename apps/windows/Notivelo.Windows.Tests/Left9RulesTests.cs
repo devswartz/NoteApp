@@ -65,6 +65,14 @@ public class Left9RulesTests
     }
 
     [Fact]
+    public void Only_a_page_drag_offers_the_pin_hint()
+    {
+        Assert.True(Left9Rules.OffersPinHint(draggingPage: true, fromFavourites: false));
+        Assert.False(Left9Rules.OffersPinHint(draggingPage: false, fromFavourites: false));   // a section
+        Assert.False(Left9Rules.OffersPinHint(draggingPage: true, fromFavourites: true));
+    }
+
+    [Fact]
     public void A_page_dropped_on_the_favourites_lands_before_or_after_the_row_or_at_the_end()
     {
         var l = new[] { "a", "b", "c" };
