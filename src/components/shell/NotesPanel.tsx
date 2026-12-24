@@ -6,7 +6,7 @@
 //            section tree (panel 1), as in OneNote, not a second time here.
 // On narrow windows and phones there is no panel 2: `folded` lists each
 // section's pages under it in the tree instead.
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowDownUp, BookPlus, Building2, ChevronDown, Clock, FilePlus, Lock, Plus } from 'lucide-react';
 import { workspacesUrl } from '../../pages/settings/WorkspacesNav.tsx';
@@ -333,7 +333,10 @@ export function Group({ id, title, icon, action, children, dropTarget, hidden, d
   const closed = useSidebar((s) => s.collapsed[id] ?? !!defaultClosed);
   const drop = useDnd((s) => s.drop);
   const drag = useDnd((s) => s.drag);
-  if (hidden && !drag) return null;
+  // A hidden drop heading appears for page drags only, and only after dragstart has returned: adding it above the
+  // dragged row during dragstart makes Chromium cancel the drag on the spot.
+  const pageDrag = useAfterTick(drag?.kind === 'page');
+  if (hidden && !(dropTarget && pageDrag)) return null;
   const dp = dropTarget ? dropProps('favorites', id, () => drag && sidebar.toggleFavorite(drag.id)) : {};
   return (
     <div className="sb-group">
@@ -348,6 +351,20 @@ export function Group({ id, title, icon, action, children, dropTarget, hidden, d
       {!closed && children}
     </div>
   );
+}
+
+/** `on`, one tick late when it turns true; false at once. */
+function useAfterTick(on: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setLate(true), 0);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [on]);
+  return on && late;
 }
 
 function TreeSkeleton() {

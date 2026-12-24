@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Fixed
+- Dragging a section, or a page in the single-panel layout, with no favourites yet no longer cancels itself as it starts.
+
 ## v1.5.120
 
 ### Security
