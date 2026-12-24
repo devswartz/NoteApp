@@ -20,7 +20,7 @@ internal sealed class PanelResizer : UserControl
     private readonly Func<double> _get;
     private readonly Action<double, bool> _set;
     private readonly Border _line;
-    private bool _over, _drag, _keyFocus;
+    private bool _over, _drag, _keyFocus, _navigated;
     private double _startX, _startW;
 
     public PanelResizer(string name, string automationId, double min, double max, double reset, Func<double> get, Action<double, bool> set)
@@ -84,12 +84,17 @@ internal sealed class PanelResizer : UserControl
             _set(_reset, true);
             Show();
         };
-        GotFocus += (_, _) => { _keyFocus = FocusState == FocusState.Keyboard; Show(); };
+        // The line is for a keyboard user who came here (Tab). Focus that WinUI hands over by itself, because the focused control was removed (the rail and
+        // sidebar are rebuilt while the app loads, when these resizers may be all there is to take it), has no direction but still says Keyboard.
+        GettingFocus += (_, e) => _navigated = e.Direction != FocusNavigationDirection.None;
+        GotFocus += (_, _) => { _keyFocus = _navigated && FocusState == FocusState.Keyboard; Show(); };
         LostFocus += (_, _) => { _keyFocus = false; Show(); };
         KeyDown += (_, e) =>
         {
             if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
             e.Handled = true;
+            _keyFocus = true;   // being used from the keyboard: show where it is
+            Show();
             _set(Clamp(_get() + (e.Key == VirtualKey.Left ? -Step : Step)), true);
         };
     }
