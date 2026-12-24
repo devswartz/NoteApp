@@ -650,7 +650,8 @@ impl Core {
     }
 
     /// Pages with local edits the server hasn't confirmed yet (kept in the store; they are sent
-    /// the next time the page is open live). Empty without a store.
+    /// the next time the page is open live). Empty without a store. Pages whose edits the server
+    /// refused are not here: they are in `refused_changes` (and counted in `pending_changes`).
     pub fn unsent_pages(&self) -> Vec<String> {
         self.store
             .as_ref()
@@ -1060,11 +1061,18 @@ impl nv_sync::Listener for Relay {
             }
             // A page made offline: the server just doesn't know its id yet. Keep everything.
             Status::Closed { code: 4403, .. } if self.is_local() => {}
-            // Access is gone (the page was locked, or moved out of reach): drop any copy.
-            Status::Closed { code: 4403, .. } => {
+            // The server won't take this page (access ended, the page is gone or locked, the
+            // e-mail isn't verified): drop the stored copy. Edits it never got are not deleted:
+            // they are parked (`nv_store` `parked.rs`), listed in `refused_changes`, and tried
+            // again when the app next starts.
+            Status::Closed { code: 4403, reason } => {
                 self.forbidden.store(true, Ordering::SeqCst);
                 if let Some(store) = &self.store {
-                    let _ = store.forget_page(&self.page_id);
+                    let why = match reason.trim() {
+                        "" | "Forbidden" => "No access to this page",
+                        r => r,
+                    };
+                    let _ = store.park_page_edits(&self.page_id, why);
                 }
             }
             _ => {}

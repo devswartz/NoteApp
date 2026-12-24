@@ -514,10 +514,11 @@ impl Store {
     }
 
     /// Let parked changes be sent again: all of them (the user asked), or only the creates, which
-    /// can't overwrite anything. Returns how many.
+    /// can't overwrite anything. Page edits the server refused (`parked.rs`) are tried again either
+    /// way: they are merged in (Yjs), not written over anything. Returns how many.
     pub fn retry_refused(&self, creates_only: bool) -> Result<u32> {
         self.write(|tx| {
-            let mut n = 0;
+            let mut n = crate::parked::unpark(tx)? as usize;
             for table in ["tree_ops", "task_ops"] {
                 n += tx.execute(
                     &format!(

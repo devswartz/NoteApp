@@ -1230,12 +1230,26 @@ impl Store {
             for k in keys {
                 del.execute(params![page_id, k])?;
             }
+            // Everything arrived: a refusal remembered for this page (`parked.rs`) is over.
+            parked::forget_if_sent(tx, page_id)?;
             Ok(())
         })
     }
 
-    /// Pages with queued edits (not yet confirmed by the server).
+    /// Pages with queued edits that can be sent (not yet confirmed by the server). Pages whose
+    /// edits the server refused (`parked.rs`) are left out: see `unsent_pages`.
     pub fn queued_pages(&self) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut st = conn.prepare(&format!(
+            "SELECT DISTINCT page_id FROM outbox WHERE NOT {} ORDER BY page_id",
+            parked::IS_PARKED
+        ))?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every page with edits the server doesn't have: the queued ones and the parked ones.
+    pub fn unsent_pages(&self) -> Result<Vec<String>> {
         let conn = self.conn();
         let mut st = conn.prepare("SELECT DISTINCT page_id FROM outbox ORDER BY page_id")?;
         let rows = st.query_map([], |r| r.get(0))?;
@@ -1264,6 +1278,7 @@ impl Store {
         self.write(|tx| {
             tx.execute("DELETE FROM page_docs WHERE page_id = ?1", [page_id])?;
             tx.execute("DELETE FROM outbox WHERE page_id = ?1", [page_id])?;
+            parked::forget_if_sent(tx, page_id)?;
             Ok(())
         })
     }
@@ -1350,7 +1365,8 @@ const COPIES: &str = "
     DELETE FROM feed;
     DELETE FROM stored;
     DELETE FROM ws_extras;
-    DELETE FROM meta WHERE key IN ('account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces') OR key LIKE 'app:%';";
+    DELETE FROM meta WHERE key IN ('account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces')
+        OR key LIKE 'app:%' OR substr(key, 1, 13) = 'parked_edits:';";
 
 /// A workspace this device stopped storing because the server no longer lists it for this
 /// account (left, removed, or deleted): for the notice the apps show (`take_removed_workspaces`).
@@ -1451,11 +1467,14 @@ impl Store {
 mod feed;
 mod files;
 mod kept;
+mod parked;
 mod refused;
 pub use feed::{
     AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,
     FeedPage, NodeKind, QueuedTreeOp, TreeOp,
 };
+
+pub use parked::ParkedEdits;
 
 #[cfg(test)]
 mod tests;

@@ -1794,3 +1794,170 @@ fn kept_file_names_differ_per_account() {
     );
     assert_ne!(path("a"), path("A"));
 }
+
+// ───────── Page edits the server refused (`parked.rs`) ─────────
+
+fn with_unsent_edits(s: &Store) {
+    s.put_workspaces(&[workspace("w1")]).unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false), page("p2", false)]))
+        .unwrap();
+    s.put_page_doc("p1", b"doc").unwrap();
+    s.queue_updates("p1", &[b"a".to_vec(), b"b".to_vec()])
+        .unwrap()
+        .unwrap();
+    s.queue_updates("p2", &[b"x".to_vec()]).unwrap().unwrap();
+}
+
+#[test]
+fn refused_page_edits_are_parked_not_deleted_and_survive_a_restart() {
+    let db = TempDb::new("parked");
+    {
+        let s = Store::open(&db.0).unwrap();
+        with_unsent_edits(&s);
+        assert_eq!(
+            s.park_page_edits("p1", "No access to this page").unwrap(),
+            2
+        );
+        // The stored copy goes (access ended); the user's unsent edits stay.
+        assert_eq!(s.page_doc("p1").unwrap(), None);
+        assert_eq!(s.queued_updates("p1").unwrap().len(), 2);
+    }
+    let s = Store::open(&db.0).unwrap();
+    assert_eq!(s.queued_updates("p1").unwrap().len(), 2);
+    // Not sent on every sync any more, but still unsent.
+    assert_eq!(s.queued_pages().unwrap(), ["p2"]);
+    assert_eq!(s.unsent_pages().unwrap(), ["p1", "p2"]);
+    assert!(s.has_parked_edits("p1").unwrap());
+    assert!(!s.has_parked_edits("p2").unwrap());
+    let parked = s.parked_page_edits().unwrap();
+    assert_eq!(parked.len(), 1);
+    assert_eq!(parked[0].page_id, "p1");
+    assert_eq!(parked[0].workspace_id, "w1");
+    assert_eq!(parked[0].title, "Page p1");
+    assert_eq!(parked[0].reason, "No access to this page");
+    assert_eq!(parked[0].updates, 2);
+    assert_eq!(s.last_error(), None);
+}
+
+#[test]
+fn parking_a_page_with_nothing_unsent_only_drops_its_copy() {
+    let s = Store::open_in_memory().unwrap();
+    with_unsent_edits(&s);
+    s.put_page_doc("p2", b"doc").unwrap();
+    let keys: Vec<i64> = s
+        .queued_updates("p2")
+        .unwrap()
+        .iter()
+        .map(|u| u.0)
+        .collect();
+    s.unqueue("p2", &keys).unwrap();
+    assert_eq!(s.park_page_edits("p2", "no").unwrap(), 0);
+    assert_eq!(s.page_doc("p2").unwrap(), None);
+    assert!(s.parked_page_edits().unwrap().is_empty());
+    assert!(s.take_parked_notices().unwrap().is_empty());
+}
+
+#[test]
+fn a_refusal_is_announced_once_also_when_a_retry_is_refused_again() {
+    let s = Store::open_in_memory().unwrap();
+    with_unsent_edits(&s);
+    s.park_page_edits("p1", "No access to this page").unwrap();
+    assert_eq!(s.take_parked_notices().unwrap().len(), 1);
+    assert!(s.take_parked_notices().unwrap().is_empty());
+    // Tried again (app start): queued once more, the edits untouched.
+    assert_eq!(s.retry_refused(true).unwrap(), 1);
+    assert_eq!(s.queued_pages().unwrap(), ["p1", "p2"]);
+    assert!(s.parked_page_edits().unwrap().is_empty());
+    assert_eq!(s.retry_refused(true).unwrap(), 0);
+    // Refused again for the same reason: parked, and nothing new to say.
+    assert_eq!(
+        s.park_page_edits("p1", "No access to this page").unwrap(),
+        2
+    );
+    assert_eq!(s.queued_pages().unwrap(), ["p2"]);
+    assert!(s.take_parked_notices().unwrap().is_empty());
+    // Another reason is news.
+    s.retry_refused(false).unwrap();
+    s.park_page_edits("p1", "Email not verified").unwrap();
+    let told = s.take_parked_notices().unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].reason, "Email not verified");
+}
+
+#[test]
+fn a_retry_the_server_takes_leaves_nothing_parked() {
+    let s = Store::open_in_memory().unwrap();
+    with_unsent_edits(&s);
+    s.park_page_edits("p1", "no").unwrap();
+    s.retry_parked_edits().unwrap();
+    let keys: Vec<i64> = s
+        .queued_updates("p1")
+        .unwrap()
+        .iter()
+        .map(|u| u.0)
+        .collect();
+    s.unqueue("p1", &keys).unwrap();
+    assert_eq!(s.unsent_pages().unwrap(), ["p2"]);
+    // New edits of that page afterwards are ordinary queued edits.
+    s.queue_updates("p1", &[b"new".to_vec()]).unwrap().unwrap();
+    assert_eq!(s.queued_pages().unwrap(), ["p1", "p2"]);
+    assert!(s.parked_page_edits().unwrap().is_empty());
+    assert_eq!(s.retry_parked_edits().unwrap(), 0);
+    assert_eq!(count(&s, "meta WHERE key LIKE 'parked%'"), 0);
+}
+
+#[test]
+fn parked_edits_go_only_when_given_up() {
+    let s = Store::open_in_memory().unwrap();
+    with_unsent_edits(&s);
+    assert!(!s.discard_parked_edits("p1").unwrap(), "not parked");
+    assert_eq!(s.queued_updates("p1").unwrap().len(), 2);
+    s.park_page_edits("p1", "no").unwrap();
+    assert!(!s.discard_parked_edits("p2").unwrap());
+    assert!(s.discard_parked_edits("p1").unwrap());
+    assert!(!s.discard_parked_edits("p1").unwrap());
+    assert!(s.queued_updates("p1").unwrap().is_empty());
+    assert_eq!(s.unsent_pages().unwrap(), ["p2"]);
+    assert!(s.parked_page_edits().unwrap().is_empty());
+}
+
+#[test]
+fn parked_edits_stay_when_the_page_leaves_the_tree() {
+    let s = Store::open_in_memory().unwrap();
+    with_unsent_edits(&s);
+    s.park_page_edits("p1", "No access to this page").unwrap();
+    // The next tree no longer shows the page (deleted, or moved out of reach).
+    s.put_tree("w1", &tree(vec![page("p2", false)])).unwrap();
+    let parked = s.parked_page_edits().unwrap();
+    assert_eq!(parked.len(), 1);
+    assert_eq!(parked[0].title, "Page p1", "the title as it was");
+    assert_eq!(s.queued_updates("p1").unwrap().len(), 2);
+}
+
+#[test]
+fn parked_edits_of_a_page_that_got_locked_leave_the_device() {
+    let s = Store::open_in_memory().unwrap();
+    with_unsent_edits(&s);
+    s.park_page_edits("p1", "No access to this page").unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", true), page("p2", false)]))
+        .unwrap();
+    assert!(s.queued_updates("p1").unwrap().is_empty());
+    assert!(s.parked_page_edits().unwrap().is_empty());
+    assert_eq!(s.unsent_pages().unwrap(), ["p2"]);
+}
+
+#[test]
+fn signing_out_keeps_parked_edits_for_the_account_and_tries_them_after_sign_in() {
+    let db = TempDb::new("parked-signout");
+    let s = Store::open(&db.0).unwrap();
+    s.set_account("u1").unwrap();
+    with_unsent_edits(&s);
+    s.park_page_edits("p1", "Email not verified").unwrap();
+    s.sign_out().unwrap();
+    assert!(s.unsent_pages().unwrap().is_empty());
+    assert!(s.parked_page_edits().unwrap().is_empty());
+    s.set_account("u1").unwrap();
+    assert_eq!(s.queued_updates("p1").unwrap().len(), 2);
+    assert_eq!(s.queued_pages().unwrap(), ["p1", "p2"], "tried again");
+    assert_eq!(s.last_error(), None);
+}
