@@ -36,6 +36,11 @@ interface SessionStore {
         get() = null
         set(value) {}
 
+    /** The place last visited in each workspace, per person (the core's ws_memory JSON; WorkspaceMemory.kt). Per device. */
+    var wsMemory: String?
+        get() = null
+        set(value) {}
+
     /** Settings › "When opening a notebook" (NotebookOpen key), per device. */
     var notebookOpen: String?
         get() = null
@@ -101,6 +106,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var navMemory: String?
         get() = prefs.getString("navMemory", null)
         set(v) = put("navMemory", v)
+    override var wsMemory: String?
+        get() = prefs.getString("wsMemory", null)
+        set(v) = put("wsMemory", v)
     override var notebookOpen: String?
         get() = prefs.getString("notebookOpen", null)
         set(v) = put("notebookOpen", v)

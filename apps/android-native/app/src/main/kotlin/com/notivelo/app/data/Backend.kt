@@ -25,7 +25,17 @@ import com.notivelo.core.TaskDetail
 import com.notivelo.core.TaskRecurrence
 import com.notivelo.core.TaskTag
 import com.notivelo.core.TaskTeam
+import com.notivelo.core.NotesTarget
+import com.notivelo.core.WsExistence
+import com.notivelo.core.WsMemory
 import com.notivelo.core.parseQuickAdd
+import com.notivelo.core.wsMemoryKey
+import com.notivelo.core.wsMemoryLoad
+import com.notivelo.core.wsMemoryPatch
+import com.notivelo.core.wsMemoryResolveNotes
+import com.notivelo.core.wsNotesPath
+import com.notivelo.core.wsPagePath
+import com.notivelo.core.wsPathPage
 import com.notivelo.core.resolveMember
 import com.notivelo.core.resolveTeam
 import com.notivelo.core.Tree
@@ -39,6 +49,12 @@ const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
 /** What the app needs from the server, in the core's own record types. Blocking: call from `Dispatchers.IO`. */
 interface Backend {
+    /** The place kept per workspace (the core's ws_memory, pure: no server call): [json] with [place] kept for [workspaceId], or null when nothing changed. */
+    fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? = null
+
+    /** Where Notes opens in [workspaceId]: the place kept in [json] while it is still in [tree], else that page's section, else its notebook; null: nothing kept. */
+    fun keptPlace(json: String, user: String?, workspaceId: String, tree: Tree): WsPlace? = null
+
     fun signIn(server: String, email: String, password: String): SignedIn
 
     /** Create an account and sign in to it (the server may refuse: sign-ups closed, address taken). The address is confirmed by email: see [resendVerification]. */
@@ -648,6 +664,28 @@ sealed class BackendError(message: String) : Exception(message) {
 
 /** The Rust core (crates/nv-core) behind [Backend]: one store file in the app's private files. */
 class CoreBackend(private val storePath: String) : Backend {
+    override fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? {
+        val path = when (place) {
+            is WsPlace.Page -> wsPagePath(workspaceId, place.id)
+            is WsPlace.Section -> wsNotesPath(workspaceId, place.id, null)
+            is WsPlace.Notebook -> wsNotesPath(workspaceId, null, place.id)
+        }
+        return wsMemoryPatch(json, wsMemoryKey(user, workspaceId), WsMemory("notes", path, null, notebookId, sectionId))
+    }
+
+    override fun keptPlace(json: String, user: String?, workspaceId: String, tree: Tree): WsPlace? {
+        val mem = wsMemoryLoad(json, wsMemoryKey(user, workspaceId)) ?: return null
+        val has = WsExistence(tree.pages.map { it.id }, tree.sections.map { it.id }, tree.notebooks.map { it.id })
+        return when (val to = wsMemoryResolveNotes(mem, workspaceId, has)) {
+            is NotesTarget.Section -> WsPlace.Section(to.id)
+            is NotesTarget.Notebook -> WsPlace.Notebook(to.id)
+            is NotesTarget.Path -> wsPathPage(to.path)?.let { WsPlace.Page(it) }
+                ?: mem.sec?.takeIf { to.path == wsNotesPath(workspaceId, it, null) }?.let { WsPlace.Section(it) }
+                ?: mem.nb?.takeIf { to.path == wsNotesPath(workspaceId, null, it) }?.let { WsPlace.Notebook(it) }
+            null -> null
+        }
+    }
+
     private var core: Core? = null
     private var coreServer: String? = null
 

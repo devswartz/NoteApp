@@ -178,6 +178,7 @@ Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.
 ## 2026-12-01: left20: polish batch (branch `rewrite/windows-left20`, from `rewrite/native` 9eb43d1)
 
 - **2026-12-15, native parity (task tags, remember page):** Task tags on page task lines (`BoxTextView.TagPills`; a click opens the tag picker where the task may be edited). Last page per workspace is NOT built: there is no workspace switcher and `OpeningRules` already reopens the last page per notebook.
+- **2026-12-24, place per workspace:** native shows every workspace at once (no switcher), so it acts where a workspace is entered with no target: a link to a workspace alone (`/w/<ws>`, `/w/<ws>/notes`) opens the place kept for it (page, else section, else notebook), and at start-up a last page that is gone opens its section or notebook. Rules and stored JSON are the core's `ws_memory.rs` (the web's `wsMemory` shape), keyed per person. Picking a notebook, the phone drill-down and Back/Forward are unchanged. The Tasks view per workspace is not kept (native Tasks spans workspaces). Windows: `Text/WorkspaceMemoryRules.cs`, `ShellView.Memory.cs`, kept in `AppSettings.WorkspaceMemory`; unit tests `WorkspaceMemoryRulesTests`. Not checked in the running app.
 
 Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.
 
