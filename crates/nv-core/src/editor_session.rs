@@ -704,6 +704,11 @@ impl EditorSession {
         })
     }
 
+    /// The next edit starts a new undo step (see `LivePage::mark_undo_step`).
+    pub(crate) fn stop_page_capture(&self) {
+        self.lock().ed.checkpoint();
+    }
+
     /// The session, with others' changes on a live page brought in.
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         let mut inner = locked(&self.inner);

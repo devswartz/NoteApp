@@ -563,7 +563,7 @@ internal sealed class TaskSheet
         var dests = tasks.Select(t => new Dialogs.Dest(t.Title.Length == 0 ? "Untitled" : t.Title, 0, true, t.Id, t.Id)).ToList();
         Dialogs.Pick(_h.Overlay, L10n.TaskBulkMakeSubtaskOf, dests, dest =>
         {
-            TaskActions.Run(_h, src, src.MoveTasks(new[] { id }, new Notivelo.Native.TaskPlace(ParentTaskId: dest.NotebookId)), $"Made a subtask of “{dest.Label}”");
+            TaskActions.Run(_h, src, () => src.MoveTasks(new[] { id }, new Notivelo.Native.TaskPlace(ParentTaskId: dest.NotebookId)), $"Made a subtask of “{dest.Label}”");
             return Task.FromResult<string?>(null);
         });
     }

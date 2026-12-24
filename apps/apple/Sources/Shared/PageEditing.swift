@@ -147,7 +147,10 @@ final class BoxEditor {
     /// After a local change (typing, a key, a command, a paste): the page has a step to undo and nothing to redo (a new
     /// change anywhere drops every redo step).
     func edited() {
-        if pageToken != nil { PageHistory.shared.set(undo: true, redo: false) }
+        if pageToken != nil {
+            PageHistory.shared.set(undo: true, redo: false)
+            TaskHistory.shared.clearRedo(on: TaskHistory.shared.page)
+        }
         // Whether the box has anything in it now (text, a task line, an image … each an object character in the view text),
         // for "is the page empty?" (the template picker) without waiting for the page to be read again.
         let text = session.textForView().trimmingCharacters(in: .whitespacesAndNewlines)

@@ -857,9 +857,10 @@ enum TaskActions {
         guard !list.isEmpty else { return }
         let was = list.map { ($0.id, $0.parentId) }
         for t in list { session.update(t.id, TaskChanges(parentId: top)) { shell.say($0) } }
-        shell.say(list.count == 1 ? "Made a subtask" : "\(list.count) tasks made subtasks") {
-            for (id, p) in was { session.update(id, TaskChanges(parentId: p, clearParent: p == nil)) { shell.say($0) } }
-        }
+        let undo = session.keepTaskStep(
+            back: { core in for (id, p) in was { _ = try core.updateTask(taskId: id, changes: TaskChanges(parentId: p, clearParent: p == nil)) } },
+            again: { core in for (id, _) in was { _ = try core.updateTask(taskId: id, changes: TaskChanges(parentId: top)) } })
+        shell.say(list.count == 1 ? "Made a subtask" : "\(list.count) tasks made subtasks", undo: undo)
         shell.bulk.clear()
     }
 }

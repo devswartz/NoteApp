@@ -531,6 +531,7 @@ final class SessionModel {
 
     /// Signs out now. The core keeps what the server doesn't have for this account.
     private func endSignIn() {
+        TaskHistory.shared.clear()
         if !preview {
             let core = self.core
             let pushToken = Push.token

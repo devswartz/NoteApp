@@ -43,7 +43,9 @@ internal static class TaskBulkBar
             foreach (var kv in perLevel[0]) buttons(kv.Key, kv.Value);
             fit.Picked = i => { foreach (var kv in perLevel[i]) buttons(kv.Key, kv.Value); };
         }
-        return Card(B, fit, s.Prefix, s.Ids.Count);
+        var card = Card(B, fit, s.Prefix, s.Ids.Count);
+        host?.Overlay.KeepToastsAbove(card);
+        return card;
     }
 
     /// <summary>Which actions fold into "⋯" at a fit level (0 labels, 1 icons only, 2 to 4 fold more).</summary>
@@ -144,8 +146,8 @@ internal static class TaskBulkBar
 
         // one change on every picked task of any workspace (tasks across workspaces): the ones the user can't change are left alone and the toast says how many
         // ("2 not changed: view only"); Undo takes back what changed; then the picks are let go (the mode stays)
-        async void Patch(TaskPatch patch, string said) => Report(host, await src.BulkPatchAcross(ids, patch), said, s.After);
-        async void Done(bool done) => Report(host, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
+        async void Patch(TaskPatch patch, string said) => Report(host, src, await src.BulkPatchAcross(ids, patch), said, s.After);
+        async void Done(bool done) => Report(host, src, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
 
         if (s.CanEdit)
         {
@@ -192,15 +194,23 @@ internal static class TaskBulkBar
 
     /// <summary>The toast after a bulk change across workspaces: what changed, then what was left alone (view only; no tag or team of that name in the task's
     /// workspace; anything else), with Undo for what changed.</summary>
-    internal static void Report(ShellHost? host, BulkReport r, string said, Action after, string? missingName = null, bool team = false)
+    internal static void Report(ShellHost? host, INotesSource src, BulkReport r, string said, Action after, string? missingName = null, bool team = false)
     {
         if (!r.Ok) { host?.Toast(r.Error!, true); after(); return; }
         var text = BulkRules.Said(said, r.Changed);
         if (r.ViewOnly > 0) text += " · " + L10n.TasksBulkSkippedViewOnly(r.ViewOnly);
         if (r.Missing > 0) text += " · " + (team ? L10n.TasksBulkTeamMissing(r.Missing, missingName ?? "") : L10n.WindowsTasksTagMissing(r.Missing, missingName ?? ""));
         if (r.Other > 0) text += " · " + L10n.WindowsTasksSkipped(r.Other);
-        var undo = r.Undo;
-        host?.Toast(text, r.Changed == 0 && r.Skipped > 0, undo is null ? null : () => _ = undo());
+        Action? back = null;
+        if (r.Undo is { } undo && r.Again is { } again)
+            back = TaskActions.Keep(host, src, () => undo(), async () =>
+            {
+                var next = await again();
+                if (!next.Ok) return next.Error;
+                undo = next.Undo ?? (() => System.Threading.Tasks.Task.FromResult<string?>(null));
+                return null;
+            });
+        host?.Toast(text, r.Changed == 0 && r.Skipped > 0, back);
         after();
     }
 
@@ -215,7 +225,7 @@ internal static class TaskBulkBar
         foreach (var (tag, all) in TasksAcrossRules.BulkTagRows(names, own))
         {
             var name = tag.Name; var add = !all;
-            items.Add(new MenuEntry(name, "tag", async () => Report(host, await src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
+            items.Add(new MenuEntry(name, "tag", async () => Report(host, src, await src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
                 Id: "pick-tag-" + tag.Ids[0]));
         }
         PopupMenu.Show(o, items, anchor, id: "menu-bulk-tags", width: 240, above: above);
