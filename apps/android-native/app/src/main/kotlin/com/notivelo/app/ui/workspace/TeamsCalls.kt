@@ -62,6 +62,14 @@ internal class TeamsCalls(private val c: AccountController, private val onChange
 
     fun deleteTeam(id: String) = write("Could not delete the team.", { c.backend.deleteTeam(id) }, "Team deleted")
 
+    /** Settings > Tags > New tag: anyone who can edit adds one; it takes the next colour of the wheel, as a tag made from a task does. */
+    fun createTag(name: String) {
+        val w = ws() ?: return
+        val tags = c.state.value.tags
+        if (!com.notivelo.app.ui.tasks.NewTagRules.ok(name, tags)) return
+        write("Could not add the tag.", { c.backend.createTag(w, com.notivelo.app.ui.tasks.NewTagRules.clean(name), com.notivelo.app.ui.tasks.TagColors.next(tags.size)) }, "Tag added")
+    }
+
     fun renameTag(id: String, name: String) {
         if (!TeamRules.tagNameOk(name)) return
         write("Could not rename the tag.", { c.backend.renameTag(id, TeamRules.tagName(name)) })

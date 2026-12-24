@@ -110,7 +110,7 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
     val page = env.pageId
     val ops = TaskBarOps(actions, on, listOf(task.id), page)
     var rows by remember(task.id) { mutableStateOf<String?>(null) } // "due", "assign", "priority": their rows in the menu
-    var dialog by remember(task.id) { mutableStateOf<String?>(null) } // "date", "move"
+    var dialog by remember(task.id) { mutableStateOf<String?>(null) } // "date", "move", "tags"
     fun shut() {
         rows = null
         close()
@@ -134,6 +134,8 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
                     MenuRow("Due", false, icon = Ic.calendarDays, hint = "›") { rows = "due" }
                     if (state != null) MenuRow("Assign", false, icon = Ic.userRound, hint = "›") { rows = "assign" }
                     MenuRow("Priority", false, icon = Ic.flag, hint = "›") { rows = "priority" }
+                    // Tags…: the tag picker (docs/design/task-tag-picker.md), also the way in for a line with no tags yet.
+                    if (state != null) MenuRow("Tags…", false, icon = Ic.tag) { shut(); dialog = "tags" }
                     if (on && state != null) MenuRow("Move…", false, icon = Ic.folderInput) { shut(); dialog = "move" }
                 }
                 if (on) {
@@ -158,6 +160,20 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
         "move" -> {
             val state = LocalTaskMenuState.current
             if (state != null) TaskMovePicker(state, page) { to -> dialog = null; if (to != null) ops.move(to) }
+        }
+        "tags" -> {
+            val state = LocalTaskMenuState.current
+            if (state != null) {
+                // The newest copy of the task: the picker stays open while tags are ticked.
+                val now = state.tasks.firstOrNull { it.id == task.id } ?: task
+                com.notivelo.app.ui.tasks.TagPicker(
+                    state, now.tagIds,
+                    { ids -> actions.updateTask(task.id, com.notivelo.core.TaskChanges(tagIds = ids)) },
+                    { dialog = null },
+                    { name -> actions.createTag(task.id, name) },
+                    task.workspaceId,
+                )
+            }
         }
     }
 }
