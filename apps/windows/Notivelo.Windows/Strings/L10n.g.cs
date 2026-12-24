@@ -221,6 +221,7 @@ public static class L10n
     public static string PageMenuCopyTo => Get("pageMenu_copyTo", "Copy to…");
     public static string PageMenuImportPdf => Get("pageMenu_importPdf", "Import PDF…");
     public static string PageMenuLockNow => Get("pageMenu_lockNow", "Lock now");
+    public static string PageMenuMovePagesTo(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("pageMenu_movePagesTo", "Move {0} pages to…"), count);
     public static string PageMenuMoveTo => Get("pageMenu_moveTo", "Move to…");
     public static string PageMenuPrintPageColour => Get("pageMenu_printPageColour", "Print page colour");
     public static string PageMenuRemoveLock => Get("pageMenu_removeLock", "Remove lock…");

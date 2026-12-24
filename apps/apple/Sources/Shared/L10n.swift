@@ -263,6 +263,9 @@ enum L10n {
     static var pageMenuCopyTo: String { NSLocalizedString("pageMenu.copyTo", value: "Copy to…", comment: "") }
     static var pageMenuImportPdf: String { NSLocalizedString("pageMenu.importPdf", value: "Import PDF…", comment: "") }
     static var pageMenuLockNow: String { NSLocalizedString("pageMenu.lockNow", value: "Lock now", comment: "") }
+    static func pageMenuMovePagesTo(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("pageMenu.movePagesTo", value: "Move %1$@ pages to…", comment: ""), count.description)
+    }
     static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move to…", comment: "") }
     static var pageMenuPrintPageColour: String { NSLocalizedString("pageMenu.printPageColour", value: "Print page colour", comment: "") }
     static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lock…", comment: "") }
