@@ -254,7 +254,7 @@ internal sealed class SidebarView : ThemedControl
         if (!_canEdit || Host is null) return;
         (string, string?, int?)? Plan((TreeKind Kind, string Id, bool Favourite) d, ShellRules.Zone zone)
         {
-            if (Host is null) return null;
+            if (Host is null || !Left9Rules.MovesInTree(d.Favourite)) return null;
             if (d.Kind == TreeKind.Page && kind == TreeKind.Section) zone = ShellRules.Zone.Into;   // a page can only go into a section
             return Host.Tree.DropPlan(d.Kind, d.Id, kind, id, zone) is { } p ? (p.NotebookId, p.ParentId, p.Index) : null;
         }
