@@ -102,16 +102,30 @@ struct NotesPanel: View {
                     if let tree, let notebook {
                         let index = TreeIndex(tree)
                         let favourites = shell.favouriteIds(session).compactMap { id in tree.pages.first { $0.id == id } }
-                        if !favourites.isEmpty {
+                        // With nothing pinned the group is there only while a page is dragged, as a place to drop it (the web's NotesPanel).
+                        if !favourites.isEmpty || shell.pageDragActive {
                             VStack(alignment: .leading, spacing: 0) {
-                                GroupHeading(title: L10n.sidebarFavourites, icon: nil, open: shell.favouritesOpen, plus: nil) {
+                                let heading = GroupHeading(title: L10n.sidebarFavourites, icon: nil, open: shell.favouritesOpen, plus: nil) {
                                     shell.favouritesOpen.toggle()
                                 }
-                                .treeDnD(drag: nil, target: .favourites)
+                                // Something pinned: the heading takes the drop. Nothing yet: the heading and the hint together (below).
+                                if favourites.isEmpty { heading } else { heading.treeDnD(drag: nil, target: .favourites) }
                                 if shell.favouritesOpen {
                                     ForEach(favourites, id: \.id) { page in PageRowView(page: page, depth: -1, rowKey: "fav:", focus: $focusedRow) }
+                                    if favourites.isEmpty {
+                                        Text(L10n.sidebarDropToPin).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 6).padding(.vertical, 4)
+                                            .accessibilityIdentifier("sidebar-favourites-hint")
+                                    }
                                 }
                             }
+                            .contentShape(Rectangle())
+                            .treeDnD(drag: nil, target: favourites.isEmpty ? .favourites : nil)
+                            // The iPad's and iPhone's touch drag finds its targets by frame; the frame must not outlive the group.
+                            .dropRing(.favourites, shell)
+                            .anchor("favourites", shell)
+                            .onDisappear { shell.frames["favourites"] = nil }
                         }
                         let recents = recentPages(tree, favourites: Set(favourites.map(\.id)))
                         if !recents.isEmpty {

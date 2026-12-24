@@ -89,7 +89,16 @@ final class Shell {
     /// The tree row being renamed in place: `page:<id>`, `section:<id>` or `notebook:<id>`.
     var renaming: String?
     /// A row being dragged in the tree (the iPad), see `TreeDrop.swift`.
-    var treeDrag: TreeDragState?
+    var treeDrag: TreeDragState? {
+        // Only on a change: the sidebar reads this and must not be redrawn on every move of the finger.
+        didSet {
+            let page = treeDrag?.payload.hasPrefix("page") == true
+            if page != pageDragActive { pageDragActive = page }
+        }
+    }
+    /// A page is being dragged, in the sidebar or the pages panel (the Mac: `watchPageDrag`; touch: `treeDrag`).
+    var pageDragActive = false
+    @ObservationIgnored var pageDragWatch: _Concurrency.Task<Void, Never>?
     /// Pages picked in the page list or tree to drag together (Cmd/Ctrl/Shift-click on the Mac, select mode on the iPad), see `PageSelection.swift`.
     var selectedPages: [String] = []
     /// The page a Shift-click range runs from.

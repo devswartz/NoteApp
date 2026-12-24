@@ -32,7 +32,14 @@ extension Shell {
         guard parts.count == 2 else { return false }
         let kind = parts[0], id = parts[1]
         if kind == "pages" {
-            return droppedPages(id.split(separator: ",").map(String.init), on: target, place: place, session)
+            let ids = id.split(separator: ",").map(String.init)
+            switch target {
+            case .favourites, .favourite:
+                for page in ids where !isFavourite(page, session) { toggleFavourite(page, session) }
+                return true
+            default:
+                return droppedPages(ids, on: target, place: place, session)
+            }
         }
         // Favourites live on this device: viewers may pin and reorder them too.
         if kind == "page" {
@@ -91,6 +98,26 @@ extension Shell {
         return true
     }
 
+    #if os(macOS)
+    /// Called as a page row's drag starts. SwiftUI says nothing about how a drag ends, so this watches the mouse button: the
+    /// drag shows once the pointer has moved (not while it is still starting: the Favourites group appearing pushes the rows
+    /// down) and is over when the button is up.
+    func watchPageDrag() {
+        pageDragWatch?.cancel()
+        let from = NSEvent.mouseLocation
+        pageDragWatch = _Concurrency.Task { @MainActor [weak self] in
+            while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0 {
+                let at = NSEvent.mouseLocation
+                if self?.pageDragActive == false && hypot(at.x - from.x, at.y - from.y) > 3 { self?.pageDragActive = true }
+                try? await _Concurrency.Task.sleep(for: .milliseconds(50))
+            }
+            // The drop reads its payload a moment after the button is up: the target stays until then.
+            try? await _Concurrency.Task.sleep(for: .milliseconds(250))
+            if !_Concurrency.Task.isCancelled { self?.pageDragActive = false }
+        }
+    }
+    #endif
+
     /// The open page dragged to another section: keep the panes on the section it came from (the web's `pinIfOpenMoved`).
     func pinIfOpenMoved(_ ids: [String], to target: DropTarget, _ tree: Tree) {
         guard case let .page(open) = route, ids.contains(open),
@@ -142,12 +169,22 @@ struct TreeDnD: ViewModifier {
     @State private var place: DropPlace?
     @State private var height: CGFloat = 0
 
+    #if os(macOS)
+    private func pageDragProvider(_ payload: String) -> NSItemProvider {
+        shell.watchPageDrag()
+        return NSItemProvider(object: payload as NSString)
+    }
+    #endif
+
     func body(content: Content) -> some View {
         #if os(macOS)
         Group {
             if let drag {
+                // Page rows use `onDrag`: its closure runs as the drag starts, which `draggable` doesn't say.
                 if drag.hasPrefix("pages:") {
-                    content.draggable(drag) { PageDragBadge(count: shell.draggedCount(drag)) }
+                    content.onDrag { pageDragProvider(drag) } preview: { PageDragBadge(count: shell.draggedCount(drag)) }
+                } else if drag.hasPrefix("page:") {
+                    content.onDrag { pageDragProvider(drag) }
                 } else {
                     content.draggable(drag)
                 }
@@ -324,6 +361,8 @@ struct TouchTreeDrag: ViewModifier {
     private func target(at p: CGPoint) -> DropTarget? {
         let isPage = drag.hasPrefix("page:") || drag.hasPrefix("pages:")
         let dragged = Set(drag.split(separator: ":", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? [])
+        // The whole FAVOURITES group pins: its rows share their frame keys with the tree's, so it is asked first.
+        if isPage, shell.frames["favourites"]?.contains(p) == true { return .favourites }
         for (id, f) in shell.frames where f.contains(p) {
             if id.hasPrefix("section:") { return .section(String(id.dropFirst("section:".count))) }
             if id.hasPrefix("page:"), isPage {

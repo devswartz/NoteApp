@@ -22,7 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
@@ -36,7 +38,7 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.PageMeta
 
 /**
- * The sidebar's FAVOURITES (only when there are any) and RECENT (folded by default, up to 5) groups (LOOK.md 4.3), above SECTIONS.
+ * The sidebar's FAVOURITES (when there are any, or while a page is dragged) and RECENT (folded by default, up to 5) groups (LOOK.md 4.3), above SECTIONS.
  * [onOpen] opens a page (the phone drawer also closes itself).
  */
 @Composable
@@ -52,7 +54,7 @@ fun FavouritesAndRecent(
     val favouriteIds = state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()
     val favourites = Favourites.pages(index, favouriteIds)
     var recentOpen by rememberSaveable { mutableStateOf(startOpen) }
-    // The Favourites heading is a drop target while a page is dragged in the tree (shown then even with no favourites yet).
+    // The Favourites heading is a drop target while a page is dragged in the tree (shown then even with no favourites yet, with a hint).
     val draggingPage = drag?.dragging?.first == NodeKind.Page
     if (drag != null) {
         drag.onFavourite = { id -> if (id !in favouriteIds) actions.pages.toggleFavourite(id) }
@@ -61,18 +63,23 @@ fun FavouritesAndRecent(
     Column(Modifier.fillMaxWidth()) {
         if (favourites.isNotEmpty() || draggingPage) {
             val accent = pal().accent
-            GroupHeading(
-                "FAVOURITES", Ic.star, null,
-                Modifier.testTag("favourites-heading")
-                    .then(
-                        if (drag == null) {
-                            Modifier
-                        } else {
-                            Modifier.onGloballyPositioned { drag.registerFavourites(it.boundsInRoot()) }
-                                .background(if (drag.overFavourites) accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(6.dp))
-                        },
-                    ),
-            ) {}
+            // Where a page can be let go to pin it: the heading; with nothing pinned yet, the heading and the hint together.
+            val target = if (drag == null) {
+                Modifier
+            } else {
+                Modifier.onGloballyPositioned { drag.registerFavourites(it.boundsInRoot()) }
+                    .background(if (drag.overFavourites) accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(6.dp))
+            }
+            val empty = favourites.isEmpty()
+            Column(if (empty) Modifier.fillMaxWidth().testTag("favourites-empty").then(target) else Modifier) {
+                GroupHeading("FAVOURITES", Ic.star, null, Modifier.testTag("favourites-heading").then(if (empty) Modifier else target)) {}
+                if (empty) {
+                    WText(
+                        stringResource(R.string.sidebar_dropToPin), 12.5f, pal().textMuted,
+                        Modifier.padding(start = 26.dp, top = 4.dp, bottom = 4.dp).testTag("favourites-hint"),
+                    )
+                }
+            }
             for (page in favourites) {
                 PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, metrics, { onOpen(page) }, {})
             }
