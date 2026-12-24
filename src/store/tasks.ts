@@ -9,6 +9,7 @@ import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
 import { taskHistory, type Entry } from './taskHistory.ts';
 import { uuidv7 } from '../../shared/uuid.ts';
+import { t as tr } from '../i18n/index.ts';
 import type { TaskLineAnchor } from '../editor/taskRefIds.ts';
 import { subtaskIndex } from '../lib/taskViews.ts';
 import { detectUnified, inTaskFilter, loadAllTasks, loadUnifiedTree, setUnifiedTaskEcho, unifiedTaskDeleted, useUnified } from './unified.ts';
@@ -281,7 +282,7 @@ export function toggleTask(id: string, opts: { history?: boolean } = {}) {
     }, 1400);
     void updateTask(id, { status: 'done' });
     if (!t.recurrence)
-      toast('Task completed', { action: { label: 'Undo', run: () => (entry ? taskHistory.undoEntry(entry) : void updateTask(id, { status: 'open' })) } });
+      toast('Task completed', { action: { label: tr('common.undo'), run: () => (entry ? taskHistory.undoEntry(entry) : void updateTask(id, { status: 'open' })) } });
   } else {
     void updateTask(id, { status: 'open' });
   }
@@ -363,13 +364,13 @@ export async function bulkUpdate(ids: string[], p: TaskPatch, label: string) {
   const changed = before.filter((t) => (Object.keys(p) as (keyof TaskPatch)[]).some((k) => (t as unknown as Record<string, unknown>)[k] !== p[k]));
   const entry = changed.length ? recordPatch(changed, p) : null;
   await Promise.all(before.map((t) => updateTask(t.id, p, { silent: true })));
-  toast(`${label} · ${before.length} task${before.length === 1 ? '' : 's'}`, entry ? { action: { label: 'Undo', run: () => taskHistory.undoEntry(entry) } } : {});
+  toast(`${label} · ${before.length} task${before.length === 1 ? '' : 's'}`, entry ? { action: { label: tr('common.undo'), run: () => taskHistory.undoEntry(entry) } } : {});
 }
 
 /** One toast for every user delete: the tasks are in Trash, and Undo brings them back (lines included). */
 function trashToast(ids: string[], opts: { placeLine?: boolean; undo?: () => void } = {}) {
   const n = ids.length;
-  toast(`${n === 1 ? 'Task' : `${n} tasks`} moved to Trash`, { action: { label: 'Undo', run: opts.undo ?? (() => void restoreAll(ids, opts)) } });
+  toast(`${n === 1 ? 'Task' : `${n} tasks`} moved to Trash`, { action: { label: tr('common.undo'), run: opts.undo ?? (() => void restoreAll(ids, opts)) } });
 }
 
 function restoreAll(ids: string[], opts: { placeLine?: boolean } = {}) {
@@ -469,7 +470,7 @@ export async function bulkDelete(ids: string[], opts: { history?: boolean } = {}
   if (live.length === 1) return deleteTasksWithUndo(live, opts);
   if (!opts.history) {
     const trashed = await trashBatch(live);
-    if (trashed) toast(`${live.length} tasks moved to Trash`, { action: { label: 'Undo', run: () => void restoreEntries(trashed) } });
+    if (trashed) toast(`${live.length} tasks moved to Trash`, { action: { label: tr('common.undo'), run: () => void restoreEntries(trashed) } });
     return;
   }
   let sent = trashBatch(live);
@@ -477,7 +478,7 @@ export async function bulkDelete(ids: string[], opts: { history?: boolean } = {}
     undo: () => sent.then((trashed) => trashed && restoreEntries(trashed)),
     redo: () => (sent = trashBatch(live)),
   });
-  if (await sent) toast(`${live.length} tasks moved to Trash`, { action: { label: 'Undo', run: () => taskHistory.undoEntry(entry) } });
+  if (await sent) toast(`${live.length} tasks moved to Trash`, { action: { label: tr('common.undo'), run: () => taskHistory.undoEntry(entry) } });
   else taskHistory.drop(entry);
 }
 

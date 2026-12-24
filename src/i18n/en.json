@@ -389,5 +389,10 @@
   "signOut.unsynced.confirm": "Sign out",
   "notes.continuePage": "Continue: {title}",
   "notes.locked": "Locked",
-  "notes.untitled": "Untitled"
+  "notes.untitled": "Untitled",
+  "language.title": "Language",
+  "language.description": "The language of menus and messages. “Same as device” follows your browser or system, and your choice applies on every device you sign in on.",
+  "language.system": "Same as device",
+  "language.beta": "{name} (beta)",
+  "common.undo": "Undo"
 }

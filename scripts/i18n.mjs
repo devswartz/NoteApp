@@ -1,22 +1,30 @@
 #!/usr/bin/env node
 // The string-catalog rule for the web app (docs/i18n.md).
 //
-//   node scripts/i18n.mjs check      (npm run i18n; runs in CI) fails when
+//   npm run i18n -- check            (npm run i18n; runs in CI) fails when
 //                                    - t('key') uses a key that src/i18n/en.json doesn't have, or a key's text is empty/TODO
+//                                    - a catalogue (src/i18n/*.json, server/i18n/*.json) has a message that is not valid ICU MessageFormat,
+//                                      or a translation that has no English source or uses different variables than the English text
 //                                    - a file has more hard-coded user-facing strings than src/i18n/baseline.json allows
 //                                      (new files: none). Existing strings are grandfathered; the count may only go down.
+//                                      Add `// i18n-ignore` to a line whose text is not shown to people (an id, a CSS value, a log line).
 //   node scripts/i18n.mjs extract    adds every key used in t('…') but missing from en.json, as "TODO", and lists unused keys
-//   node scripts/i18n.mjs baseline   rewrites baseline.json from today's counts (after moving strings into the catalog;
+//   npm run i18n -- baseline   rewrites baseline.json from today's counts (after moving strings into the catalog;
 //                                    never to let new hard-coded text in)
 //
-// "Hard-coded user-facing string" is a heuristic for .tsx files: JSX text with a word in it, and the attributes people
-// read (title, placeholder, aria-label, alt, label, description, hint) given as a plain string literal.
+// "Hard-coded user-facing string" is a heuristic, for .tsx files: JSX text with a word in it, and the attributes people
+// read (title, placeholder, aria-label, alt, label, description, hint) given as a plain string literal; and, in every .ts/.tsx
+// file of src/ and shared/, toast('…') calls and `label:`/`title:`/… properties given a string literal.
+// Run through tsx (`npm run i18n`): it imports shared/messages.ts to parse the ICU messages.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { messageVariables } from '../shared/messages.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src');
+const SHARED = path.join(ROOT, 'shared');
+const SERVER_I18N = path.join(ROOT, 'server/i18n');
 const CATALOG = path.join(SRC, 'i18n/en.json');
 const BASELINE = path.join(SRC, 'i18n/baseline.json');
 
@@ -60,11 +68,26 @@ export function hardCoded(source) {
   return hits;
 }
 
+const TOAST = /\btoast\(\s*(['"`])((?:(?!\1)[^\\])*[A-Za-z]{2,}(?:(?!\1)[^\\])*)\1/g;
+const PROP = /\b(?:label|title|placeholder|description|hint|message|subject|tooltip):\s*(['"`])((?:(?!\1)[^\\\n])*[A-Za-z]{2,}(?:(?!\1)[^\\\n])*)\1/g;
+
+/** Hard-coded user-facing strings in any .ts/.tsx source: toast('…') and label:/title:/… properties given a literal. */
+export function hardCodedCode(source) {
+  const s = stripComments(source.split('\n').filter((l) => !l.includes('i18n-ignore')).join('\n'));
+  const hits = [];
+  for (const m of s.matchAll(TOAST)) hits.push(m[2]);
+  for (const m of s.matchAll(PROP)) hits.push(m[2]);
+  return hits;
+}
+
+const isSource = (f) => !/\.test\.tsx?$/.test(f) && !f.includes('/i18n/');
+
 function counts() {
   const out = {};
-  for (const f of walk(SRC)) {
-    if (!f.endsWith('.tsx')) continue;
-    const n = hardCoded(fs.readFileSync(f, 'utf8')).length;
+  for (const f of [...walk(SRC), ...walk(SHARED)]) {
+    if (!isSource(rel(f))) continue;
+    const source = fs.readFileSync(f, 'utf8');
+    const n = (f.endsWith('.tsx') ? hardCoded(source).length : 0) + hardCodedCode(source).length;
     if (n) out[rel(f)] = n;
   }
   return out;
@@ -80,9 +103,51 @@ function allUsed() {
   return used;
 }
 
+/** Every catalogue file: { 'src/i18n/en.json': {...}, 'src/i18n/de.json': {...}, 'server/i18n/en.json': {...} }. */
+function catalogueFiles() {
+  const out = {};
+  for (const dir of [path.join(SRC, 'i18n'), SERVER_I18N]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) if (/^[a-z]{2,3}([-_][A-Za-z0-9]+)*\.json$/.test(f)) out[rel(path.join(dir, f))] = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+  }
+  return out;
+}
+
+/** Problems in the catalogues: invalid ICU, translations without an English source or with different variables. */
+export function catalogueProblems(files) {
+  const errors = [];
+  for (const [file, cat] of Object.entries(files)) {
+    const dir = path.posix.dirname(file);
+    const english = files[`${dir}/en.json`] ?? {};
+    const isEnglish = file === `${dir}/en.json`;
+    for (const [k, text] of Object.entries(cat)) {
+      let vars;
+      try {
+        vars = messageVariables(text);
+      } catch (e) {
+        errors.push(`${file}: "${k}" is not valid ICU MessageFormat (${String(e.message).split('\n')[0]}). A literal ' before { or } must be written ''.`);
+        continue;
+      }
+      if (isEnglish) continue;
+      if (!(k in english)) errors.push(`${file}: "${k}" has no English text in ${dir}/en.json`);
+      else {
+        let want;
+        try {
+          want = messageVariables(english[k]);
+        } catch {
+          continue;
+        }
+        if (want.join() !== vars.join()) errors.push(`${file}: "${k}" uses {${vars.join(', ')}} but the English text uses {${want.join(', ')}}`);
+      }
+    }
+  }
+  return errors;
+}
+
 function check() {
   const errors = [];
   const catalog = readCatalog();
+  errors.push(...catalogueProblems(catalogueFiles()));
   for (const [k, v] of Object.entries(catalog)) if (!v || v === 'TODO') errors.push(`src/i18n/en.json: "${k}" has no English text`);
   for (const [k, file] of allUsed()) if (!(k in catalog)) errors.push(`${file}: t('${k}') is not in src/i18n/en.json (npm run i18n -- extract)`);
   const baseline = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {};
@@ -90,7 +155,7 @@ function check() {
   for (const [file, n] of Object.entries(now)) {
     const allowed = baseline[file] ?? 0;
     if (n > allowed) {
-      const sample = hardCoded(fs.readFileSync(path.join(ROOT, file), 'utf8')).slice(-3).map((x) => JSON.stringify(x)).join(', ');
+      const sample = [...(file.endsWith('.tsx') ? hardCoded(fs.readFileSync(path.join(ROOT, file), 'utf8')) : []), ...hardCodedCode(fs.readFileSync(path.join(ROOT, file), 'utf8'))].slice(-3).map((x) => JSON.stringify(x)).join(', ');
       errors.push(`${file}: ${n} hard-coded user-facing strings, baseline allows ${allowed}. Put new text in src/i18n/en.json and use t() (e.g. ${sample}).`);
     }
   }
@@ -99,7 +164,7 @@ function check() {
     console.error(`i18n: ${errors.length} problem(s). See docs/i18n.md.\n  ${errors.join('\n  ')}`);
     process.exit(1);
   }
-  console.log(`i18n: ${Object.keys(catalog).length} catalog keys; no new hard-coded strings.${lowered ? ` ${lowered} file(s) are below their baseline: run \`node scripts/i18n.mjs baseline\` to lock that in.` : ''}`);
+  console.log(`i18n: ${Object.keys(catalog).length} catalog keys; no new hard-coded strings.${lowered ? ` ${lowered} file(s) are below their baseline: run \`npm run i18n -- baseline\` to lock that in.` : ''}`);
 }
 
 function extract() {
@@ -127,7 +192,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else if (cmd === 'extract') extract();
   else if (cmd === 'baseline') baseline();
   else {
-    console.error('usage: node scripts/i18n.mjs check | extract | baseline');
+    console.error('usage: npm run i18n -- check | extract | baseline');
     process.exit(2);
   }
 }
