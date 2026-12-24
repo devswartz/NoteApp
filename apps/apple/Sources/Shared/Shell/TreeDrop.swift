@@ -164,8 +164,8 @@ struct TreeDnD: ViewModifier {
         // row), and the row then stays outlined. Nothing is being dragged once the mouse button is up (the web's safety net).
         .task(id: place != nil) {
             guard place != nil else { return }
-            repeat { try? await Task.sleep(for: .milliseconds(150)) } while !Task.isCancelled && NSEvent.pressedMouseButtons != 0
-            if !Task.isCancelled { place = nil }
+            repeat { try? await _Concurrency.Task.sleep(for: .milliseconds(150)) } while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0
+            if !_Concurrency.Task.isCancelled { place = nil }
         }
         // Where a drop would land (the iPad's `dropRing` follows its own touch drag): a ring for "inside", a line for before/after.
         .overlay(alignment: place == .after ? .bottom : .top) {
