@@ -59,6 +59,9 @@ public static class Left9Rules
     // ---- Favourites (pinned pages, kept per workspace on this device) ----
 
     /// <summary>The list with the page added at the end, or removed when it was there.</summary>
+    /// <summary>With nothing pinned, a drag of a page (not one already in the Favourites) shows "Drop a page here to pin it".</summary>
+    public static bool OffersPinHint(bool draggingPage, bool fromFavourites) => draggingPage && !fromFavourites;
+
     public static List<string> ToggleFavourite(IEnumerable<string> list, string pageId)
     {
         var l = list.ToList();

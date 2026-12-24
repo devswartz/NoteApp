@@ -44,7 +44,19 @@ internal sealed class SidebarView : ThemedControl
     public event Action<string>? SectionKept;
     /// <summary>A notebook was picked in the dropdown (workspace id, notebook id): the shell opens it to the page Settings › Opening says.</summary>
     public event Action<string, string>? NotebookOpened;
-    internal ShellHost? Host { get; set; }
+    private ShellHost? _host;
+    internal ShellHost? Host
+    {
+        get => _host;
+        set
+        {
+            if (_host is not null) _host.PageDragChanged -= ShowPinHint;
+            _host = value;
+            if (_host is not null) _host.PageDragChanged += ShowPinHint;
+        }
+    }
+    /// <summary>The empty Favourites group ("Drop a page here to pin it"): built when nothing is pinned, shown only while a page is dragged.</summary>
+    private FrameworkElement? _pinHint;
     private Notebook? _nb;
     /// <summary>The shown notebook can be changed by this person (not View only): the "+" buttons, New page rows, drags and edit menus are theirs only.</summary>
     private bool _canEdit;
@@ -63,6 +75,7 @@ internal sealed class SidebarView : ThemedControl
         // a row that had the keyboard keeps it through the redraw (a sync redraws the tree while someone arrows through it)
         var refocus = _rows.Any(r => r.FocusState != FocusState.Unfocused) ? _focusKey : null;
         _rows.Clear();
+        _pinHint = null;
         UIElement built = PagesOnly ? BuildPagesPanel() : Route switch
         {
             // Calendar is inside Tasks now (design §5): its old route shows the Tasks panel
@@ -191,8 +204,17 @@ internal sealed class SidebarView : ThemedControl
             _drag = (kind, id, favourite);
             e.Data.SetText("notivelo:" + kind.ToString().ToLowerInvariant() + ":" + id);
             e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+            // one turn later (as the web): the hint pushes the tree down, which must not happen while the drag is still starting
+            DispatcherQueue.TryEnqueue(() => Host?.RaisePageDragChanged());
         };
-        row.DropCompleted += (_, _) => { _drag = null; ClearHot(); };
+        row.DropCompleted += (_, _) => { _drag = null; ClearHot(); Host?.RaisePageDragChanged(); };
+    }
+
+    private static bool PinHintWanted() => _drag is { } d && Left9Rules.OffersPinHint(d.Kind == TreeKind.Page, d.Favourite);
+
+    private void ShowPinHint()
+    {
+        if (_pinHint is not null) _pinHint.Visibility = PinHintWanted() ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Wire a row as a drop target. <paramref name="plan"/> answers where the drag would land for a pointer zone (null: not here) and <paramref name="drop"/> does it.</summary>
@@ -222,6 +244,7 @@ internal sealed class SidebarView : ThemedControl
             ClearHot(); _drag = null;
             e.Handled = true;
             if (zone is { } z && d is { } dd) drop(dd, z);
+            Host?.RaisePageDragChanged();
         };
     }
 
@@ -424,8 +447,8 @@ internal sealed class SidebarView : ThemedControl
         return btn;
     }
 
-    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first, only when there are any. Pinning is in the page menu ("Add to favourites"), or by
-    /// dropping a page on the group.</summary>
+    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first. With none, the group is there only while a page is dragged, as a place to drop it
+    /// (the web's NotesPanel). Pinning is also in the page menu ("Add to favourites").</summary>
     private UIElement? FavouritesGroup()
     {
         if (Host is null) return null;
@@ -433,7 +456,6 @@ internal sealed class SidebarView : ThemedControl
         void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
         foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
         var ids = Left9Rules.LiveFavourites(Host.Favourites(), new HashSet<string>(all.Keys));
-        if (ids.Count == 0) return null;
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         var head = GroupHeading(L10n.SidebarFavourites, false);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-favourites");
@@ -443,7 +465,20 @@ internal sealed class SidebarView : ThemedControl
         FavouriteTarget(headRow, null);
         box.Children.Add(headRow);
         foreach (var id in ids) box.Children.Add(PageRow(all[id], -1, "fav-row-"));
-        return box;
+        if (ids.Count > 0) return box;
+
+        // nothing pinned: the heading and the hint are one drop target, hidden until a page is dragged
+        var hint = Ui.Text(L10n.SidebarDropToPin, 12.5, B("TextMuted"));
+        hint.Margin = new Thickness(10, 4, 10, 4);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(hint, "sidebar-favourites-hint");
+        box.Children.Add(hint);
+        var target = new Border { Background = new SolidColorBrush(Colors.Transparent), CornerRadius = new CornerRadius(6), Child = box };
+        FavouriteTarget(target, null);
+        _pinHint = target;
+        ShowPinHint();   // a redraw in the middle of a drag keeps it
+        return target;
     }
 
     /// <summary>RECENT (LOOK 4.3): a folded group with a clock, up to 5 recently edited pages when opened.</summary>

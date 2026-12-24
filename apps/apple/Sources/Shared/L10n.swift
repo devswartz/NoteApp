@@ -368,6 +368,7 @@ enum L10n {
     static var shortcutsZoomOutDrawing: String { NSLocalizedString("shortcuts.zoomOutDrawing", value: "Zoom out (drawing)", comment: "") }
     static var sidebarAddOne: String { NSLocalizedString("sidebar.addOne", value: "Add one", comment: "") }
     static var sidebarCreateOne: String { NSLocalizedString("sidebar.createOne", value: "Create one", comment: "") }
+    static var sidebarDropToPin: String { NSLocalizedString("sidebar.dropToPin", value: "Drop a page here to pin it", comment: "") }
     static var sidebarFavourites: String { NSLocalizedString("sidebar.favourites", value: "Favourites", comment: "") }
     static var sidebarNewPage: String { NSLocalizedString("sidebar.newPage", value: "New page", comment: "") }
     static var sidebarNoPagesYet: String { NSLocalizedString("sidebar.noPagesYet", value: "No pages in this section yet.", comment: "") }
