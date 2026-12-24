@@ -43,7 +43,8 @@ struct SettingsScreen: View {
     private var workspaceScope: Bool { false }
     private var groups: [String] { ["Account", "App"] }
     private var sections: [SettingsSection] {
-        SettingsSection.all.filter { groups.contains($0.group) && ($0.id != "admin" || serverAdmin) }
+        // Opening is only "When opening a notebook", which a phone doesn't use: a notebook always shows its sections there.
+        SettingsSection.all.filter { groups.contains($0.group) && ($0.id != "admin" || serverAdmin) && ($0.id != "opening" || !phone) }
     }
     private var pageTitle: String { "Settings" }
 

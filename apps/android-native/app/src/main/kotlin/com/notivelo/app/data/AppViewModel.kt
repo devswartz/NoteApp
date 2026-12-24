@@ -613,10 +613,10 @@ class AppViewModel(
         }
     }
 
+    /** A phone always shows the notebook's sections: only tapping a page opens a page. */
     override fun openPhoneNotebook(id: String) {
         _state.update {
-            val page = notebookTarget(it, id)
-            it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = page?.sectionId, pageId = page?.id, settings = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId)
+            it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null, settings = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId)
         }
     }
 

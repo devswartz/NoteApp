@@ -66,12 +66,13 @@ internal fun AppearanceSection(state: AppState, actions: ShellActions) {
         RowGap()
         ThemePreviews(account.theme, account.accent, actions.account::setTheme)
     }
-    SettingsCard {
-        SettingRow("When opening a notebook", "What a notebook shows when you pick it. Kept on this device.") {
-            NotebookOpenPicker(state.notebookOpen, actions::setNotebookOpen)
-        }
-        // Tablets: the separate pages panel next to the sections, from 1200 dp wide (AppearanceSettings.tsx); kept on this device.
-        if (!LocalPhone.current) {
+    // Tablets only: a phone always shows a notebook's sections, and has no pages panel.
+    if (!LocalPhone.current) {
+        SettingsCard {
+            SettingRow("When opening a notebook", "What a notebook shows when you pick it. Kept on this device.") {
+                NotebookOpenPicker(state.notebookOpen, actions::setNotebookOpen)
+            }
+            // The separate pages panel next to the sections, from 1200 dp wide (AppearanceSettings.tsx); kept on this device.
             val ui = com.notivelo.app.ui.palette.LocalShellUi.current
             RowGap()
             SettingRow(stringResource(R.string.appearance_pagesPanel), stringResource(R.string.appearance_pagesPanelDetail)) {

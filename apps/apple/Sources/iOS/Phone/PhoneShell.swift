@@ -315,6 +315,16 @@ struct PhoneNotes: View {
                         lead: { LetterTile(letter: nb.name, fill: AnyShapeStyle(UIColor(css: nb.color).color), size: 26, radius: 7, fontSize: 14) },
                         action: { EmptyView() }) {
                 let sections = index.sections(in: nb)
+                if NavMemory.enabled, let last = NavMemory.lastPage(notebook: nb.id, session),
+                   let page = tree?.pages.first(where: { $0.id == last }) {
+                    drillRow(p, "Continue: \(page.title.isEmpty ? "Untitled" : page.title)", leading: {
+                        if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
+                        else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
+                    }, trailing: {
+                        Icon("chevron-right", 17, p.textMuted.color)
+                    }) { shell.open(page: page.id) }
+                    .accessibilityIdentifier("continue-row")
+                }
                 ForEach(sections, id: \.id) { s in
                     drillRow(p, s.name, leading: {
                         RoundedRectangle(cornerRadius: 2).fill(UIColor(css: s.color).color).frame(width: 4, height: 18)

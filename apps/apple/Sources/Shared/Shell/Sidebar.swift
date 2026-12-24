@@ -219,7 +219,7 @@ struct NotesPanel: View {
         case .return:
             let parts = current.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return false }
-            if parts[0] == "section" { shell.openSection(parts[1], session) } else { shell.open(page: parts[1]) }
+            if parts[0] == "section" { shell.openSection(parts[1], session, phone: phone) } else { shell.open(page: parts[1]) }
         case .rightArrow, .leftArrow:
             guard current.hasPrefix("section:") else { return false }
             let id = String(current.dropFirst("section:".count))
@@ -250,8 +250,14 @@ extension EnvironmentValues {
 extension Shell {
     /// A section row's click (navState.ts `sectionTarget`): the page last open in it, else its first page, else the
     /// section's own screen.
-    func openSection(_ id: String, _ session: SessionModel) {
+    /// On a phone it is always the section's own screen: only tapping a page opens a page.
+    func openSection(_ id: String, _ session: SessionModel, phone: Bool) {
         guard let tree = session.shownTree, let section = tree.sections.first(where: { $0.id == id }) else { return }
+        if phone {
+            route = .section(id)
+            drawerOpen = false
+            return
+        }
         let pages = TreeIndex(tree).pages(in: section)
         if let last = recents.first(where: { r in pages.contains { $0.id == r } }) ?? pages.first?.id {
             open(page: last)
@@ -307,7 +313,8 @@ struct GroupHeading: View {
 }
 
 /// A section row with its subsections, and its pages folded in when there is no separate pages panel (< 1200 pt, phones, or
-/// the Appearance setting off). A click opens the section (its last page); the chevron folds it (notesRows.tsx).
+/// the Appearance setting off). A click opens the section (its last page; on a phone its page list); the chevron
+/// folds it (notesRows.tsx).
 struct SectionNode: View {
     let section: CoreSection
     let index: TreeIndex
@@ -375,13 +382,9 @@ struct SectionNode: View {
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture {
-                if phone {
-                    // The phone drawer keeps tap-to-fold: its sections list their pages in the drawer.
-                    toggle(open)
-                } else {
-                    if let focus { focus.wrappedValue = rowKey }
-                    shell.openSection(section.id, session)
-                }
+                // On a phone the name shows the section's pages; the chevron still folds them into the drawer.
+                if !phone, let focus { focus.wrappedValue = rowKey }
+                shell.openSection(section.id, session, phone: phone)
             }
             .onHover { hovering = $0 }
             .treeRowFocus(focus, rowKey, label: section.name)
