@@ -294,6 +294,8 @@ public sealed partial class SampleNotesSource
         return Tsk.FromResult<string?>(null);
     }
 
+    public void LockForAbsence() { if (_unlocked) _ = LockNow(); }
+
     public Task<string?> LockNow()
     {
         _unlocked = false;

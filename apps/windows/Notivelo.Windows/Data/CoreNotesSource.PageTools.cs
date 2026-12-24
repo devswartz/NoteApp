@@ -29,6 +29,7 @@ internal sealed partial class CoreNotesSource
     private async Task LoadPageToolsAsync()
     {
         try { _lock = await _session.CallAsync(c => c.LockedNotesStatus()); } catch (Exception) { }
+        if (_lock?.Unlocked == true) KeepAlive();   // still unlocked from before a restart: the idle rule applies from now
         await LoadSharedAsync();
         Raise();
     }
@@ -251,20 +252,39 @@ internal sealed partial class CoreNotesSource
     }
 
     private bool _keeping;
+    private long _lastActivity = Environment.TickCount64, _lastKeepAlive = Environment.TickCount64;
 
-    /// <summary>While locked pages are open, ask the server about once a minute to keep them open (activity pushes the lapse back).</summary>
+    /// <summary>A key, click or wheel turn in the window: only this keeps unlocked pages unlocked (the web's lockActivity).</summary>
+    public void NoteActivity() => _lastActivity = Environment.TickCount64;
+
+    /// <summary>The PC locks or sleeps, or the window goes to the tray: unlocked pages lock at once.</summary>
+    public void LockForAbsence() { if (_lock?.Unlocked == true) _ = LockNow(); }
+
+    /// <summary>While the locked pages are unlocked: a keep-alive at most once a minute and only after activity, and "Lock now" after the
+    /// idle time without any (the web's rule, <c>LockIdleRules</c>). An unattended PC no longer keeps an open locked page readable.</summary>
     private async void KeepAlive()
     {
         if (_keeping) return;
         _keeping = true;
+        _lastActivity = _lastKeepAlive = Environment.TickCount64;   // unlocking is activity, and the server's clock starts now
         try
         {
             while (!_disposed && _lock?.Unlocked == true)
             {
-                await Task.Delay(TimeSpan.FromSeconds(60));
-                if (_disposed || _openId is not { } id || !IsLockedPage(id)) continue;
-                var k = await _session.CallAsync(c => c.KeepLockedNotesUnlocked());
-                if (!k.Unlocked) { await RefreshLock(); if (_openId == id && PageLockedNow(id)) LockLapsed(); }
+                await Task.Delay(Notivelo.Windows.Text.LockIdleRules.TickMs);
+                if (_disposed || _lock is not { Unlocked: true } status) break;
+                var now = Environment.TickCount64;
+                switch (Notivelo.Windows.Text.LockIdleRules.Next(now, _lastActivity, _lastKeepAlive, (long)status.IdleMs))
+                {
+                    case Notivelo.Windows.Text.LockIdleStep.Lock:
+                        await LockNow();
+                        break;
+                    case Notivelo.Windows.Text.LockIdleStep.KeepAlive:
+                        _lastKeepAlive = now;
+                        var k = await _session.CallAsync(c => c.KeepLockedNotesUnlocked());
+                        if (!k.Unlocked) { await RefreshLock(); if (_openId is { } id && PageLockedNow(id)) LockLapsed(); Raise(); }
+                        break;
+                }
             }
         }
         catch (Exception) { }

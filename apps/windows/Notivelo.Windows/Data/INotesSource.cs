@@ -302,6 +302,10 @@ public interface INotesSource
     Task<string?> RemovePageLock(string pageId, string password) => Task.FromResult<string?>("Not available.");
     /// <summary>"Lock now": the locked pages lock again for this sign-in.</summary>
     Task<string?> LockNow() => Task.FromResult<string?>("Not available.");
+    /// <summary>A key, click or wheel turn in the window. Only this keeps unlocked pages unlocked: after the idle time without any they lock (as on the web).</summary>
+    void NoteActivity() { }
+    /// <summary>The PC locks or sleeps, or the window goes to the tray: unlocked pages lock at once.</summary>
+    void LockForAbsence() { }
 
     /// <summary>The page as Markdown (the core's page_markdown over the open page; the sample writes it from its blocks).</summary>
     Task<PageToolResult<string>> ExportMarkdown(string pageId) => Task.FromResult(PageToolResult<string>.Fail("Not available."));
