@@ -4,14 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import com.notivelo.app.look.parseHex
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +32,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -158,20 +163,33 @@ private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesSta
 internal fun MenuSurface(title: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val phone = LocalConfiguration.current.screenWidthDp < TABLET_MIN_WIDTH
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().tappable(onClose), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
-            MenuCardBox(title, phone, content)
+        BoxWithConstraints(Modifier.fillMaxSize().tappable(onClose), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
+            // No taller than the room there is (a phone in landscape or split screen): past that the rows scroll.
+            MenuCardBox(title, phone, MenuFit.maxHeight(maxHeight.value, phone).dp, content)
         }
     }
 }
 
-/** The menu's card itself (the dialog's content; the look shots draw it on its own). */
+/** How tall a menu's card may be in the [room] its dialog has (dp): a strip of the scrim stays free to tap the menu shut. */
+internal object MenuFit {
+    const val PHONE_MARGIN = 24f
+    const val TABLET_MARGIN = 16f
+
+    fun maxHeight(room: Float, phone: Boolean): Float = (room - if (phone) PHONE_MARGIN else 2 * TABLET_MARGIN).coerceAtLeast(0f)
+}
+
+/**
+ * The menu's card itself (the dialog's content; the look shots draw it on its own). As tall as its rows, up to [maxHeight]
+ * (none by default): past that the rows scroll under the title, which stays.
+ */
 @Composable
-internal fun MenuCardBox(title: String?, phone: Boolean, content: @Composable () -> Unit) {
+internal fun MenuCardBox(title: String?, phone: Boolean, maxHeight: Dp = Dp.Unspecified, content: @Composable () -> Unit) {
     val p = pal()
     val shape = if (phone) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(12.dp)
     Column(
         Modifier
             .then(if (phone) Modifier.fillMaxWidth() else Modifier.widthIn(max = 280.dp).fillMaxWidth(0.9f))
+            .heightIn(max = maxHeight)
             .tappable { }
             .background(p.bgElevated, shape)
             .border(1.dp, p.border, shape)
@@ -181,7 +199,7 @@ internal fun MenuCardBox(title: String?, phone: Boolean, content: @Composable ()
         if (title != null) {
             WText(title, 12f, p.textMuted, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), weight = 600)
         }
-        content()
+        Column(Modifier.verticalScroll(rememberScrollState())) { content() }
     }
 }
 
