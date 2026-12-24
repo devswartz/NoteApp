@@ -381,6 +381,13 @@ interface Backend {
     fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
 
+    /**
+     * Move a notebook to another workspace with all it holds ([dryRun]: nothing changes; the answer says what the move would do, for
+     * the confirm step). A server from before the call answers [BackendError.Other] with status 404 and no code.
+     */
+    fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean): com.notivelo.core.NotebookWorkspaceMove =
+        throw BackendError.Other("Moving a notebook to another workspace is not available.")
+
     // Page sharing and version history (ui/share, ui/pages)
     fun pageShares(pageId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
     fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
@@ -990,6 +997,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun deletePage(pageId: String) = call { current().queueDeletePage(pageId) }
     override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+    override fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean) =
+        call { current().moveNotebookToWorkspace(notebookId, workspaceId, dryRun) }
 
     override fun pageShares(pageId: String): com.notivelo.core.PageShares = call { current().pageShares(pageId) }
     override fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageWithMember(pageId, userId, canEdit) }

@@ -74,6 +74,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
             onShareNotebook = { id -> pages.close(); actions.unified.openShare(id) },
             followLevel = if (dialog.kind == NodeKind.Notebook) com.notivelo.app.ui.notifications.CatchUpRules.followLevel(state.account.inbox.catchUp.count, state.account.inbox.catchUp.follow, dialog.id) else null,
             onFollow = { id -> pages.close(); actions.account.openFollow(id) },
+            canMoveWorkspace = dialog.kind == NodeKind.Notebook && !state.preview &&
+                NotebookMoveRules.canMove(state.canManage(dialog.id), state.workspaceOfNotebook(dialog.id), state.workspaces),
         )
         is TreeDialog.Create -> NameDialog(
             title = when (dialog.kind) {
@@ -95,6 +97,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         ) { pages.rename(dialog.kind, dialog.id, it) }
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
+        is TreeDialog.MoveNotebook -> MoveNotebookDialog(dialog, TreeRules.nameOf(index, NodeKind.Notebook, dialog.id) ?: return, state, pages)
         is TreeDialog.SaveTemplate -> SaveTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state.pages, pages)
         is TreeDialog.DefaultTemplate -> DefaultTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         is TreeDialog.NewFromTemplate -> NewFromTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
@@ -238,9 +241,10 @@ private fun TreeMenu(
     onShareNotebook: (String) -> Unit,
     followLevel: com.notivelo.core.FollowLevel?,
     onFollow: (String) -> Unit,
+    canMoveWorkspace: Boolean,
 ) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
-    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow, canEdit) }
+    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow, canEdit, canMoveWorkspace) }
 }
 
 /**
@@ -259,6 +263,8 @@ internal fun TreeMenuItems(
     followLevel: com.notivelo.core.FollowLevel? = null,
     onFollow: (String) -> Unit = {},
     canEdit: Boolean = true,
+    /** You manage the notebook and have another workspace to move it to: "Move to workspace…" shows. */
+    canMoveWorkspace: Boolean = false,
 ) {
     run {
         when (menu.kind) {
@@ -266,6 +272,7 @@ internal fun TreeMenuItems(
                 if (canEdit) MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
                 if (canManage) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
                 if (canManage) MenuItem("Share…", Ic.userPlus, "menu-share-notebook") { onShareNotebook(menu.id) }
+                if (canMoveWorkspace) MenuItem(NotebookMoveText.MENU, Ic.folderInput, "menu-move-workspace") { pages.open(TreeDialog.MoveNotebook(menu.id)) }
                 // Catch up: only for a notebook you share, with Catch up on (no icons or dots in the tree).
                 if (followLevel != null) MenuItem("Follow…", Ic.bell, "menu-follow") { onFollow(menu.id) }
                 MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Notebook, menu.id)) }

@@ -27,6 +27,9 @@ sealed interface TreeDialog {
     /** The Move / Copy picker for a page or a section ([copy] picks the Copy tab). */
     data class Move(val kind: NodeKind, val id: String, val copy: Boolean) : TreeDialog
 
+    /** "Move to workspace…" on a notebook: pick a workspace, then confirm what the move changes ([PagesState.notebookMove]). */
+    data class MoveNotebook(val id: String) : TreeDialog
+
     /** Page sharing: people, invites and the public link. */
     data class Share(val pageId: String) : TreeDialog
 
@@ -81,6 +84,8 @@ data class PagesState(
     val print: PrintJob? = null,
     /** Import PDF…: the section the new page goes into, waiting for the file picker ([PdfImportHost]). */
     val pdfRequest: String? = null,
+    /** "Move to workspace…": the workspace picked and what the dry run said the move changes (the confirm step); null: the picker. */
+    val notebookMove: NotebookMovePlan? = null,
 )
 
 /** A text file ready to share. */
@@ -123,6 +128,14 @@ interface PagesActions {
     fun placePage(id: String, sectionId: String, index: Int?) {}
     fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {}
     fun copyPage(id: String, sectionId: String) {}
+
+    /**
+     * Move a notebook to another workspace: [planNotebookMove] asks what it would change (a dry run; the dialog then shows the confirm
+     * step), [backFromNotebookMove] returns to the picker, [moveNotebookToWorkspace] moves it.
+     */
+    fun planNotebookMove(notebookId: String, workspaceId: String) {}
+    fun backFromNotebookMove() {}
+    fun moveNotebookToWorkspace(notebookId: String, workspaceId: String) {}
     fun copySection(id: String, notebookId: String) {}
 
     /** A notebook's or section's colour (#rrggbb), and a notebook's "shared" / "private" visibility. */
