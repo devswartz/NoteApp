@@ -148,10 +148,9 @@ extension SessionModel {
                 var parts: [String] = []
                 if changed > 0 { parts.append("\(text) \u{00B7} \(changed) task\(changed == 1 ? "" : "s")") }
                 parts += TaskBulkSkips.words(o.skipped, name: name)
-                let undo = o.result.undo
                 let message = parts.joined(separator: " \u{00B7} ")
                 if changed > 0 {
-                    shell.say(message) { [weak self] in self?.undoTasks(undo) }
+                    shell.say(message, undo: self.keepTaskStep(o.result.undo) { try work($0).result.undo })
                 } else if !message.isEmpty {
                     shell.say(message)
                 }

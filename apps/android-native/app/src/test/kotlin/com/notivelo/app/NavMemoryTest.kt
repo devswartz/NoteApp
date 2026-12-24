@@ -200,11 +200,27 @@ class NavMemoryTest {
         vm.selectNotebook("nb1")
         assertNull(vm.state.value.pageId)
         vm.setNotebookOpen(NotebookOpen.FirstPage)
-        vm.openPhoneNotebook("nb3")
+        vm.selectNotebook("nb3")
         assertEquals("p3sub", vm.state.value.pageId)
         assertEquals("first", store.notebookOpen)
         // The setting is read at the next launch.
         assertEquals(NotebookOpen.FirstPage, model().state.value.notebookOpen)
+    }
+
+    @Test
+    fun aPhoneNotebookShowsItsSectionsWhateverTheSettingSays() {
+        store.refreshToken = "t"
+        val vm = model()
+        vm.openPage("p1b")
+        for (mode in NotebookOpen.entries) {
+            vm.setNotebookOpen(mode)
+            vm.openPhoneNotebook("nb1")
+            assertEquals("nb1", vm.state.value.phoneNotebookId)
+            assertNull(vm.state.value.sectionId)
+            assertNull(vm.state.value.pageId)
+        }
+        // The last page is still remembered, for the "Continue" row.
+        assertEquals("p1b", vm.state.value.lastPages["nb1"])
     }
 
     @Test

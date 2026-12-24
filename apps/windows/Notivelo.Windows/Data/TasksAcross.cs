@@ -18,8 +18,8 @@ public sealed record QuickAddTargetsInfo(IReadOnlyList<WorkspaceInfo> Workspaces
 public sealed record AssignCandidateInfo(string Id, string Name, string Email, string Color, IReadOnlyList<string> MissingWorkspaceIds);
 
 /// <summary>What a bulk change across workspaces did: <see cref="Changed"/> tasks changed, <see cref="ViewOnly"/> skipped as view only, <see cref="Missing"/> skipped
-/// because their workspace has no tag or team of that name, <see cref="Other"/> skipped for another reason. <see cref="Undo"/> takes back what changed.</summary>
-public sealed record BulkReport(string? Error, int Changed, int ViewOnly = 0, int Missing = 0, int Other = 0, Func<Task>? Undo = null)
+/// because their workspace has no tag or team of that name, <see cref="Other"/> skipped for another reason. <see cref="Undo"/> takes back what changed (a sentence when it can't); <see cref="Again"/> makes the change once more (Redo).</summary>
+public sealed record BulkReport(string? Error, int Changed, int ViewOnly = 0, int Missing = 0, int Other = 0, Func<Task<string?>>? Undo = null, Func<Task<BulkReport>>? Again = null)
 {
     public bool Ok => Error is null;
     public int Skipped => ViewOnly + Missing + Other;

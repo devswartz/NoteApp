@@ -21,6 +21,8 @@ namespace Notivelo.Windows.Controls;
 internal sealed partial class BoxTextView : UserControl
 {
     private readonly N.EditorSession _session;
+    /// <summary>The hidden completed tasks the session knows of.</summary>
+    private string[] _hiddenTasks = Array.Empty<string>();
     private readonly INotesSource _source;
     private readonly IDrawCanvas _canvas = Gfx.Current.CreateCanvas();
     private readonly Canvas _chrome = new();
@@ -321,19 +323,20 @@ internal sealed partial class BoxTextView : UserControl
             guideTop = -1;
         }
 
-        // "Show completed tasks" off for this page (the Task menu): a completed task line and every line of its notes are hidden
-        var hideDone = HideDoneTasks.IsOn(PageId);
-        var hideDepth = -1;
+        // "Show completed tasks" off for this page (the Task menu): a completed task line and every line of its notes are hidden,
+        // unless an open task is under it. The core is told which, so Tab and moves go past them.
+        var (doneHidden, hiddenTasks) = HideDoneTasks.IsOn(PageId)
+            ? HiddenTaskRules.Of(lines, id => _source.FindTask(id)?.Done)
+            : (new bool[lines.Length], Array.Empty<string>());
+        if (!hiddenTasks.SequenceEqual(_hiddenTasks))
+        {
+            _hiddenTasks = hiddenTasks;
+            _session.SetHiddenTasks(hiddenTasks);
+        }
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
-            if (hideDone)
-            {
-                var depth = line.Containers.Count(c => c == "taskRef");
-                if (hideDepth >= 0 && depth > hideDepth) { _boxes[i].Hidden = true; continue; }
-                hideDepth = -1;
-                if (line.Kind == "taskRef" && line.TaskId is { } doneId && _source.FindTask(doneId)?.Done == true) { hideDepth = depth; _boxes[i].Hidden = true; continue; }
-            }
+            if (doneHidden[i]) { _boxes[i].Hidden = true; continue; }
             if (guideTop >= 0 && (line.Kind == "taskRef" || !line.Containers.Contains("taskRef"))) CloseGuide();
             Trace($"line {i} {line.Kind} {string.Join('/', line.Containers)}");
             var box = _boxes[i];

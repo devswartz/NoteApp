@@ -212,6 +212,31 @@ impl LivePage {
         self.page_step(true)
     }
 
+    /// A number from the page's undo counter, for a step the app keeps outside the page (a
+    /// batch task change), so it can be ordered with the page's own steps (`undo_stamp`).
+    /// `new_change`: the app made a new change, so every earlier redo step is stale and later
+    /// typing is its own step. False: that step was undone or redone and moved to the other
+    /// stack.
+    pub fn mark_undo_step(&self, new_change: bool) -> u64 {
+        if new_change {
+            for s in self.page_undo.live() {
+                s.stop_page_capture();
+            }
+        }
+        self.page_undo.seq.stamp(new_change)
+    }
+
+    /// The number of the step `undo` (or, `redo`, `redo`) would take. The app's own step goes
+    /// first when its number is larger. None: the page has nothing to take.
+    pub fn undo_stamp(&self, redo: bool) -> Option<u64> {
+        self.page_pick(!redo).map(|p| p.0)
+    }
+
+    /// Whether the app's redo step numbered `stamp` still stands (no new change since).
+    pub fn redo_stands(&self, stamp: u64) -> bool {
+        self.page_undo.seq.redo_live(stamp)
+    }
+
     /// Redo what `undo` undid. A new change anywhere (text, ink, boxes) drops the redo steps.
     pub fn redo(&self) -> Result<bool, PageUndoError> {
         self.page_step(false)

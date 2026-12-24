@@ -71,6 +71,7 @@ public sealed partial class ShellView : UserControl
         _sidebar = new SidebarView(source);
         _pagesPanel = new SidebarView(source, pagesOnly: true);
         _page = new PageView(source);
+        TaskActions.ShownPage = () => _route == AppRoute.Notes ? _pageId : null;
         _tasks = new TasksView(source);
         if (_startCalendar) { _tasks.StartAsCalendar(_taskView); _startCalendar = false; }   // a last area of "calendar" (before Calendar moved into Tasks)
         _settings = new SettingsView(source, () => _theme, m => SetTheme(m), signOut, server);
@@ -509,6 +510,13 @@ public sealed partial class ShellView : UserControl
         {
             var undo = e.Key == global::Windows.System.VirtualKey.Z && !shift;
             if (_page.Undo(undo) is not null) e.Handled = true;
+            return;
+        }
+        // the Tasks and Calendar views: undo/redo of the batch task changes made there
+        if (_route != AppRoute.Notes && (e.Key == global::Windows.System.VirtualKey.Z || e.Key == global::Windows.System.VirtualKey.Y)
+            && !_overlay.IsOpen && e.OriginalSource is not TextBox)
+        {
+            if (_source.StepTasks(e.Key == global::Windows.System.VirtualKey.Z && !shift)) e.Handled = true;
             return;
         }
         if (e.Key == global::Windows.System.VirtualKey.P && !shift && _route == AppRoute.Tasks && !_overlay.IsOpen)

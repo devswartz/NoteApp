@@ -590,6 +590,12 @@ public interface INotesSource
     bool IsLocalId(string id) => false;
     /// <summary>The workspace a notebook belongs to.</summary>
     string? WorkspaceOfNotebook(string notebookId) => NotebookGroups.FirstOrDefault(g => g.Notebooks.Any(n => n.Id == notebookId))?.Id;
+    // ---- batch task changes on Undo/Redo ----
+    /// <summary>Put a batch task change on Undo (on <paramref name="pageId"/>'s history, ordered with its typing and boxes; null: the Tasks views').
+    /// The result is the toast's Undo.</summary>
+    Action KeepTaskStep(string? pageId, Func<Task<string?>> back, Func<Task<string?>> again, Action<string> failed) => () => _ = back();
+    /// <summary>Undo (or redo) the last batch task change made off a page. False: there was none.</summary>
+    bool StepTasks(bool undo) => false;
     // ---- tasks across workspaces (docs/rewrite/tasks-workspaces-calendar.md; the core's rewrite/tasks-ws-core calls) ----
     /// <summary>Make a personal view above workspaces: <paramref name="workspaceIds"/> empty = all; <paramref name="calendar"/>: it shows as a calendar
     /// (<paramref name="calendarMode"/> "week" or "month").</summary>
@@ -615,8 +621,8 @@ public interface INotesSource
     {
         var (ok, viewOnly) = TasksAcrossRules.Partition(ids, id => FindTask(id)?.Editable);
         var was = ok.Count == 0 ? Array.Empty<(string Id, TaskPatch Undo)>() : BulkUpdateTasks(ok, patch);
-        Func<Task>? undo = was.Count == 0 ? null : () => { foreach (var (id, u) in was) UpdateTask(id, u); return Task.CompletedTask; };
-        return Task.FromResult(new BulkReport(null, ok.Count, viewOnly, Undo: undo));
+        Func<Task<string?>>? undo = was.Count == 0 ? null : () => { foreach (var (id, u) in was) UpdateTask(id, u); return Task.FromResult<string?>(null); };
+        return Task.FromResult(new BulkReport(null, ok.Count, viewOnly, Undo: undo, Again: () => BulkPatchAcross(ids, patch)));
     }
     /// <summary>Complete or reopen picked tasks of any workspace (view-only ones are counted, not changed).</summary>
     Task<BulkReport> BulkCompleteAcross(IReadOnlyList<string> ids, bool done) => BulkPatchAcross(ids, new TaskPatch(Done: done));

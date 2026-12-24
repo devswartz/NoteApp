@@ -534,7 +534,12 @@ struct AppShell: View {
                 }
             }
             #endif
-            .overlay(alignment: .bottom) { ToastView() }
+            // Over the whole shell; the reader takes no touches. It tells the toast where the bottom is.
+            .overlay {
+                GeometryReader { g in
+                    ToastView(floor: g.frame(in: .global).maxY).frame(width: g.size.width, height: g.size.height, alignment: .bottom)
+                }
+            }
             .overlay(alignment: .topLeading) { BddReadout() }
             .modifier(ShellKeys(shell: shell))
             .task { if !ShotArgs.storeShots { shell.checkStoreVersion() } }
@@ -740,6 +745,14 @@ struct MainArea: View {
 struct ToastView: View {
     @Environment(Shell.self) private var shell
     let theme = Theme.shared
+    /// The bottom of the space the toast is in (global).
+    var floor: CGFloat = 0
+
+    /// Above the select bar while one is up, else 20 from the bottom.
+    private var lift: CGFloat {
+        guard let top = SelectBarPlace.shared.top else { return 20 }
+        return max(20, floor - top + 8)
+    }
 
     var body: some View {
         if let text = shell.toast {
@@ -781,7 +794,7 @@ struct ToastView: View {
             .background(p.bgInverse.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadowLg(p)
             .coversCanvas(shell.toastAction != nil)
-            .padding(.bottom, 20)
+            .padding(.bottom, lift)
             .transition(.opacity)
             .allowsHitTesting(shell.toastAction != nil)
         }

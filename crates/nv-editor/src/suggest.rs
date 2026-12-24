@@ -277,8 +277,9 @@ impl Editor {
                 return false;
             }
         }
-        let i = r.index_at(b - 1);
-        i > 0 && self.doc.at(&r.path_to(b - 1)).content[i - 1].is(crate::tasks::TASK)
+        let parent = r.path_to(b - 1);
+        self.shown_sibling(&parent, r.index_at(b - 1), true)
+            .is_some_and(|k| self.doc.at(&parent).content[k].is(crate::tasks::TASK))
     }
 
     /// Whether Shift+Tab would outdent the line at `pos`: a list item, or a line in a task's notes.
@@ -323,6 +324,24 @@ impl Editor {
         self.doc.at(&parent).content[prev]
             .is(crate::tasks::TASK)
             .then(|| [parent, vec![prev]].concat())
+    }
+
+    /// The tasks the caret is in the notes of, or the focused title's line is nested in: ids,
+    /// outermost first.
+    pub fn enclosing_tasks(&self) -> Vec<String> {
+        let pos = match &self.focus {
+            crate::editor::Focus::TaskTitle(id) => crate::tasks::task_pos(&self.doc, id),
+            crate::editor::Focus::Doc => self.sel.head(),
+        };
+        let Some(pos) = pos else {
+            return Vec::new();
+        };
+        let r = self.resolve(pos);
+        (1..=r.depth())
+            .map(|d| r.node(&self.doc, d))
+            .filter(|n| n.is(crate::tasks::TASK))
+            .filter_map(|n| n.attr("taskId").as_str().map(String::from))
+            .collect()
     }
 
     /// "Add checklist": an empty plain checklist at the top of the task's notes, caret in it

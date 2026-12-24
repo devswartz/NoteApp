@@ -384,3 +384,27 @@ fn a_link_over_three_edits_with_one_box_twice() {
     assert!(live.undo().unwrap());
     assert_eq!((text(live, "a"), text(live, "c")), (a0, c0));
 }
+
+/// A change the app keeps outside the page (a batch task edit) is ordered with the page's steps.
+#[test]
+fn a_step_outside_the_page_is_ordered_with_typing_and_boxes() {
+    let f = fixture();
+    let live = &f.live;
+    f.sa.insert_text("alpha".into());
+    let batch = live.mark_undo_step(true);
+    assert!(live.undo_stamp(false).is_some_and(|s| s < batch));
+    // typed right after the change (no time passes): its own step, newer than the change
+    f.sa.insert_text(" beta".into());
+    assert!(live.undo_stamp(false).is_some_and(|s| s > batch));
+    assert!(live.undo().unwrap());
+    assert!(text(live, "a").contains("alpha") && !text(live, "a").contains("beta"));
+    assert!(live.undo_stamp(false).is_some_and(|s| s < batch));
+    // the app undoes its step: it moves to the redo side, newer than what was undone before
+    let undone = live.mark_undo_step(false);
+    assert!(live.redo_stands(undone));
+    assert!(live.undo_stamp(true).is_some_and(|s| s < undone));
+    // a new change drops it
+    live.move_box("b".into(), 350.0, 40.0).unwrap();
+    assert!(!live.redo_stands(undone));
+    assert_eq!(live.undo_stamp(true), None);
+}

@@ -214,6 +214,7 @@ targets:
       - path: UnitTests
       - path: Sources/Shared/ZoomPolicy.swift
       - path: Sources/Shared/Editor/LineHit.swift
+      - path: Sources/Shared/Editor/HiddenTasks.swift
       - path: Sources/Shared/PushDown.swift
       - path: Sources/Shared/TokenWriter.swift
       - path: Sources/Shared/LegacySignIn.swift
@@ -226,6 +227,7 @@ targets:
       - path: Sources/Shared/Shell/ViewQuery.swift
       - path: Sources/Shared/Shell/TaskViewRules.swift
       - path: Sources/Shared/Shell/PageRights.swift
+      - path: Sources/Shared/Shell/ContinuePage.swift
       # The task-view cases every app runs (tests/contracts/README.md).
       - path: ../../tests/contracts/task-views.json
         buildPhase: resources

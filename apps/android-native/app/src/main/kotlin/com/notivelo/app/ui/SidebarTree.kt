@@ -73,7 +73,7 @@ class TreeMetrics(
 /**
  * The sections of one notebook with their sub-sections and pages (the web's `SectionNode` / `PageRow`).
  * Sections start expanded; only the chevron folds one, a tap on the row opens the section's last page (navState.ts
- * `sectionTarget`). A long press opens a row's menu (or picks it up to drag). [canEdit] false (a viewer): no "+", no
+ * `sectionTarget`; on a phone its list of pages). A long press opens a row's menu (or picks it up to drag). [canEdit] false (a viewer): no "+", no
  * New page rows and no dragging (notesRows.tsx).
  */
 @Composable
@@ -97,8 +97,10 @@ fun SectionTree(
     // The page open in each section: a tap on the section opens it again (else its first page, else the section).
     val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
     if (selectedPageId != null) androidx.compose.runtime.SideEffect { index.page(selectedPageId)?.let { shellUi.lastPageInSection[it.sectionId] = it.id } }
+    val phone = com.notivelo.app.look.LocalPhone.current
     val openSection: (Section) -> Unit = { s ->
-        val target = com.notivelo.app.ui.pages.TreeRules.sectionTarget(index, s, shellUi.lastPageInSection[s.id])
+        // A phone shows the section's pages; only tapping a page opens one.
+        val target = if (phone) null else com.notivelo.app.ui.pages.TreeRules.sectionTarget(index, s, shellUi.lastPageInSection[s.id])
         if (target != null) onPage(target) else onSection(s)
     }
     // Drag to reorder (row 83): a long press picks a row up, letting go makes the Move dialog's move at that place.

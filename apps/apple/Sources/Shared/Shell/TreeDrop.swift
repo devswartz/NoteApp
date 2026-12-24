@@ -160,6 +160,13 @@ struct TreeDnD: ViewModifier {
             guard let target else { return }
             _ = shell.dropped([item], on: target, place: at, session)
         })
+        // SwiftUI can leave `place` set (a cancelled drag without `dropExited`, a late `dropUpdated` after the drop moved the
+        // row), and the row then stays outlined. Nothing is being dragged once the mouse button is up (the web's safety net).
+        .task(id: place != nil) {
+            guard place != nil else { return }
+            repeat { try? await _Concurrency.Task.sleep(for: .milliseconds(150)) } while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0
+            if !_Concurrency.Task.isCancelled { place = nil }
+        }
         // Where a drop would land (the iPad's `dropRing` follows its own touch drag): a ring for "inside", a line for before/after.
         .overlay(alignment: place == .after ? .bottom : .top) {
             let accent = Theme.shared.chrome.accent.color
@@ -271,15 +278,28 @@ struct TouchTreeDrag: ViewModifier {
     @Environment(SessionModel.self) private var session
     @State private var start: CGPoint?
     @State private var moved = false
+    /// True while the press or drag runs; SwiftUI resets it when the gesture ends *or is cancelled*.
+    @GestureState private var held = false
 
     func body(content: Content) -> some View {
         content
-        // The dragged row can leave the tree mid-drag (a refresh, a move): the ring must not outlive it. A gesture that is
-        // cancelled never calls `onEnded`.
+        // The dragged row can leave the tree mid-drag (a refresh, a move): the ring must not outlive it.
         .onDisappear { if shell.treeDrag?.payload == drag { shell.treeDrag = nil } }
+        // A gesture that is cancelled (a system gesture, an alert, a rotation) never calls `onEnded`. After a normal end this
+        // finds nothing left to clear; it runs a turn later so `onEnded` still reads the drop target.
+        .onChange(of: held) { _, on in
+            guard !on else { return }
+            DispatchQueue.main.async {
+                guard !held, start != nil else { return }
+                start = nil
+                moved = false
+                if shell.treeDrag?.payload == drag { shell.treeDrag = nil }
+            }
+        }
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("shell")))
+                .updating($held) { _, state, _ in state = true }
                 .onChanged { value in
                     guard case let .second(true, d?) = value else { return }
                     if start == nil { start = d.location }
