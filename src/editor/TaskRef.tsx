@@ -3,7 +3,7 @@
 // the app store, so it stays in sync with the Tasks dashboard everywhere.
 import { Extension, Node, mergeAttributes, type Editor, type JSONContent } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -48,10 +48,13 @@ import type { TaskClipPayload } from '../lib/taskClip.ts';
 import { markCreatedHere } from './undoTasks.ts';
 import { canInsertTask, pageIdOf, tasksAllowedOn } from './taskGate.ts';
 import { listItemAt } from './smartLists.ts';
+import { hiddenIn } from './hiddenLines.ts';
 import {
   addChecklistToTask,
   convertTransaction,
   exitEmptyLastChild,
+  shownSelection,
+  shownSibling,
   firstLineOfTask,
   indentIntoTask,
   liftOutOfTask,
@@ -294,9 +297,9 @@ const TaskChildrenKeys = Extension.create({
     const run = (fn: (state: EditorState, dispatch: (tr: Transaction) => void) => boolean) => () =>
       this.editor.isEditable && fn(this.editor.state, this.editor.view.dispatch);
     return {
-      Tab: run((state, dispatch) => indentIntoTask(state, tabBlock(state), dispatch)),
+      Tab: () => this.editor.isEditable && indentLineIntoTask(this.editor),
       'Shift-Tab': run((state, dispatch) => !listItemAt(this.editor) && liftOutOfTask(state, shiftTabBlock(state), dispatch)),
-      Enter: run((state, dispatch) => exitEmptyLastChild(state, dispatch)),
+      Enter: run((state, dispatch) => exitEmptyLastChild(state, dispatch, hiddenIn(this.editor.view))),
       // Backspace at the start of a task's first note line: an empty line goes; either way the caret goes up to the title.
       Backspace: () => {
         const { state, view } = this.editor;
@@ -510,7 +513,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
     // Down goes to the first note line under the task (when they show), else past it.
     const target = dir === 1 ? (hasNotes && !collapsed ? p + 1 : p + node.nodeSize) : p;
     const { state, view } = editor;
-    const sel = Selection.near(state.doc.resolve(Math.min(target, state.doc.content.size)), dir);
+    const sel = shownSelection(state.doc, target, dir, hiddenIn(view));
     view.dispatch(state.tr.setSelection(sel).scrollIntoView());
     view.focus();
   };
@@ -557,7 +560,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
       // Backspace at the start of a nested task's title: one level out (never deletes it), like Shift+Tab.
       e.preventDefault();
       commit();
-      outdentTask(editor.state, p, editor.view.dispatch);
+      outdentTask(editor.state, p, editor.view.dispatch, hiddenIn(editor.view));
       refocusTitle(editor.view, id, 0);
     } else if (e.key === 'Backspace' && !title && p !== undefined) {
       e.preventDefault();
@@ -569,11 +572,13 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
       // item). Shift+Tab: one level out (out of a task's notes or a bullet's item). Same from a task nested in a bullet.
       const { state } = editor;
       const move = e.shiftKey ? outdentTask : indentTask;
+      const hidden = hiddenIn(editor.view);
       e.preventDefault(); // stays in the title even when there's nothing to do (no jump out of the page)
-      if (!move(state, p)) return;
+      if (!move(state, p, undefined, hidden)) return;
       commit();
       const caret = e.currentTarget.selectionStart ?? 0;
-      move(state, p, editor.view.dispatch);
+      if (!e.shiftKey) unfoldAbove(editor, p);
+      move(state, p, editor.view.dispatch, hidden);
       refocusTitle(editor.view, id, caret);
     } else if (e.key === 'ArrowDown' || (e.key === 'Escape' && !e.defaultPrevented)) {
       e.preventDefault();
@@ -952,6 +957,23 @@ const unfold = (id: string) => {
   rememberCollapsed(id, false);
   window.dispatchEvent(new CustomEvent(UNFOLD_EVENT, { detail: id }));
 };
+
+/** The task on screen just above the block at `pos` shows its notes: that block is about to move into them (Tab). */
+function unfoldAbove(editor: Editor, pos: number) {
+  const above = shownSibling(editor.state.doc.resolve(pos), -1, hiddenIn(editor.view))?.node;
+  const id = above?.type.name === 'taskRef' ? (above.attrs.taskId as string) : null;
+  if (id && isCollapsed(id)) unfold(id);
+}
+
+/** Tab (and the ribbon's Increase indent) on a line below a task: into that task's notes. False when it can't go there. */
+export function indentLineIntoTask(editor: Editor): boolean {
+  const { state, view } = editor;
+  const block = tabBlock(state);
+  const hidden = hiddenIn(view);
+  if (!block || !indentIntoTask(state, block, undefined, hidden)) return false;
+  unfoldAbove(editor, block.pos);
+  return indentIntoTask(state, block, view.dispatch, hidden);
+}
 
 /** A task line's notes and place, for a cut or copy of it. */
 export function lineClipOf(editor: Editor, node: PMNode, id: string) {

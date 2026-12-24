@@ -1,5 +1,5 @@
 // "Show completed tasks" on a page (the Task menu, ./TaskMenu.tsx): off hides the page's completed task lines (and
-// the notes under them). Remembered per page on this device (platform.kv); everyone else sees the page as they chose.
+// the notes under them), except one with an open task under it. Remembered per page on this device (platform.kv); everyone else sees the page as they chose.
 import { create } from 'zustand';
 import { platform } from '../platform/index.ts';
 

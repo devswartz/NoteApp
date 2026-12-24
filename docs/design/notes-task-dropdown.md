@@ -27,7 +27,7 @@ selection. Items in group 4 and 5 act on the selection when there is one, else o
 | 4 | Copy link (Copy links for several) | Link2 | | Copies taskLink chips | Nothing to act on |
 | 5 | Break free from page | Link2Off | | Detaches the tasks from the page (they keep their notes) | Nothing to act on; read-only |
 | 5 | Move to page… | FolderInput | | Opens the place dialog in "page" mode | Nothing to act on; read-only |
-| 6 | Show completed tasks | Eye, with a tick when on | | Toggle; off hides the page's completed task lines and their notes. Per page, per device (kv `noteapp.hideDoneTasks`) | No page |
+| 6 | Show completed tasks | Eye, with a tick when on | | Toggle; off hides the page's completed task lines and their notes, except a completed task with an open task under it (an open task is never hidden). Tab, Shift+Tab, moving a line up or down and dragging pass over hidden lines. Per page, per device (kv `noteapp.hideDoneTasks`) | No page |
 | 7 | Open in Tasks | ListTodo | | All tasks view filtered to this page (`/w/<ws>/tasks/all?page=<pageId>`, a removable "Page" filter chip) | No page |
 
 Disabled items stay visible (greyed); their tooltip says why.
