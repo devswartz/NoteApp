@@ -22,6 +22,10 @@ export interface UsersTable {
   /** The Universal Core's `sub` once linked (migration 035); unique when set. */
   external_sub: string | null;
   external_linked_at: Iso | null;
+  /** Display language, first day of week and clock (migration 047); null = follow the device. */
+  locale: string | null;
+  first_day_of_week: number | null;
+  time_format: string | null;
 }
 
 export interface RefreshTokensTable {
