@@ -1746,6 +1746,8 @@ body.is-resizing .sidebar { transition: none; }
 .new-app-banner { position: fixed; bottom: calc(12px + var(--safe-bottom)); left: 50%; transform: translateX(-50%); z-index: var(--z-banner); display: inline-flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 5px 6px 5px 14px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg-elevated); color: var(--text); font-size: var(--text-sm, 13px); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); animation: offline-in var(--dur) var(--ease-out); }
 .new-app-banner .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--radius-full); }
 body:has(.new-app-banner) .toasts { bottom: calc(64px + var(--safe-bottom)); }
+/* A bulk bar is up (tasks/toastClearance.ts): toasts sit above it, never over Done or its other buttons. */
+body:has(.bulk-bar) .toasts.toasts { bottom: calc(var(--bulk-bar-clearance, 96px) + 8px); }
 body:has(.new-app-banner) .offline-banner { bottom: calc(60px + var(--safe-bottom)); }
 @media (prefers-reduced-motion: reduce) { .new-app-banner { animation: none; } }
 @media (max-width: 760px) { .new-app-banner { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 12px); white-space: normal; } }

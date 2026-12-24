@@ -5,6 +5,7 @@
 // grows), and undo / redo pick the manager whose top item is newest. A new change anywhere
 // clears every manager's redo stack, as a single history would. Only this client's changes
 // are tracked (each manager tracks local origins only).
+// Batch task edits made on the page (store/taskHistory.ts) are steps of the same history (addActions).
 //
 // A box's text history belongs to the page, not to the box's editor (textUndo): it outlives the
 // editor, so a box deleted and brought back by undo / redo, or one whose editor isn't mounted,
@@ -13,6 +14,7 @@
 import * as Y from 'yjs';
 import type { Editor } from '@tiptap/core';
 import { defaultDeleteFilter, defaultProtectedNodes, ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
+import { nextSeq, type ActionHistory } from '../store/taskHistory.ts';
 
 /** One undo history on the page. `undo` / `redo` default to the manager's own. */
 export interface UndoSource {
@@ -28,7 +30,6 @@ const OWN = new WeakSet<object>();
 type Observers = Map<string, Set<object>>;
 
 const SEQ = 'pageUndo.seq';
-let counter = 0;
 type StackItem = Y.UndoManager['undoStack'][number];
 const seqOf = (item: StackItem | undefined) => (item ? ((item.meta.get(SEQ) as number | undefined) ?? 0) : -1);
 
@@ -38,6 +39,25 @@ export class PageUndo {
   private listeners = new Set<() => void>();
   private version = 0;
   private texts = new Map<string, Y.UndoManager>();
+  private actions: { history: ActionHistory; scope: string; off: () => void } | null = null;
+
+  /** Take the steps of `scope` (this page) in `history` into the page's undo / redo. */
+  addActions(history: ActionHistory, scope: string) {
+    if (this.actions?.history === history && this.actions.scope === scope) return;
+    this.actions?.off();
+    const off = history.subscribe((recorded) => {
+      if (recorded?.scope === scope) {
+        this.hookAll();
+        for (const um of this.hooked.keys()) {
+          um.stopCapturing(); // typing after it is a step of its own
+          if (um.redoStack.length) um.clear(false, true);
+        }
+      }
+      this.changed();
+    });
+    this.actions = { history, scope, off };
+    this.changed();
+  }
 
   /**
    * The text history of one fragment (a box's `box:<id>`), made on first use and kept until the
@@ -74,6 +94,11 @@ export class PageUndo {
 
   /** The page closed: let go of every history. */
   dispose() {
+    if (this.actions) {
+      this.actions.off();
+      this.actions.history.clear(this.actions.scope);
+      this.actions = null;
+    }
     for (const off of this.hooked.values()) off();
     this.hooked.clear();
     for (const um of this.texts.values()) Y.UndoManager.prototype.destroy.call(um);
@@ -94,8 +119,8 @@ export class PageUndo {
     };
   }
 
-  canUndo = () => !!this.pick('undo');
-  canRedo = () => !!this.pick('redo');
+  canUndo = () => !!this.pickAction('undo') || !!this.pick('undo');
+  canRedo = () => !!this.pickAction('redo') || !!this.pick('redo');
 
   /** Undo the page's most recent change. False when there is nothing to undo. */
   undo = () => this.run('undo');
@@ -114,7 +139,17 @@ export class PageUndo {
     for (const fn of [...this.listeners]) fn();
   };
 
+  /** The task step to take, when it is newer than anything in the Yjs stacks. */
+  private pickAction(kind: 'undo' | 'redo') {
+    const a = this.actions;
+    const entry = a?.history.top(kind, a.scope);
+    if (!entry) return null;
+    const um = this.pick(kind)?.[1];
+    return entry.seq > seqOf((kind === 'undo' ? um?.undoStack : um?.redoStack)?.at(-1)) ? entry : null;
+  }
+
   private run(kind: 'undo' | 'redo'): boolean {
+    if (this.pickAction(kind)) return this.actions!.history[kind](this.actions!.scope);
     const picked = this.pick(kind);
     if (!picked) return false;
     const [source, um] = picked;
@@ -160,9 +195,12 @@ export class PageUndo {
 
   private hook(um: Y.UndoManager) {
     const stamp = ({ stackItem, type }: { stackItem: StackItem; type: 'undo' | 'redo' }) => {
-      stackItem.meta.set(SEQ, ++counter);
+      stackItem.meta.set(SEQ, nextSeq());
       // A new change (not an undo or redo): nothing on the page can be redone any more.
-      if (type === 'undo' && !um.redoing) for (const other of this.hooked.keys()) if (other !== um && other.redoStack.length) other.clear(false, true);
+      if (type === 'undo' && !um.redoing) {
+        for (const other of this.hooked.keys()) if (other !== um && other.redoStack.length) other.clear(false, true);
+        this.actions?.history.clearRedo(this.actions.scope);
+      }
       this.changed();
     };
     const changed = () => this.changed();
@@ -181,6 +219,14 @@ export class PageUndo {
 }
 
 const byDoc = new WeakMap<Y.Doc, PageUndo>();
+let open: PageUndo | null = null;
+
+/** The page undo of the canvas on screen (for the ribbon while no box's editor is active). */
+export const openPageUndo = () => open;
+export function setOpenPageUndo(p: PageUndo) {
+  open = p;
+  return () => void (open === p && (open = null));
+}
 
 /** The page undo of a canvas page's Y.Doc (made on first use). */
 export function pageUndoFor(doc: Y.Doc): PageUndo {

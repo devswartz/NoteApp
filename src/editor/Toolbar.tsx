@@ -58,7 +58,7 @@ import { listItemAt } from './smartLists.ts';
 import { indentIntoTask, liftOutOfTask, shiftTabBlock, tabBlock } from './taskChildren.ts';
 import { canInsertTask } from './taskGate.ts';
 import { useActiveEditor } from './activeEditor.ts';
-import { pageUndoOf, type PageUndo } from './pageUndo.ts';
+import { openPageUndo, pageUndoOf, type PageUndo } from './pageUndo.ts';
 import { openLinkEditor } from './LinkEditor.tsx';
 import { slashHooks } from './SlashMenu.tsx';
 import { pickPrintout } from '../printout/insert.ts';
@@ -330,7 +330,7 @@ const noVersion = () => 0;
  * wherever focus is; pageUndo.ts); otherwise the editor's own history.
  */
 function useHistory(editor: Editor | null, s: { canUndo: boolean; canRedo: boolean } | null) {
-  const page: PageUndo | null = pageUndoOf(editor);
+  const page: PageUndo | null = pageUndoOf(editor) ?? openPageUndo();
   useSyncExternalStore(page?.subscribe ?? noSubscribe, page?.getVersion ?? noVersion);
   if (!page) {
     return {

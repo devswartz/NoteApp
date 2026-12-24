@@ -7,6 +7,7 @@ import type { Task } from '../../shared/types.ts';
 import { st, useStore } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
 import { absorbTasks, bulkDelete, lookupTask } from './tasks.ts';
+import { taskHistory } from './taskHistory.ts';
 import { useUnified } from './unified.ts';
 
 /** A destination (server PlaceTo): a page (box, position), a task's notes (it becomes a subtask), or off any page. */
@@ -97,6 +98,21 @@ export function topLevel(ids: string[]): string[] {
   });
 }
 
+/** Moves made one after the other (again, on redo). */
+async function moveAll(moves: { ids: string[]; to: PlaceTo }[]) {
+  try {
+    for (const m of moves) absorbTasks((await post<{ tasks: Task[] }>('/tasks/move', m)).tasks);
+  } catch (e) {
+    errorToast(e);
+  }
+}
+
+/** A move as a step on the undo stack; returns the toast's Undo, which takes that step back. */
+function undoable(before: Where[], redo: () => unknown, scope: string) {
+  const entry = taskHistory.record({ undo: () => placeBack(before), redo }, scope);
+  return { label: 'Undo', run: () => taskHistory.undoEntry(entry) };
+}
+
 function changesToast(changes: string[] | undefined) {
   if (changes?.length) toast(changes.join(' · '), { tone: 'info' });
 }
@@ -117,11 +133,13 @@ export async function moveTasks(ids: string[], to: PlaceTo, opts: { label?: stri
   const tops = topLevel(ids);
   if (!tops.length) return null;
   const before = tops.map(whereNow).filter((w): w is Where => !!w);
+  const scope = taskHistory.scope; // where it was asked for, however long the request takes
   try {
     const r = await send<{ tasks: Task[]; changes?: string[] }>('/tasks/move', { ids: tops, to }, opts.waitForBox);
     absorbTasks(r.tasks);
     if (!opts.quiet) {
-      toast(opts.label ?? `Moved ${plural(tops.length, 'task')} ${destLabel(to)}`, opts.undo === false ? {} : { action: { label: 'Undo', run: () => void placeBack(before) } });
+      const action = opts.undo === false ? undefined : undoable(before, () => moveAll([{ ids: tops, to }]), scope);
+      toast(opts.label ?? `Moved ${plural(tops.length, 'task')} ${destLabel(to)}`, { action });
       changesToast(r.changes);
     }
     return r.tasks;
@@ -145,11 +163,12 @@ export async function detachTasks(ids: string[]): Promise<boolean> {
     return false;
   }
   const before = tops.map(whereNow).filter((w): w is Where => !!w);
+  const scope = taskHistory.scope;
   try {
     const r = await post<{ tasks: Task[] }>('/tasks/detach', { ids: tops });
     absorbTasks(r.tasks);
     toast(`${tops.length === 1 ? 'Task' : plural(tops.length, 'task')} taken off ${tops.length === 1 ? 'its page' : 'their pages'}`, {
-      action: { label: 'Undo', run: () => void placeBack(before) },
+      action: undoable(before, async () => absorbTasks((await post<{ tasks: Task[] }>('/tasks/detach', { ids: tops })).tasks), scope),
     });
     return true;
   } catch (e) {
@@ -195,14 +214,18 @@ export async function promoteTasks(ids: string[]) {
   const byParent = new Map<string, Task[]>();
   for (const t of subs) byParent.set(t.parentId!, [...(byParent.get(t.parentId!) ?? []), t]);
   const before = subs.map((t) => whereNow(t.id)).filter((w): w is Where => !!w);
+  const scope = taskHistory.scope;
+  const moves: { ids: string[]; to: PlaceTo }[] = [];
   try {
     for (const [pid, kids] of byParent) {
       const parent = lookupTask(pid);
       const to: PlaceTo = parent?.pageId ? { pageId: parent.pageId, boxId: parent.boxId ?? null, afterTaskId: pid } : { workspaceId: kids[0].workspaceId };
-      const r = await post<{ tasks: Task[] }>('/tasks/move', { ids: kids.map((k) => k.id), to });
+      const move = { ids: kids.map((k) => k.id), to };
+      const r = await post<{ tasks: Task[] }>('/tasks/move', move);
       absorbTasks(r.tasks);
+      moves.push(move);
     }
-    toast(subs.length === 1 ? 'Promoted to a task of its own' : `${subs.length} subtasks promoted`, { action: { label: 'Undo', run: () => void placeBack(before) } });
+    toast(subs.length === 1 ? 'Promoted to a task of its own' : `${subs.length} subtasks promoted`, { action: undoable(before, () => moveAll(moves), scope) });
   } catch (e) {
     errorToast(e);
   }

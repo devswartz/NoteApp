@@ -1,4 +1,5 @@
 // Signing in and out.
+import { taskHistory } from './taskHistory.ts';
 import { endSession, get, migrateToWebSession, migrationPending, post, refreshSession, setSessionUser, startSession, takeEndSessionUrl } from '../api.ts';
 import { emptyTree, set, useStore } from './state.ts';
 import { clearLocalUserData, isNetworkError, offlineCache } from '../lib/offlineCache.ts';
@@ -208,6 +209,7 @@ async function doSignOut({ ask = true, discard = false }: { ask?: boolean; disca
     platform.kv.remove(SIGNED_IN_KEY);
     platform.kv.remove(SESSION_LOST_KEY);
     forgetSession();
+    taskHistory.clear();
     // Signed in through the Universal Core: end its session too (it comes back to /login).
     const end = takeEndSessionUrl();
     if (end) window.location.assign(end);

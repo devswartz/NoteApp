@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Fixed
+- Tasks: the Undo message after changing several tasks at once sits above the selection bar, so it no longer covers Done or the other buttons.
+- Tasks: a change to several tasks at once is one step on Undo. Ctrl/⌘+Z and the Undo button still take it back after the message has gone, and Redo does it again.
+
 ## v1.5.120
 
 ### Security

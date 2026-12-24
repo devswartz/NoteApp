@@ -13,6 +13,7 @@ import { copyTasks, cutTasks } from '../store/taskClipboard.ts';
 import { useIsMobile } from '../components/ui.tsx';
 import { BulkActions } from '../pages/tasks/BulkActions.tsx';
 import { noteSelection, useNoteSelection } from './noteTaskSelection.ts';
+import { toastClearance } from '../pages/tasks/toastClearance.ts';
 import '../styles/tasks.css'; // .bulk-bar
 
 const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input, textarea, select, [role="dialog"], [role="menu"]');
@@ -56,7 +57,7 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
       if ((e.target as HTMLElement | null)?.closest?.('.ProseMirror') && !(mod && ['c', 'x'].includes(e.key.toLowerCase()) && window.getSelection()?.isCollapsed)) return;
       if (canEdit && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault();
-        void bulkDelete(list);
+        void bulkDelete(list, { history: true });
         noteSelection.clear();
       } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'c') {
         e.preventDefault();
@@ -76,7 +77,7 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
   const list = [...(ids ?? [])];
   if (!list.length)
     return createPortal(
-      <div className={`bulk-bar note-bulk-bar is-empty ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
+      <div ref={toastClearance} className={`bulk-bar note-bulk-bar is-empty ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
         <span className="bulk-count">{isMobile ? 'Tap tasks to select' : 'Click tasks to select them'}</span>
         <button type="button" className="btn-ghost btn-sm note-bulk-all" onClick={() => noteSelection.selectAll(pageId)}>
           Select all
@@ -95,7 +96,7 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
   };
   // On the page's own layer its colours would follow the page colour: the bar sits on the app's.
   return createPortal(
-    <div className={`bulk-bar note-bulk-bar ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
+    <div ref={toastClearance} className={`bulk-bar note-bulk-bar ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
       <span className="bulk-count">
         {list.length} task{list.length === 1 ? '' : 's'}
         {mode && (

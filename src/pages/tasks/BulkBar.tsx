@@ -8,6 +8,7 @@ import { BulkActions } from './BulkActions.tsx';
 import { useCanEditSome } from './rights.ts';
 import { useIsMobile } from '../../components/ui.tsx';
 import { selection, useSelection } from './selection.ts';
+import { toastClearance } from './toastClearance.ts';
 import { t } from '../../i18n/index.ts';
 
 export function BulkBar() {
@@ -31,7 +32,7 @@ export function BulkBar() {
   // "Select tasks" mode with nothing picked yet: the same bar as a note's select mode says what to do.
   if (!ids.size)
     return (
-      <div className="bulk-bar is-empty" role="toolbar" aria-label={t('taskSelect.bulkActions')}>
+      <div ref={toastClearance} className="bulk-bar is-empty" role="toolbar" aria-label={t('taskSelect.bulkActions')}>
         <span className="bulk-count">{isMobile ? t('taskSelect.tapToSelect') : t('taskSelect.clickToSelect')}</span>
         <button type="button" className="btn-ghost btn-sm bulk-all" onClick={() => selection.selectAll()}>
           {t('taskSelect.selectAll')}
@@ -44,7 +45,7 @@ export function BulkBar() {
   const list = [...ids];
   const done = () => selection.clear();
   return (
-    <div className="bulk-bar" role="toolbar" aria-label="Bulk actions">
+    <div ref={toastClearance} className="bulk-bar" role="toolbar" aria-label="Bulk actions">
       <span className="bulk-count">
         {ids.size} selected
         {mode && (
