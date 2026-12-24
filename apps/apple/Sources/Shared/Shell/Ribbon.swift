@@ -421,6 +421,7 @@ struct Ribbon: View {
 
     private func row(_ m: RibbonMetrics, scrolls: Bool = false) -> some View {
         HStack(spacing: m.gap) {
+            HistoryButtons()
             if scrolls {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: m.gap) { groups(m) }
@@ -487,6 +488,7 @@ struct CollapsedRibbon: View {
             }
         }()
         HStack {
+            HistoryButtons(height: 26)
             Text(names).font(.web(11.5)).foregroundStyle(p.textMuted.color).lineLimit(1)
             Spacer(minLength: 8)
             Button { shell.ribbonCollapsed = false } label: {
@@ -500,7 +502,7 @@ struct CollapsedRibbon: View {
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
             .help(L10n.ribbonShow + ribbonKey(mac: "⌥⌘R or ⌃F1"))
         }
-        .padding(.leading, 16 + WindowInsets.shared.leading).padding(.trailing, 10)
+        .padding(.leading, 8 + WindowInsets.shared.leading).padding(.trailing, 10)
         .frame(height: 30)
         .frame(maxWidth: .infinity)
         .windowDragBackground { shell.ribbonCollapsed = false }
