@@ -10,6 +10,7 @@ import { errorToast, useStore } from '../store.ts';
 import { relativeTime } from '../lib/format.ts';
 import { useIsMobile } from '../components/ui.tsx';
 import type { Notebook, PageMeta, Section } from '../../shared/types.ts';
+import { t } from '../i18n/index.ts';
 import { childSections, continuePage, parentOf, splitNotebooks } from '../components/shell/navState.ts';
 import { byPos } from '../components/shell/treePosition.ts';
 import { sortPages, subtreeHasPages } from '../components/shell/NotesPanel.tsx';
@@ -146,8 +147,8 @@ function NotebookScreen({ wsId, nb }: { wsId: string; nb: Notebook }) {
       {last && (
         <section className="task-group">
           <Link to={`/w/${wsId}/p/${last.id}`} className="drill-row drill-continue">
-            {last.locked ? <Lock size={15} className="muted" aria-label="Locked" /> : last.icon ? <span className="page-emoji">{last.icon}</span> : <PageKindIcon kind={last.kind} size={15} className="muted" />}
-            <span className="truncate grow">Continue: {last.title || 'Untitled'}</span>
+            {last.locked ? <Lock size={15} className="muted" aria-label={t('notes.locked')} /> : last.icon ? (<span className="page-emoji">{last.icon}</span>) : <PageKindIcon kind={last.kind} size={15} className="muted" />}
+            <span className="truncate grow">{t('notes.continuePage', { title: last.title || t('notes.untitled') })}</span>
             <ChevronRight size={17} className="muted" />
           </Link>
         </section>

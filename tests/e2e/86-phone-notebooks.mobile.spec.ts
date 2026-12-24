@@ -72,6 +72,7 @@ test('mobile: relaunch and the Notes tab reopen the last page; search and favour
   await expect(page).toHaveURL(onSecond);
   await expect(page.locator('.canvas-box').first()).toBeVisible();
   await page.goto(`/w/${user.wsId}/tasks/today`);
+  await page.waitForLoadState('networkidle'); // the tab's target needs the tree
   await tabbar.getByRole('link', { name: 'Notes' }).tap();
   await expect(page).toHaveURL(onSecond);
 

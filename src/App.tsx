@@ -201,6 +201,8 @@ function WorkspaceIndex() {
   const deviceView = useSidebar((s) => s.lastView);
   const lastView = viewFor(mem, deviceView);
   if (lastView && wsId && (lastView !== 'notes' || loaded)) return <Navigate to={viewTarget(wsId, lastView)} replace />;
+  // Notes was last: its place is known once the tree is here (a phone must not fall through to Today meanwhile).
+  if (lastView === 'notes' && !loaded) return null;
   if (isMobile) return <Navigate to="tasks/today" replace />;
   if (!loaded) return null;
   const last = platform.kv.get(`noteapp.lastPage.${wsId}`);
