@@ -2580,6 +2580,15 @@ mod gap_and_blank_line_tests {
             "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
         );
         assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+        // The first line shown: hidden subtasks above it are not on screen.
+        let mut ed = at("<taskRef taskId=\"t1\"><taskRef taskId=\"h\"/><paragraph></paragraph></taskRef><paragraph></paragraph>", 4);
+        ed.hidden_tasks = vec!["h".into()];
+        assert!(ed.key("Backspace"));
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><taskRef taskId=\"h\"/></taskRef><paragraph></paragraph>",
+        );
+        assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
         // A first note line with text stays.
         let mut ed = at(
             "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",

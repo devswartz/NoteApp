@@ -660,12 +660,14 @@ pub fn backspace_at_note_start(ed: &mut Editor) -> bool {
         return false;
     }
     let task = r.node(&ed.doc, d - 1);
-    if !task.is(TASK) || r.index_at(d - 1) != 0 {
+    let task_path = r.path_to(d - 1);
+    let index = r.index_at(d - 1);
+    // The first line shown: hidden subtasks above it are not on screen.
+    if !task.is(TASK) || ed.shown_sibling(&task_path, index, true).is_some() {
         return false;
     }
     let id = task.attr("taskId").as_str().unwrap_or("").to_string();
-    let task_path = r.path_to(d - 1);
-    ed.doc.at_mut(&task_path).content.remove(0);
+    ed.doc.at_mut(&task_path).content.remove(index);
     ed.sel = Selection::caret(r.before(d - 1));
     ed.focus = Focus::TaskTitle(id);
     true
