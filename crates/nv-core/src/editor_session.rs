@@ -76,8 +76,24 @@ pub trait TaskCallbacks: Send + Sync {
     fn set_title(&self, id: String, title: String);
 }
 
-/// The app's task store, and the page the box is on (for nesting changes, `set_parent`).
-struct Host(Arc<dyn TaskCallbacks>, Option<String>);
+/// "The new task takes the old one's settings" (Enter on a task line), left for an app whose task
+/// store is its own: `EditorSession::take_task_copies`, carried out with `Core::copy_task_settings`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TaskSettingsCopy {
+    /// The task whose line Enter was pressed on.
+    pub from: String,
+    /// The task Enter made.
+    pub to: String,
+}
+
+type TaskCopies = Arc<Mutex<Vec<TaskSettingsCopy>>>;
+
+/// At most this many copies wait for an app that never takes them (the oldest go first).
+const TASK_COPIES_KEPT: usize = 64;
+
+/// The app's task store, the page the box is on (for nesting changes, `set_parent`), and the
+/// settings copies no page store took (`take_task_copies`).
+struct Host(Arc<dyn TaskCallbacks>, Option<String>, TaskCopies);
 
 impl TaskHost for Host {
     fn new_id(&mut self) -> String {
@@ -104,8 +120,21 @@ impl TaskHost for Host {
         }
     }
     fn copy_settings(&mut self, from: &str, to: &str) {
-        if let Some(page) = &self.1 {
-            crate::tasks::copy_settings_on_page(page, from, to);
+        // The core's own store for the page (`Core::page_tasks`) does it in order after its
+        // create; without one (the app's own store, or no page) the app is told instead.
+        let sent = self
+            .1
+            .as_ref()
+            .is_some_and(|page| crate::tasks::copy_settings_on_page(page, from, to));
+        if !sent {
+            let mut list = self.2.lock().unwrap_or_else(|e| e.into_inner());
+            if list.len() >= TASK_COPIES_KEPT {
+                list.remove(0);
+            }
+            list.push(TaskSettingsCopy {
+                from: from.into(),
+                to: to.into(),
+            });
         }
     }
 }
@@ -661,6 +690,7 @@ fn view_ranges(v: &ViewText, ranges: &[nv_editor::picks::RangePick]) -> Vec<View
 #[derive(uniffi::Object)]
 pub struct EditorSession {
     inner: Mutex<Inner>,
+    task_copies: TaskCopies,
 }
 
 impl EditorSession {
@@ -669,6 +699,7 @@ impl EditorSession {
         live: Option<Live>,
         field: String,
         page_id: Option<String>,
+        task_copies: TaskCopies,
     ) -> Arc<EditorSession> {
         let inner = Inner {
             ed,
@@ -685,6 +716,7 @@ impl EditorSession {
         }
         Arc::new(EditorSession {
             inner: Mutex::new(inner),
+            task_copies,
         })
     }
 
@@ -777,8 +809,14 @@ impl EditorSession {
     ) -> Result<Arc<EditorSession>, EditorError> {
         let doc = nv_model::doc_from_update(&update).map_err(invalid)?;
         check_field(&doc, &field)?;
-        let ed = Editor::open(doc, &field, Box::new(Host(tasks, None)), clock);
-        Ok(EditorSession::new(ed, None, field, None))
+        let copies = TaskCopies::default();
+        let ed = Editor::open(
+            doc,
+            &field,
+            Box::new(Host(tasks, None, copies.clone())),
+            clock,
+        );
+        Ok(EditorSession::new(ed, None, field, None, copies))
     }
 
     /// `open_live` with the clock undo groups by. Not in the foreign API.
@@ -804,13 +842,14 @@ impl EditorSession {
             .apply_update(u)
             .map_err(invalid)?;
         check_field(&doc, &field)?;
+        let copies = TaskCopies::default();
         let ed = Editor::open(
             doc,
             &field,
-            Box::new(Host(tasks, Some(page_id.clone()))),
+            Box::new(Host(tasks, Some(page_id.clone()), copies.clone())),
             clock,
         );
-        let session = EditorSession::new(ed, Some(live), field, Some(page_id));
+        let session = EditorSession::new(ed, Some(live), field, Some(page_id), copies);
         // Join the page's undo: this session's steps are stamped from its counter from now on.
         locked(&session.inner)
             .ed
@@ -1055,6 +1094,15 @@ impl EditorSession {
     /// leaves a composition open.
     pub fn set_hidden_tasks(&self, ids: Vec<String>) {
         locked(&self.inner).ed.hidden_tasks = ids;
+    }
+
+    /// Enter on a task line made a new task that takes the old one's settings, and the page has
+    /// no core task store (`Core::page_tasks`) to do it: the copies still to make, oldest first,
+    /// each returned once. An app with its own `TaskCallbacks` calls this after a key and, once
+    /// its create of `to` is through, `Core::copy_task_settings(from, to)`. Always empty for a
+    /// box opened with the core's store.
+    pub fn take_task_copies(&self) -> Vec<TaskSettingsCopy> {
+        std::mem::take(&mut *self.task_copies.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The tasks whose notes hold the caret, or the task line whose title is focused, outermost

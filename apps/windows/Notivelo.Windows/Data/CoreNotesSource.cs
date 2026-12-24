@@ -658,16 +658,48 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public IReadOnlyList<string>? InkToFront(string pageId, IReadOnlyList<string> ids) => CommitInk(pageId, m => m.BringToFront(ids.ToArray()));
     public IReadOnlyList<string>? InkToBack(string pageId, IReadOnlyList<string> ids) => CommitInk(pageId, m => m.SendToBack(ids.ToArray()));
 
+    /// <summary>Creates of box task lines still on their way, by task id (true once made): what must be through before the new task's settings are set.</summary>
+    private readonly Dictionary<string, Task<bool>> _creating = new();
+
     public async void CreateTask(string id, string title, bool done, string? pageId)
     {
+        var work = CreateTaskAsync(id, title, done, pageId);
+        _creating[id] = work;
+        await work;
+        if (_creating.TryGetValue(id, out var w) && w == work) _creating.Remove(id);
+    }
+
+    private async Task<bool> CreateTaskAsync(string id, string title, bool done, string? pageId)
+    {
         var ws = (pageId is null ? null : WorkspaceOfPage(pageId)) ?? _wsId;
-        if (ws is null) return;
+        if (ws is null) return false;
         try
         {
             var made = await _session.CallAsync(c => c.CreateTaskWith(ws, new N.NewTaskInput(title, id, pageId, null, done)));
             await KeepDetailOf(made.Id);
-            if (_disposed) return;
+            if (_disposed) return true;
             _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++;
+            Raise();
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>Enter on a task line: the new task takes the settings of the one above it. The core holds the rule (what is copied, a former member
+    /// is not); here it only waits for the new task's create, then shows the task as the core has it.</summary>
+    public async void CopyTaskSettings(string from, string to)
+    {
+        try
+        {
+            if (_creating.TryGetValue(to, out var making) && !await making) return;
+            var now = await _session.CallAsync(c => { c.CopyTaskSettings(from, to); return c.CachedTask(to); });
+            await KeepDetailOf(to);
+            if (_disposed || now is null) return;
+            var i = Array.FindIndex(_tasks, t => t.Id == to);
+            if (i < 0) return;
+            var copy = (N.Task[])_tasks.Clone();
+            copy[i] = now;
+            _tasks = copy; _tasksVersion++;
             Raise();
         }
         catch (Exception) { }
