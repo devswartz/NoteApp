@@ -192,8 +192,7 @@ public class Left8Tests
     private static void DeleteListsPage(AppHost h)
     {
         Press(h, "page-more-lists");
-        Press(h, "menu-delete-page");
-        Press(h, "confirm-ok");
+        Press(h, "menu-delete-page");   // no question: it goes to the Trash with an Undo toast (as the web)
         WaitGone(h, "page-more-lists");
     }
 

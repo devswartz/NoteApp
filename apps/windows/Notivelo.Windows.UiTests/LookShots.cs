@@ -474,7 +474,7 @@ public class LookShots
         });
         Step("trashed-page", () =>
         {
-            Invoke("page-more-lists"); Invoke("menu-delete-page"); Invoke("confirm-ok"); Settle(700);
+            Invoke("page-more-lists"); Invoke("menu-delete-page"); Settle(700);
             Invoke("rail-account"); Find("menu-account"); Invoke("menu-workspaces"); Invoke("ws-open-workspace"); Invoke("ws-trash-btn"); Find("trash-dialog"); Settle(500); Snap("trash-dialog-page");
             Invoke("trash-open-lists"); Find("trash-banner"); Settle(900); Snap("trashed-page");
             Invoke("trash-banner-restore"); Settle(700);
