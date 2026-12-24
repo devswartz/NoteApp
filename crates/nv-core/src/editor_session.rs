@@ -1043,6 +1043,21 @@ impl EditorSession {
             .map_err(|_| EditorError::UnknownCommand { name })
     }
 
+    /// The task lines the view hides now ("Show completed tasks" off: a completed task without an
+    /// open task under it), by task id; what is under them is hidden too. Call it whenever that
+    /// changes. Tab, Shift+Tab, Enter, Backspace, moving lines and drags then act on the lines on
+    /// screen and never put anything under a hidden one. Changes no text and no revision, and
+    /// leaves a composition open.
+    pub fn set_hidden_tasks(&self, ids: Vec<String>) {
+        locked(&self.inner).ed.hidden_tasks = ids;
+    }
+
+    /// The tasks whose notes hold the caret, or the task line whose title is focused, outermost
+    /// first. After Tab the app unfolds these, so the line doesn't vanish into a folded task.
+    pub fn enclosing_tasks(&self) -> Vec<String> {
+        self.read(|i| i.ed.enclosing_tasks())
+    }
+
     /// A tap or click on a checklist item's box: ticks or unticks the item whose line holds view
     /// offset `offset` (a line's `offset` in `text_for_view()`), as the web's checkbox does (the
     /// item's `checked` attribute, saved and synced like any edit). The caret doesn't move. False

@@ -255,7 +255,8 @@ impl Editor {
         true
     }
 
-    /// Tab on the line just after a task (or a list starting there, its first line): into the task's notes.
+    /// Tab on the line just below a task on screen (or a list starting there, its first line): into
+    /// the task's notes, at their end. Hidden tasks in between stay where they are, after it.
     pub fn indent_into_task(&mut self) -> bool {
         let Some(pos) = self.sel.head() else {
             return false;
@@ -275,13 +276,17 @@ impl Editor {
         }
         let parent = r.path_to(d - 1);
         let i = r.index_at(d - 1);
-        if i == 0 || !self.doc.at(&parent).content[i - 1].is(TASK) {
+        let Some(above) = self
+            .shown_sibling(&parent, i, true)
+            .filter(|&k| self.doc.at(&parent).content[k].is(TASK))
+        else {
             return false;
-        }
+        };
         let kids = &mut self.doc.at_mut(&parent).content;
+        let passed: usize = kids[above + 1..i].iter().map(Node::node_size).sum();
         let block = kids.remove(i);
-        kids[i - 1].content.push(block);
-        self.sel = crate::editor::shift_sel(&self.sel, -1);
+        kids[above].content.push(block);
+        self.sel = crate::editor::shift_sel(&self.sel, -1 - passed as isize);
         true
     }
 
@@ -319,7 +324,7 @@ impl Editor {
         true
     }
 
-    /// Enter on an empty last line of a task's notes: the line leaves the task.
+    /// Enter on an empty last line of a task's notes (the last one shown): the line leaves the task.
     pub fn exit_empty_last_child(&mut self) -> bool {
         let Some(pos) = self.sel.head() else {
             return false;
@@ -329,8 +334,8 @@ impl Editor {
         if d < 2 || !r.parent(&self.doc).content.is_empty() || !r.node(&self.doc, d - 1).is(TASK) {
             return false;
         }
-        let task = r.node(&self.doc, d - 1);
-        if r.index_at(d - 1) != task.content.len() - 1 {
+        let below = self.shown_sibling(&r.path_to(d - 1), r.index_at(d - 1), false);
+        if below.is_some() {
             return false;
         }
         self.move_child_out(&r.path_to(d), 1)
@@ -440,11 +445,12 @@ impl Editor {
     }
 
     /// Tab on a task line (its title, the line selected, or the caret at its start): one level in,
-    /// under the line just above. Under a task line it goes into that task's notes, as a subtask;
+    /// under the line just above on screen (never a hidden task: those are passed over and stay
+    /// where they are). Under a task line it goes into that task's notes, as a subtask;
     /// under a list it goes under the list's last item. Shift+Tab: one level out: out of its parent
     /// task's notes (just after the parent), or out of a bullet's item (just after the item,
     /// splitting the list there; the lines that were under it in the item come along as its
-    /// notes). The parent's id goes to the task store at the next `sync_tasks`. False when there
+    /// notes, hidden tasks stay in the item). The parent's id goes to the task store at the next `sync_tasks`. False when there
     /// is nothing to go under or out of. A selected line stays selected; a caret at its start
     /// stays there. (taskChildren.ts `indentTask` / `outdentTask`.)
     pub fn nest_task_line(&mut self, p: usize, indent: bool) -> bool {
@@ -458,18 +464,18 @@ impl Editor {
         let parent = r.path.clone();
         let i = r.index;
         if indent {
-            if i == 0 {
+            let Some(above) = self.shown_sibling(&parent, i, true) else {
                 return false;
-            }
-            let prev = &self.doc.at(&parent).content[i - 1];
+            };
+            let prev = &self.doc.at(&parent).content[above];
             if prev.is(TASK) {
                 let kids = &mut self.doc.at_mut(&parent).content;
                 let me = kids.remove(i);
-                kids[i - 1].content.push(me);
+                kids[above].content.push(me);
             } else if prev.is_list() && prev.content.last().is_some_and(Node::is_list_item) {
                 let kids = &mut self.doc.at_mut(&parent).content;
                 let me = kids.remove(i);
-                let list = &mut kids[i - 1];
+                let list = &mut kids[above];
                 list.content.last_mut().unwrap().content.push(me);
             } else {
                 return false;
@@ -505,10 +511,13 @@ impl Editor {
         let k = item[item.len() - 1];
         let outer = &list_path[..list_path.len() - 1];
         let li = list_path[list_path.len() - 1];
+        let after: Vec<Node> = self.doc.at_mut(item).content.drain(i + 1..).collect();
+        let (stay, tail): (Vec<Node>, Vec<Node>) =
+            after.into_iter().partition(|n| self.is_hidden_line(n));
         let it = self.doc.at_mut(item);
-        let tail: Vec<Node> = it.content.drain(i + 1..).collect();
         let mut task = it.content.remove(i);
         task.content.extend(tail);
+        it.content.extend(stay);
         let list = self.doc.at_mut(list_path);
         let after: Vec<Node> = list.content.drain(k + 1..).collect();
         let mut out = vec![task];
@@ -894,5 +903,88 @@ mod tests {
         assert!(ed.key("Shift+Tab"));
         assert_eq!(task_parents(&ed.doc)["b"], None);
         assert!(task_pos(&ed.doc, "b").is_some());
+    }
+
+    const T: &str = "<taskRef taskId=\"a\"/><taskRef taskId=\"h\"/><taskRef taskId=\"i\"/>";
+
+    fn hiding(src: &str) -> (Editor, Rec) {
+        let (mut ed, rec) = editor(src);
+        ed.hidden_tasks = vec!["h".into(), "i".into()];
+        (ed, rec)
+    }
+
+    #[test]
+    fn tab_goes_under_the_task_on_screen_above_never_a_hidden_one() {
+        let (mut ed, rec) = hiding(&format!("{T}<taskRef taskId=\"b\"/><paragraph/>"));
+        ed.focus = Focus::TaskTitle("b".into());
+        assert!(ed.key("Tab"));
+        assert_eq!(shape(&ed), "<taskRef taskId=\"a\"><taskRef taskId=\"b\"></taskRef></taskRef><taskRef taskId=\"h\"></taskRef><taskRef taskId=\"i\"></taskRef>");
+        assert_eq!(
+            rec.0.lock().unwrap().clone(),
+            vec![("b".to_string(), Some("a".to_string()))]
+        );
+        assert_eq!(ed.enclosing_tasks(), ["a"]);
+        assert!(ed.key("Shift+Tab"));
+        assert_eq!(task_parents(&ed.doc)["b"], None);
+        assert!(ed.enclosing_tasks().is_empty());
+
+        // Only hidden tasks above: Tab does nothing.
+        let src = "<taskRef taskId=\"h\"/><taskRef taskId=\"b\"/><paragraph/>";
+        let (mut ed, rec) = hiding(src);
+        let before = shape(&ed);
+        ed.focus = Focus::TaskTitle("b".into());
+        ed.key("Tab");
+        assert_eq!(shape(&ed), before);
+        assert!(rec.0.lock().unwrap().is_empty());
+
+        // Under a list above, past the hidden ones.
+        let (mut ed, _) = hiding("<bulletList><listItem><paragraph>x</paragraph></listItem></bulletList><taskRef taskId=\"h\"/><taskRef taskId=\"b\"/><paragraph/>");
+        ed.focus = Focus::TaskTitle("b".into());
+        ed.key("Tab");
+        assert_eq!(shape(&ed), "<bulletList><listItem><paragraph>x</paragraph><taskRef taskId=\"b\"></taskRef></listItem></bulletList><taskRef taskId=\"h\"></taskRef>");
+    }
+
+    #[test]
+    fn tab_on_a_text_line_below_hidden_tasks_goes_into_the_shown_task() {
+        let (mut ed, _) = hiding(&format!("{T}<paragraph>note</paragraph>"));
+        let p = task_pos(&ed.doc, "i").unwrap() + 2;
+        ed.sel = Selection::caret(p + 1 + 2);
+        assert!(ed.key("Tab"));
+        assert_eq!(shape(&ed), "<taskRef taskId=\"a\"><paragraph>note</paragraph></taskRef><taskRef taskId=\"h\"></taskRef><taskRef taskId=\"i\"></taskRef>");
+        assert_eq!(ed.sel, Selection::caret(1 + 1 + 2), "the caret stays in it");
+        assert_eq!(ed.enclosing_tasks(), ["a"]);
+
+        let src = "<taskRef taskId=\"h\"/><paragraph>note</paragraph>";
+        let (mut ed, _) = hiding(src);
+        ed.sel = Selection::caret(3);
+        assert!(!ed.key("Tab"));
+        assert_eq!(
+            shape(&ed),
+            "<taskRef taskId=\"h\"></taskRef><paragraph>note</paragraph>"
+        );
+
+        // The menu's Indent row says the same: a line in a task's notes, a shown or only a hidden task above it.
+        let (ed, _) = hiding("<taskRef taskId=\"o\"><taskRef taskId=\"a\"/><taskRef taskId=\"h\"/><paragraph>note</paragraph></taskRef>");
+        assert!(ed.can_indent_at(6));
+        let (ed, _) = hiding(
+            "<taskRef taskId=\"o\"><taskRef taskId=\"h\"/><paragraph>note</paragraph></taskRef>",
+        );
+        assert!(!ed.can_indent_at(4));
+    }
+
+    #[test]
+    fn hidden_tasks_stay_when_a_task_leaves_a_list_line_and_dont_hold_enter_back() {
+        let (mut ed, _) = hiding("<bulletList><listItem><paragraph>x</paragraph><taskRef taskId=\"b\"/><taskRef taskId=\"h\"/><paragraph>under</paragraph></listItem></bulletList><paragraph/>");
+        ed.focus = Focus::TaskTitle("b".into());
+        ed.key("Shift+Tab");
+        assert_eq!(shape(&ed), "<bulletList><listItem><paragraph>x</paragraph><taskRef taskId=\"h\"></taskRef></listItem></bulletList><taskRef taskId=\"b\"><paragraph>under</paragraph></taskRef>");
+
+        // Enter on the last note shown, a hidden subtask after it: the line leaves the task.
+        let (mut ed, _) = hiding(
+            "<taskRef taskId=\"a\"><paragraph/><taskRef taskId=\"h\"/></taskRef><paragraph>z</paragraph>",
+        );
+        ed.sel = Selection::caret(2);
+        assert!(ed.key("Enter"));
+        assert_eq!(shape(&ed), "<taskRef taskId=\"a\"><taskRef taskId=\"h\"></taskRef></taskRef><paragraph></paragraph><paragraph>z</paragraph>");
     }
 }

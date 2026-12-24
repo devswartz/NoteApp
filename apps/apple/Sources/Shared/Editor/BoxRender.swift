@@ -116,6 +116,8 @@ struct BoxRendering {
     var blank = false
     /// The images and file cards, in order.
     var media: [BoxMedia] = []
+    /// The completed task lines hidden ("Show completed tasks" off), for `EditorSession.setHiddenTasks`.
+    var hiddenTasks: [String] = []
 
     static let empty = BoxRendering(string: NSAttributedString(), markers: [], decorations: [], length: 0, topMargin: 0)
 }
@@ -151,6 +153,19 @@ struct BoxTextRenderer {
         UserDefaults.standard.set(Array(collapsedTasks), forKey: "collapsedTasks")
     }
 
+    /// After Tab: unfold the tasks the line is in now, so it doesn't vanish into a folded one.
+    static func unfoldAround(_ session: EditorSession) {
+        for id in session.enclosingTasks() where collapsedTasks.contains(id) { toggleCollapsed(id) }
+    }
+
+    /// An open task (one known here) anywhere under a task line.
+    private func openTask(under c: BoxNode) -> Bool {
+        HiddenTasks.openTask(under: c.content, children: { $0.content }, taskId: { $0.type == "taskRef" ? $0.string("taskId") : nil }) { id in
+            guard case .shown(_, false, _)? = tasks[id] else { return false }
+            return !(decor[id]?.hiddenDone ?? false)
+        }
+    }
+
     static let object = "\u{FFFC}"
     /// Phones: task lines show only the checklist count, due chip, the Add checklist icon and open (LOOK.md 2.4).
     static var phoneChips = false
@@ -176,6 +191,7 @@ struct BoxTextRenderer {
         var decorations: [BoxDecoration] = []
         var taskTitles: [BoxTaskTitle] = []
         var media: [BoxMedia] = []
+        var hiddenTasks: [String] = []
         var lastStyle: NSParagraphStyle?
         var lastLineEmpty = true
         var lines = 0
@@ -219,7 +235,7 @@ struct BoxTextRenderer {
         }
         let blank = doc.content.isEmpty || (doc.content.count == 1 && doc.content[0].type == "paragraph" && doc.content[0].content.isEmpty)
         return BoxRendering(string: out.string, markers: out.markers, decorations: out.decorations, length: length, topMargin: out.topMargin,
-                            bottomMargin: max(out.pendingBottom, 0) + out.addAfter - out.prevHalf, taskTitles: out.taskTitles, blank: blank, media: out.media)
+                            bottomMargin: max(out.pendingBottom, 0) + out.addAfter - out.prevHalf, taskTitles: out.taskTitles, blank: blank, media: out.media, hiddenTasks: out.hiddenTasks)
     }
 
     // MARK: Blocks (the same walk as nv-editor's `ViewText::blocks`)
@@ -534,9 +550,13 @@ struct BoxTextRenderer {
             image = missingTask(width: avail)
         }
         var lineCtx = ctx
-        // "Show completed tasks" off for the page (the Task menu): a completed line and its notes are hidden.
-        let hideLine = decor[id]?.hiddenDone ?? false
-        if hideLine { lineCtx.hidden = true }
+        // "Show completed tasks" off for the page (the Task menu): a completed line and its notes are hidden, unless an
+        // open task is under it.
+        let hideLine = (decor[id]?.hiddenDone ?? false) && !openTask(under: c)
+        if hideLine {
+            lineCtx.hidden = true
+            out.hiddenTasks.append(id)
+        }
         let folded = Self.collapsedTasks.contains(id)
         if !c.content.isEmpty && tasks[id] != nil && tasks[id] != .hidden { lineCtx.marker = .fold(collapsed: folded, taskId: id) }
         // Task rows sat about 11 pt higher in their line than the web's (chips over the heading above).

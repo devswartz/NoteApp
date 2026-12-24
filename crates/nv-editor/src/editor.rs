@@ -66,6 +66,10 @@ pub struct Editor {
     /// Task lines the view shows folded (`setFoldedTasks`): Enter in one's title adds the new
     /// task after its subtree, not as its first subtask.
     pub folded_tasks: Vec<String>,
+    /// Task lines the view hides ("Show completed tasks" off, `EditorSession::set_hidden_tasks`),
+    /// with everything under them. Keys and drags that act on "the line above" or "the next line"
+    /// mean the one on screen, so they pass over these.
+    pub hidden_tasks: Vec<String>,
     /// The box's fragment in the page doc, with its undo history (none for a detached editor).
     pub binding: Option<crate::bind::Binding>,
     /// IME composition in progress (provisional text, not written to yrs until commit).
@@ -103,6 +107,7 @@ impl Editor {
             known_tasks: Vec::new(),
             known_parents: Default::default(),
             folded_tasks: Vec::new(),
+            hidden_tasks: Vec::new(),
             binding: None,
             composition: None,
             remote_cursors: Vec::new(),
@@ -760,7 +765,14 @@ impl Editor {
         // line's end, a task's title (its own field), or right of a picture, rule or file card.
         let line = r.parent(&self.doc);
         if line.is_textblock() && line.content.is_empty() {
-            if let Some(end) = self.line_end_before(&parent_path, idx - 1, r.before(d)) {
+            // The line above on screen: hidden tasks just before are passed over.
+            let above = self.shown_sibling(&parent_path, idx, true);
+            let end = above.and_then(|a| {
+                let hidden = &self.doc.at(&parent_path).content[a + 1..idx];
+                let end = r.before(d) - hidden.iter().map(Node::node_size).sum::<usize>();
+                self.line_end_before(&parent_path, a, end)
+            });
+            if let Some(end) = end {
                 self.doc.at_mut(&parent_path).content.remove(idx);
                 match end {
                     LineEnd::Text(p) | LineEnd::Gap(p) => self.sel = Selection::caret(p),
@@ -771,6 +783,13 @@ impl Editor {
                 }
                 return true;
             }
+        }
+        // Just below a hidden task: nothing on screen to join or select there, and text joined into
+        // its notes would vanish with it.
+        if self.in_hidden_task(near_text(&self.doc, r.before(d), -1))
+            || self.is_hidden_line(&self.doc.at(&parent_path).content[idx - 1])
+        {
+            return true;
         }
         let prev = &self.doc.at(&parent_path).content[idx - 1];
         if prev.is(crate::tasks::TASK) && prev.content.is_empty()
@@ -856,6 +875,9 @@ impl Editor {
         }
         let next = near_text(&self.doc, after, 1);
         let rn = self.resolve(next);
+        if self.in_hidden_task(next) {
+            return true;
+        }
         if !rn.parent(&self.doc).is_textblock() || rn.parent_offset != 0 {
             return false;
         }
@@ -1441,7 +1463,8 @@ impl Editor {
 
     // ───────────── Moving blocks ─────────────
 
-    /// Alt+Shift+↑/↓: swap the block at the caret (its top-level-most simple container) with its neighbour.
+    /// Alt+Shift+↑/↓: swap the block at the caret (its top-level-most simple container) with its
+    /// neighbour on screen (hidden tasks in between are passed too: one step is one step on screen).
     pub fn move_block(&mut self, up: bool) -> bool {
         let Some(pos) = self.sel.head() else {
             return false;
@@ -1453,22 +1476,19 @@ impl Editor {
             .unwrap_or(1);
         let parent_path = r.path_to(d - 1);
         let idx = r.index_at(d - 1);
-        let parent = self.doc.at_mut(&parent_path);
-        let n = parent.content.len();
-        let other = if up {
-            if idx == 0 {
-                return false;
-            }
-            idx - 1
-        } else {
-            if idx + 1 >= n {
-                return false;
-            }
-            idx + 1
+        let Some(other) = self.shown_sibling(&parent_path, idx, up) else {
+            return false;
         };
-        let other_size = parent.content[other].node_size() as isize;
-        parent.content.swap(idx, other);
-        self.sel = shift_sel(&self.sel, if up { -other_size } else { other_size });
+        let kids = &mut self.doc.at_mut(&parent_path).content;
+        let block = kids.remove(idx);
+        kids.insert(other, block);
+        let passed = if up {
+            &kids[other + 1..=idx]
+        } else {
+            &kids[idx..other]
+        };
+        let by = passed.iter().map(Node::node_size).sum::<usize>() as isize;
+        self.sel = shift_sel(&self.sel, if up { -by } else { by });
         true
     }
 
@@ -1959,6 +1979,30 @@ pub(crate) enum LineEnd {
 }
 
 impl Editor {
+    /// Is this a task line the view hides now (`hidden_tasks`)?
+    pub(crate) fn is_hidden_line(&self, n: &Node) -> bool {
+        n.is(crate::tasks::TASK)
+            && n.attr("taskId")
+                .as_str()
+                .is_some_and(|id| self.hidden_tasks.iter().any(|h| h == id))
+    }
+
+    /// Is `pos` in the notes of a task the view hides?
+    pub(crate) fn in_hidden_task(&self, pos: usize) -> bool {
+        let r = self.resolve(pos);
+        (1..=r.depth()).any(|d| self.is_hidden_line(r.node(&self.doc, d)))
+    }
+
+    /// The nearest shown block before (`up`) or after the one at `parent[i]`, among its siblings.
+    pub(crate) fn shown_sibling(&self, parent: &[usize], i: usize, up: bool) -> Option<usize> {
+        let kids = &self.doc.at(parent).content;
+        if up {
+            (0..i).rev().find(|&k| !self.is_hidden_line(&kids[k]))
+        } else {
+            (i + 1..kids.len()).find(|&k| !self.is_hidden_line(&kids[k]))
+        }
+    }
+
     /// The end of the last line drawn for the block at `parent[idx]`, which ends at `end_of_node`:
     /// the deepest last text line, a task line whose notes aren't shown, or a leaf block.
     pub(crate) fn line_end_before(
@@ -1986,8 +2030,15 @@ impl Editor {
             if n.content.is_empty() {
                 return None;
             }
-            end -= 1;
-            path.push(n.content.len() - 1);
+            // A task whose notes are all hidden shows only its own line.
+            let Some(last) = self.shown_sibling(&path, n.content.len(), true) else {
+                return n
+                    .is(crate::tasks::TASK)
+                    .then(|| LineEnd::Title(n.attr("taskId").as_str().unwrap_or("").to_string()));
+            };
+            let after = &n.content[last + 1..];
+            end -= 1 + after.iter().map(Node::node_size).sum::<usize>();
+            path.push(last);
         }
     }
 
@@ -2461,6 +2512,63 @@ mod gap_and_blank_line_tests {
             "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>",
         );
         assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+    }
+
+    #[test]
+    fn backspace_and_delete_pass_over_hidden_tasks() {
+        let src = "<taskRef taskId=\"t1\"/><taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef><paragraph></paragraph><paragraph>b</paragraph>";
+        // An empty line below a hidden task: the caret goes to the end of the line on screen above.
+        let mut ed = at(src, 8);
+        ed.hidden_tasks = vec!["h".into()];
+        assert!(ed.key("Backspace"));
+        doc_is(&ed, "<taskRef taskId=\"t1\"/><taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>");
+        assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+        // A task whose notes are all hidden ends in its own title.
+        let src = "<taskRef taskId=\"t1\"><taskRef taskId=\"h\"/></taskRef><paragraph></paragraph><paragraph>b</paragraph>";
+        let mut ed = at(src, 5);
+        ed.hidden_tasks = vec!["h".into()];
+        assert!(ed.key("Backspace"));
+        assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+        // Text below a hidden task doesn't join its notes, and Delete doesn't pull them out.
+        let src = "<paragraph>a</paragraph><taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>";
+        let mut ed = at(src, 9);
+        ed.hidden_tasks = vec!["h".into()];
+        ed.key("Backspace");
+        doc_is(&ed, src);
+        ed.sel = Selection::caret(2);
+        ed.key("Delete");
+        doc_is(&ed, src);
+    }
+
+    #[test]
+    fn moving_a_line_passes_hidden_tasks_in_one_step() {
+        let src = "<paragraph>a</paragraph><taskRef taskId=\"h\"/><paragraph>b</paragraph>";
+        let mut ed = at(src, 6);
+        ed.hidden_tasks = vec!["h".into()];
+        assert!(ed.key("Alt+Shift+ArrowUp"));
+        doc_is(
+            &ed,
+            "<paragraph>b</paragraph><paragraph>a</paragraph><taskRef taskId=\"h\"/><paragraph></paragraph>",
+        );
+        assert_eq!(ed.sel, Selection::caret(1));
+        // Down again: past the text line only (the hidden one was behind it).
+        assert!(ed.key("Alt+Shift+ArrowDown"));
+        doc_is(
+            &ed,
+            "<paragraph>a</paragraph><paragraph>b</paragraph><taskRef taskId=\"h\"/><paragraph></paragraph>",
+        );
+        assert_eq!(ed.sel, Selection::caret(4));
+        // Down past a hidden one and the next line shown.
+        assert!(ed.key("Alt+Shift+ArrowDown"));
+        doc_is(
+            &ed,
+            "<paragraph>a</paragraph><taskRef taskId=\"h\"/><paragraph></paragraph><paragraph>b</paragraph>",
+        );
+        // Only hidden ones above: nothing.
+        let mut ed = at("<taskRef taskId=\"h\"/><paragraph>b</paragraph>", 3);
+        ed.hidden_tasks = vec!["h".into()];
+        ed.key("Alt+Shift+ArrowUp");
+        doc_is(&ed, "<taskRef taskId=\"h\"/><paragraph>b</paragraph>");
     }
 
     #[test]

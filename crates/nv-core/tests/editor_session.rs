@@ -444,6 +444,50 @@ fn tasks_go_through_the_callbacks() {
     );
 }
 
+/// "Show completed tasks" off: the app names the task lines it hides, and Tab goes past them.
+#[test]
+fn tab_passes_the_hidden_tasks_the_app_names() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.command("selectAll".into(), String::new()).unwrap();
+    s.key("Backspace".into());
+    for t in ["Shown", "Hidden", "Mine"] {
+        let args = format!(r#"{{"title":"{t}"}}"#);
+        assert!(s.command("insertTask".into(), args).unwrap());
+    }
+    // The ids in the order of the lines on the page (the last one's title is focused).
+    fn walk(n: &serde_json::Value, out: &mut Vec<String>) {
+        if let Some(id) = n["attrs"]["taskId"].as_str() {
+            out.push(id.into());
+        }
+        for k in n["content"].as_array().into_iter().flatten() {
+            walk(k, out);
+        }
+    }
+    let ids = |s: &EditorSession| {
+        let mut out = Vec::new();
+        walk(
+            &serde_json::from_str(&s.state().doc_json).unwrap(),
+            &mut out,
+        );
+        out
+    };
+    let order = ids(&s);
+    assert_eq!(order.len(), 3);
+    let focused = s.state().focus_task_id.expect("a title is focused");
+    let i = order.iter().position(|t| *t == focused).unwrap();
+    assert_eq!(i, 2, "{order:?}");
+    let rev = s.revision();
+    s.set_hidden_tasks(vec![order[1].clone()]);
+    assert_eq!(s.revision(), rev, "nothing changed on the page");
+    assert!(s.key("Tab".into()));
+    assert_eq!(s.enclosing_tasks(), [order[0].clone()]);
+    assert_eq!(
+        ids(&s),
+        [order[0].clone(), focused, order[1].clone()],
+        "under the shown one; the hidden one stays after it"
+    );
+}
+
 /// Box a of canvas-boxes emptied, then: a heading, a bulleted list of two, a numbered item and
 /// a rule (typed through the session, input rules included).
 fn structured() -> Arc<EditorSession> {

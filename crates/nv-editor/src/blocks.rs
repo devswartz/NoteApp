@@ -411,7 +411,8 @@ impl Editor {
     }
 
     /// Alt+Shift+Up/Down for the picks: each picked block moves past its neighbour (past the
-    /// unpicked one above or below; a run of picked blocks moves together). The blocks must share
+    /// unpicked one above or below on screen, and any hidden tasks between; a run of picked blocks
+    /// moves together). The blocks must share
     /// a parent (the same list, or the top level). One undo step; the picks and the selection stay
     /// on their text. False when they can't move (at the end, or in different lists).
     pub fn move_picks(&mut self, up: bool) -> bool {
@@ -426,19 +427,31 @@ impl Editor {
         let n = self.doc.at(&parent).content.len();
         let mut picked = vec![false; n];
         paths.iter().for_each(|p| picked[p[p.len() - 1]] = true);
+        let hidden: Vec<bool> = self
+            .doc
+            .at(&parent)
+            .content
+            .iter()
+            .map(|c| self.is_hidden_line(c))
+            .collect();
         let mut order: Vec<usize> = (0..n).collect();
-        if up {
-            for x in 1..n {
-                if picked[order[x]] && !picked[order[x - 1]] {
-                    order.swap(x, x - 1);
-                }
+        if !up {
+            order.reverse();
+        }
+        for x in 1..n {
+            if !picked[order[x]] {
+                continue;
             }
-        } else {
-            for x in (0..n.saturating_sub(1)).rev() {
-                if picked[order[x]] && !picked[order[x + 1]] {
-                    order.swap(x, x + 1);
-                }
+            // The nearest block shown before it; a picked one (it couldn't move) stops it.
+            let Some(to) = (0..x).rev().find(|&k| !hidden[order[k]]) else {
+                continue;
+            };
+            if !picked[order[to]] {
+                order[to..=x].rotate_right(1);
             }
+        }
+        if !up {
+            order.reverse();
         }
         if order.iter().enumerate().all(|(i, &o)| i == o) {
             return false;
@@ -767,6 +780,16 @@ mod tests {
         assert_eq!(order(&ed), "1423");
         assert_eq!(ed.pick_text(), "2\n3");
         assert!(!ed.move_picks(false), "at the bottom");
+        // A hidden task beside them is passed in the same step; one at the end is no step at all.
+        let mut h = editor(
+            "<paragraph>1</paragraph><taskRef taskId=\"h\"/><paragraph>2</paragraph><taskRef taskId=\"i\"/>",
+        );
+        h.hidden_tasks = vec!["h".into(), "i".into()];
+        pick(&mut h, "2");
+        assert!(h.move_picks(true));
+        assert!(show(&h).starts_with("<paragraph>2</paragraph><paragraph>1</paragraph><taskRef"));
+        assert_eq!(h.pick_text(), "2");
+        assert!(!h.move_picks(true), "at the top");
         // One undo step each.
         assert!(ed.undo());
         assert_eq!(order(&ed), "1234");

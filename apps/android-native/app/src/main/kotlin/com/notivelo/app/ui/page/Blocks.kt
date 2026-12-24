@@ -707,7 +707,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
     val p = env.palette
     val id = n.str("taskId") ?: ""
     val task = env.tasks[id]
-    if (task != null && task.done && env.hideDone) return
+    if (env.hideDone && HiddenTasks.hides(n) { env.tasks[it]?.done }) return
     Column {
         if (task == null) {
             MissingTask(env)
