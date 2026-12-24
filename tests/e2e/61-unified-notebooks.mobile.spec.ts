@@ -24,7 +24,8 @@ test('phone: grouped notebook dropdown in the drawer and grouped Notes screen', 
   await page.screenshot({ path: 'docs/design/screens/unified-dropdown-mobile.png', ...SHOT });
 
   await workspaceGroup(page, 'Field Team').getByRole('menuitem', { name: /Site Visits/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/w/${teamId}/p/${work.pageId}$`));
+  // A notebook opens its sections, never a page (#498).
+  await expect(page).toHaveURL(new RegExp(`/w/${teamId}/notes\\?nb=${work.notebookId}$`));
   // The top bar shows the notebook, never the workspace name.
   await expect(page.locator('.mobile-top')).not.toContainText('Field Team');
 });
