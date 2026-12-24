@@ -307,3 +307,5 @@ class BoxEditingTest : OfflineTestBase() {
         assertFalse(text().contains("first"))
     }
 }
+
+// CI test: native-only change (throwaway pull request, never merged).
