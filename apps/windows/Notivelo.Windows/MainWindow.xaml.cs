@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window
             if (msg == 0x004A && App.ShareFromCopyData(l) is { } shared) { OfferShare(shared); return (IntPtr)1; }   // ... or the item the Share target gave it
             if (msg == 0x0016 && w != IntPtr.Zero) { _quitting = true; Cleanup(); }   // WM_ENDSESSION: the OS is shutting down or the user signs out; never hold that up in the tray
             if (msg == 0x0312 && _hotkeys?.Owns((int)w) == true) { ToggleQuickCapture(); return IntPtr.Zero; }   // WM_HOTKEY
+            if (Notivelo.Windows.Text.LockIdleRules.LocksPages(msg, (long)w)) _shellSource?.LockForAbsence();   // the PC locks or sleeps: locked pages lock again
             if (_tray?.HandleMessage(msg, w, l) == true) return IntPtr.Zero;
             if (msg == 0x0024) // WM_GETMINMAXINFO: ptMinTrackSize is at offset 24
             {
@@ -77,6 +78,11 @@ public sealed partial class MainWindow : Window
             return DefSubclassProc(h, msg, w, l);
         };
         SetWindowSubclass(hwnd, _subclass, 1, 0);
+        try { WTSRegisterSessionNotification(hwnd, 0); } catch (Exception) { }   // WM_WTSSESSION_CHANGE for this session (lock, disconnect)
+        // Only the person's own keys, clicks and wheel keep unlocked pages unlocked (handled events too: a text box swallows its keys)
+        Host.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, _) => _shellSource?.NoteActivity()), true);
+        Host.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _shellSource?.NoteActivity()), true);
+        Host.AddHandler(UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _shellSource?.NoteActivity()), true);
         App.Instance.Mark(hwnd);   // from here on a second launch can hand over to this window
         StartTray(hwnd);
     }
@@ -260,7 +266,7 @@ public sealed partial class MainWindow : Window
         // closing hides the window while the tray icon is there to bring it back (lib.rs); Quit from the tray menu really quits
         AppWindow.Closing += (_, e) =>
         {
-            if (TrayRules.HideOnClose(_quitting, _tray?.Installed == true)) { e.Cancel = true; AppWindow.Hide(); return; }
+            if (TrayRules.HideOnClose(_quitting, _tray?.Installed == true)) { e.Cancel = true; _shellSource?.LockForAbsence(); AppWindow.Hide(); return; }   // out of sight in the tray: locked pages lock (the Mac's Hide)
             Cleanup();
             _quick?.Quit();   // its hidden window would keep the process alive
         };
@@ -320,4 +326,5 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")] private static extern IntPtr LoadIcon(IntPtr hInstance, IntPtr name);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSRegisterSessionNotification(IntPtr hWnd, uint flags);
 }
