@@ -1,7 +1,7 @@
 namespace Notivelo.Windows.Data;
 
 /// <summary>What an app-menu shortcut does (the Mac app's menu.rs, the web's DESKTOP_SHORTCUTS): the keys that stand in for the menu bar Windows has not got.</summary>
-public enum ShellKey { None, NewPage, NewTask, Today, Upcoming, MyTasks, Team, AllTasks, Calendar, Notes, Settings, QuickCapture, Activity, Trash, ToggleSidebar, ToggleRibbon, FullScreen }
+public enum ShellKey { None, NewPage, NewTask, Today, Upcoming, MyTasks, Team, AllTasks, Calendar, Notes, Settings, QuickCapture, Activity, Trash, ToggleSidebar, ToggleRibbon, FullScreen, Back, Forward }
 
 /// <summary>Pure rules for the shell's shortcuts (no WinUI: the unit tests compile this file).</summary>
 public static class ShellKeys
@@ -23,6 +23,15 @@ public static class ShellKeys
             1 => ShellKey.Today, 2 => ShellKey.Upcoming, 3 => ShellKey.MyTasks, 4 => ShellKey.Team, 5 => ShellKey.AllTasks, 6 => ShellKey.Calendar, 8 => ShellKey.Notes,
             _ => vk switch { 0x4E => ShellKey.NewPage, 0xBC => ShellKey.Settings, _ => ShellKey.None },
         };
+    }
+
+    /// <summary>A browser's Back and Forward: Alt+Left / Alt+Right, and the keyboard's own Back / Forward keys (0xA6, 0xA7).</summary>
+    public static ShellKey History(bool ctrl, bool shift, bool alt, int vk)
+    {
+        if (ctrl || shift) return ShellKey.None;
+        if (vk is 0xA6 or 0xA7) return vk == 0xA6 ? ShellKey.Back : ShellKey.Forward;
+        if (!alt) return ShellKey.None;
+        return vk switch { 0x25 => ShellKey.Back, 0x27 => ShellKey.Forward, _ => ShellKey.None };
     }
 
     /// <summary>The web's plain keys (commands.tsx), for when nothing is being typed and no dialog is open: Q new task, N new page. G starts a "G then letter" sequence

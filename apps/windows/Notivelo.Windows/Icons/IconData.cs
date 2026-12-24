@@ -10,6 +10,7 @@ internal static class IconData
         ["arrow-up-left"] = "M7 17V7h10 M17 17 7 7",
         ["arrow-up"] = "M12 19V5 M5 12l 7-7 7 7",
         ["arrow-down"] = "M12 5v14 M19 12l-7 7-7-7",
+        ["arrow-right"] = "M5 12h14 M12 5l7 7-7 7",
         ["arrow-down-to-line"] = "M12 17V3 M6 11l 6 6 6-6 M19 21H5",
         ["arrow-down-up"] = "M3 16l 4 4 4-4 M7 20V4 M21 8l-4-4-4 4 M17 4v16",
         ["arrow-left"] = "M12 19l-7-7 7-7 M19 12H5",
