@@ -70,3 +70,20 @@ test('sections can be dragged into order, and no outline stays after a drop, Esc
   await page.mouse.up();
   await expect(lit(page)).toHaveCount(0);
 });
+
+test('a pinned page dropped on the Favourites heading stays pinned', async ({ page, context, request }) => {
+  const { nav } = await setup(page, context, request, 1440);
+  const treeRow = nav.getByRole('tree', { name: 'Pages' }).locator('.page-row').filter({ hasText: 'Alpha' });
+  await treeRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add to favourites' }).click();
+  const heading = nav.locator('.sb-heading').filter({ hasText: 'Favourites' });
+  const favGroup = nav.locator('.sb-group').filter({ has: page.locator('.sb-heading-btn', { hasText: 'Favourites' }) });
+  await expect(favGroup.locator('.page-row').filter({ hasText: 'Alpha' })).toBeVisible();
+
+  // The tree's own row, not the favourite's.
+  await dragOver(page, treeRow, heading);
+  await expect(heading).toHaveClass(/is-drop/);
+  await page.mouse.up();
+  await expect(lit(page)).toHaveCount(0);
+  await expect(favGroup.locator('.page-row').filter({ hasText: 'Alpha' })).toBeVisible();
+});

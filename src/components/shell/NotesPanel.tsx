@@ -343,7 +343,8 @@ export function Group({ id, title, icon, action, children, dropTarget, hidden, d
   // dragged row during dragstart makes Chromium cancel the drag on the spot.
   const pageDrag = useAfterTick(drag?.kind === 'page');
   if (hidden && !(dropTarget && pageDrag)) return null;
-  const dp = dropTarget ? dropProps('favorites', id, () => drag && sidebar.toggleFavorite(drag.id)) : {};
+  // Dropped on the heading, a page is pinned at the end; one that is pinned already stays pinned (a toggle would unpin it).
+  const dp = dropTarget ? dropProps('favorites', id, () => drag && sidebar.moveFavorite(drag.id, Infinity)) : {};
   return (
     <div className="sb-group">
       <div className={`sb-heading ${dropClass(id, drop)}`} {...dp}>
