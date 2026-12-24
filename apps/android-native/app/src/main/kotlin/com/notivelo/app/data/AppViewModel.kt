@@ -97,8 +97,11 @@ class AppViewModel(
     /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
     override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
 
-    /** The Undo of the last task-model change (the toast's Undo), when the toast shows it. */
-    private var taskUndo: com.notivelo.core.TaskUndo? = null
+    /** The batch task changes on Undo/Redo (per page, and for the Tasks views), as the Mac and Windows keep them. */
+    private val taskSteps = TaskHistory()
+
+    /** The step of the last task-model change (the toast's Undo), while the toast shows it. */
+    private var toastStep: TaskStep? = null
 
     // Where you were (NavMemory): read at sign-in (or an offline start), the Notes place put back once the tree is there. Declared
     // before init, which may already restore.
@@ -811,7 +814,8 @@ class AppViewModel(
             val changed = editable.size - outcome.skipped.size
             val fresh = outcome.result.tasks.associateBy { it.id }
             _state.update { st -> st.copy(selection = emptySet(), tasks = st.tasks.map { t -> fresh[t.id] ?: t }) }
-            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo) else sayTask(BulkText.skipped(skips, null), null)
+            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo) { backend.bulkSetTasksAcross(editable, changes)?.result?.undo }
+            else sayTask(BulkText.skipped(skips, null), null, null)
             refreshTasks()
         }
     }
@@ -819,7 +823,7 @@ class AppViewModel(
     /** Older servers and the look scenes: each task written on its own (one Undo of the reversed changes). */
     private fun bulkTaskByTask(ids: List<String>, changes: TaskChanges, label: String, viewOnly: Int) {
         val s = _state.value
-        taskUndo = null
+        toastStep = null
         boxUndo = null
         undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
         _state.update { it.copy(selection = emptySet(), undoLabel = BulkText.done(label, ids.size, BulkSkips(viewOnly = viewOnly), null)) }
@@ -835,34 +839,113 @@ class AppViewModel(
     override fun undoBulk() {
         val steps = undoSteps
         undoSteps = emptyList()
-        val tu = taskUndo
-        taskUndo = null
+        val st = toastStep
+        toastStep = null
         val bu = boxUndo
         boxUndo = null
         _state.update { it.copy(undoLabel = null) }
-        if (tu != null) taskModel.undo(tu)
+        if (st != null) takeBack(st)
         if (bu != null) bu()
         for ((id, c) in steps) updateTask(id, c)
     }
 
     override fun clearUndo() {
+        // The toast goes; its step stays on Undo/Redo.
         undoSteps = emptyList()
-        taskUndo = null
+        toastStep = null
         boxUndo = null
         _state.update { it.copy(undoLabel = null) }
     }
 
-    /** A task-model toast: with Undo when there is something to take back, else a plain notice. */
-    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?) {
+    /**
+     * A task-model toast: with Undo when there is something to take back, else a plain notice. The change is then one step on Undo/Redo
+     * too (the page's on a note, the Tasks views' elsewhere), and [again] makes it once more.
+     */
+    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?, again: (() -> com.notivelo.core.TaskUndo?)?) {
         if (text.isEmpty()) return
         if (undo == null || undo is com.notivelo.core.TaskUndo.Nothing) {
             _state.update { it.copy(notice = text) }
             return
         }
         undoSteps = emptyList()
-        taskUndo = undo
+        toastStep = keepTaskStep(undo, again)
         boxUndo = null
         _state.update { it.copy(undoLabel = text) }
+    }
+
+    /** The page on screen with its live handle (null on the Tasks and Calendar views): whose Undo a task change goes on. */
+    private fun shownPage(): String? {
+        val s = _state.value
+        return if (s.tab == Tab.Notes && handle != null && s.pageId != null && s.page?.pageId == s.pageId) s.pageId else null
+    }
+
+    /** Put a batch task change on the Undo of the view in hand. On a page it takes a number from the page's counter, so it is ordered with typing, ink and boxes. */
+    private fun keepTaskStep(undo: com.notivelo.core.TaskUndo, again: (() -> com.notivelo.core.TaskUndo?)?): TaskStep {
+        var token: com.notivelo.core.TaskUndo? = undo
+        suspend fun call(work: () -> Unit): String? {
+            val error = try {
+                blocking { work() }
+                null
+            } catch (e: BackendError) {
+                if (e is BackendError.SignedOut) null else e.message?.takeIf { it.isNotBlank() } ?: "Could not change the tasks."
+            }
+            refreshTasks()
+            return error
+        }
+        val makeAgain: suspend () -> String? = { call { again?.let { make -> token = make() } } }
+        val pid = shownPage()
+        val step = taskSteps.record(
+            pid ?: "",
+            back = { token?.let { t -> call { backend.undoTasks(t) } } },
+            again = if (again == null) null else makeAgain,
+            failed = { msg -> _state.update { it.copy(notice = msg) } },
+        )
+        val h = handle
+        if (pid != null && h != null) {
+            viewModelScope.launch {
+                step.stamp = blocking { try { h.markUndoStep(true) } catch (e: Exception) { 0L } }
+                refreshFlags(pid)
+            }
+        }
+        return step
+    }
+
+    /** A toast's Undo of [step]: on top of its Undo it moves to Redo (it can be made again); under newer steps it is taken out where it is. */
+    private fun takeBack(step: TaskStep) {
+        if (step.undone) return
+        val pid = step.scope.takeIf { it.isNotEmpty() }
+        val h = if (pid != null && pid == shownPage()) handle else null
+        viewModelScope.launch {
+            val run = if (taskSteps.top(step.scope, false) !== step) {
+                taskSteps.takeOut(step)
+            } else {
+                if (h != null) step.stamp = blocking { try { h.markUndoStep(false) } catch (e: Exception) { 0L } }
+                taskSteps.step(step.scope, false)
+            }
+            if (pid != null && h != null) refreshFlags(pid)
+            run?.invoke()
+        }
+    }
+
+    override fun undoTasks() = stepTasks(false)
+
+    override fun redoTasks() = stepTasks(true)
+
+    private fun stepTasks(redo: Boolean) {
+        val run = taskSteps.step("", redo) ?: return
+        // The toast of a step that was just taken back has nothing left to undo.
+        if (toastStep?.undone == true) {
+            toastStep = null
+            _state.update { it.copy(undoLabel = null) }
+        }
+        viewModelScope.launch { run() }
+    }
+
+    /** The task change on the open page that undo (or redo) takes before anything of the page's own (off the main thread). */
+    private fun pageTaskStep(pid: String, h: PageHandle, undo: Boolean): TaskStep? = try {
+        TaskHistory.pageStep(taskSteps, pid, undo, h.undoStamp(!undo)) { h.redoStands(it) }
+    } catch (e: Exception) {
+        null
     }
 
     /**
@@ -1654,6 +1737,7 @@ class AppViewModel(
     private suspend fun closeHandle() {
         val old = handle ?: return
         handle = null
+        taskSteps.forgetPages()
         watchJob?.cancel()
         _state.value.page?.editing?.let { e -> blocking { try { e.engine.close() } catch (x: Exception) { } } }
         _state.update { s -> s.page?.let { s.copy(page = it.copy(editing = null)) } ?: s }
@@ -1665,6 +1749,8 @@ class AppViewModel(
     private suspend fun openPageHandle(id: String?) {
         val old = handle
         handle = null
+        // The page's own history goes with its handle; so do the task changes kept beside it.
+        taskSteps.forgetPages()
         _state.value.page?.editing?.let { e ->
             val empty = old != null && isEmpty(e)
             blocking { try { e.engine.close() } catch (x: Exception) { } }
@@ -2298,7 +2384,7 @@ class AppViewModel(
         val pid = _state.value.pageId ?: return
         val h = handle ?: return
         undoSteps = emptyList()
-        taskUndo = null
+        toastStep = null
         boxUndo = {
             viewModelScope.launch {
                 if (_state.value.pageId == pid && handle === h) {
@@ -2482,6 +2568,22 @@ class AppViewModel(
         val pid = _state.value.pageId ?: return
         val h = handle ?: return
         viewModelScope.launch {
+            // A batch task change made on this page is a step like any other, taken in the order the changes were made.
+            val run = blocking {
+                pageTaskStep(pid, h, !redo)?.let { step ->
+                    step.stamp = try { h.markUndoStep(false) } catch (e: Exception) { 0L }
+                    taskSteps.step(pid, redo)
+                }
+            }
+            if (run != null) {
+                if (toastStep?.undone == true) {
+                    toastStep = null
+                    _state.update { it.copy(undoLabel = null) }
+                }
+                refreshFlags(pid)
+                run()
+                return@launch
+            }
             try {
                 blocking { if (redo) h.redo() else h.undo() }
             } catch (e: BackendError) {
@@ -2508,7 +2610,10 @@ class AppViewModel(
 
     private suspend fun refreshFlags(pid: String) {
         val h = handle ?: return
-        val (u, r) = blocking { (try { h.canUndo() } catch (e: Exception) { false }) to (try { h.canRedo() } catch (e: Exception) { false }) }
+        val (u, r) = blocking {
+            ((pageTaskStep(pid, h, true) != null) || (try { h.canUndo() } catch (e: Exception) { false })) to
+                ((pageTaskStep(pid, h, false) != null) || (try { h.canRedo() } catch (e: Exception) { false }))
+        }
         editPage(pid) { if (it.canUndo == u && it.canRedo == r) it else it.copy(canUndo = u, canRedo = r) }
     }
 
@@ -2519,8 +2624,8 @@ class AppViewModel(
         val snap = blocking {
             val info = try { h.info() } catch (e: Exception) { null }
             val ink = if (info != null) try { h.ink() } catch (e: Exception) { null } else null
-            val u = try { h.canUndo() } catch (e: Exception) { false }
-            val r = try { h.canRedo() } catch (e: Exception) { false }
+            val u = pageTaskStep(pid, h, true) != null || try { h.canUndo() } catch (e: Exception) { false }
+            val r = pageTaskStep(pid, h, false) != null || try { h.canRedo() } catch (e: Exception) { false }
             val pics = if (info != null) h.pictureBoxIds().toSet() else null
             Reloaded(info, ink, u, r, pics)
         }

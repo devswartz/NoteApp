@@ -620,6 +620,18 @@ interface PageHandle {
     fun canUndo(): Boolean = false
     fun canRedo(): Boolean = false
 
+    /**
+     * A number from the page's undo counter for a step the app keeps outside the page (a batch task change, data/TaskHistory.kt), so it is
+     * ordered with the page's own steps. [newChange]: a new change (earlier redo steps are stale); false: that step was undone or redone.
+     */
+    fun markUndoStep(newChange: Boolean): Long = 0
+
+    /** The number of the step undo (or, [redo], redo) of the page would take; null: the page has none. */
+    fun undoStamp(redo: Boolean): Long? = null
+
+    /** Whether the app's redo step numbered [stamp] still stands (no new change on the page since). */
+    fun redoStands(stamp: Long): Boolean = true
+
     /** The newest edits of [engines] (in the order made) undo and redo as one page step: a block taken from one box and put in another. */
     fun linkUndoSteps(engines: List<TextEngine>): Boolean = false
 
@@ -1124,6 +1136,9 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun redo(): Boolean = boxCall { page.redo() }
     override fun canUndo(): Boolean = page.canUndo()
     override fun canRedo(): Boolean = page.canRedo()
+    override fun markUndoStep(newChange: Boolean): Long = page.markUndoStep(newChange).toLong()
+    override fun undoStamp(redo: Boolean): Long? = page.undoStamp(redo)?.toLong()
+    override fun redoStands(stamp: Long): Boolean = page.redoStands(stamp.toULong())
     override fun linkUndoSteps(engines: List<TextEngine>): Boolean = try {
         page.linkUndoSteps(engines.mapNotNull { (it as? CoreTextEngine)?.session })
     } catch (e: Exception) {

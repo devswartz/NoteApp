@@ -54,6 +54,16 @@ class ShellKeysTest {
         assertEquals(ShellKey.PreviousRegion, key(KeyEvent.KEYCODE_F6, shift = true))
     }
 
+    @Test fun `ctrl Z and ctrl shift Z or ctrl Y undo and redo outside an edited box`() {
+        assertEquals(ShellKey.Undo, key(KeyEvent.KEYCODE_Z, ctrl = true))
+        assertEquals(ShellKey.Redo, key(KeyEvent.KEYCODE_Z, ctrl = true, shift = true))
+        assertEquals(ShellKey.Redo, key(KeyEvent.KEYCODE_Y, ctrl = true))
+        // The box being edited answers these itself.
+        assertNull(key(KeyEvent.KEYCODE_Z, ctrl = true, editing = true))
+        assertNull(key(KeyEvent.KEYCODE_Y, ctrl = true, editing = true))
+        assertNull(key(KeyEvent.KEYCODE_Z))
+    }
+
     @Test fun `bare letters and other chords are left alone`() {
         assertNull(key(KeyEvent.KEYCODE_K))
         assertNull(key(KeyEvent.KEYCODE_SLASH))
