@@ -150,7 +150,7 @@ extension SessionModel {
         }
     }
 
-    /// While a locked page is on screen: asked about once a minute.
+    /// While the locked pages are unlocked and the person is active: asked at most once a minute (`LockIdleWatch`).
     func keepLocksAlive() {
         guard locksOpen else { return }
         call({ try $0.keepLockedNotesUnlocked() }) { result in

@@ -100,6 +100,12 @@ class MainActivity : FragmentActivity() {
      * Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. The
      * plain keys (`q`, `g t`) only when the focused view takes no text: a box, or a Compose text field (its view reports an editor then).
      */
+    /** Touches and hardware keys: the activity that keeps unlocked locked pages unlocked (typing on the screen keyboard: BoxInputConnection). */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        com.notivelo.app.ui.workspace.LockIdle.note()
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) { currentFocus?.onCheckIsTextEditor() == true } || super.dispatchKeyEvent(event)
 
