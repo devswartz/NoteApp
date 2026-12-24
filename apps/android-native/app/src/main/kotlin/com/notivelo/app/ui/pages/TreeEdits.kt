@@ -239,9 +239,9 @@ object TreeRules {
     fun deleteTitle(kind: NodeKind, name: String) = "Delete ${noun(kind)} \"$name\"?"
 
     fun deleteBody(kind: NodeKind) = when (kind) {
-        NodeKind.Page -> "It moves to the Trash for 60 days. Its tasks stay in your task list."
-        NodeKind.Section -> "It moves to the Trash for 60 days with its subsections and pages. Its tasks stay in your task list."
-        NodeKind.Notebook -> "It moves to the Trash for 60 days with its sections and pages. Its tasks stay in your task list."
+        NodeKind.Page -> "It moves to the Trash for 60 days. Its tasks go to the Trash with it."
+        NodeKind.Section -> "It moves to the Trash for 60 days with its subsections and pages. Their tasks go to the Trash too."
+        NodeKind.Notebook -> "It moves to the Trash for 60 days with its sections and pages. Their tasks go to the Trash too."
     }
 
     /** A place a page or section can go: a section row ("Notebook › Section › Sub") or a notebook row (sections only). */

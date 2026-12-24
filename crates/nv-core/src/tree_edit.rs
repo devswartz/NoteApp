@@ -76,7 +76,7 @@ pub struct SectionPlace {
 pub struct Trashed {
     /// The entry's id in the Trash (the deleted item's own id).
     pub trash_id: String,
-    /// Tasks that were on what went to the Trash; they stay in the task list.
+    /// Tasks that were on what went to the Trash; they went with it and come back when it is restored.
     pub tasks: u32,
 }
 
@@ -513,7 +513,7 @@ impl Core {
     }
 
     /// Delete a page: it goes to the Trash for 60 days (its owner may also trash a locked page).
-    /// Its tasks stay in the task list, shown as on a page "in Trash". The page's stored
+    /// Its tasks go to the Trash with it and come back when it is restored. The page's stored
     /// document stays on the device while it is in the Trash.
     pub fn delete_page(&self, page_id: String) -> Result<Trashed, CoreError> {
         let ws = self.workspace_of("page", &page_id);

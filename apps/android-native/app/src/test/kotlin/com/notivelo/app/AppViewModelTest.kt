@@ -255,6 +255,7 @@ class AppViewModelTest {
         backend.failTree = BackendError.SignedOut
         val vm = model()
         assertEquals(Phase.SignedOut, vm.state.value.phase)
+        assertEquals("You were signed out. Sign in again.", vm.state.value.error)
         assertNull(store.refreshToken)
     }
 

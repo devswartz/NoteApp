@@ -227,7 +227,7 @@ extension Shell {
             let name = session.shownTree?.notebooks.first { $0.id == id }?.name ?? "notebook"
             dialog = TreeDialog(body: .confirm(
                 title: "Delete “\(name)”?",
-                message: "It moves to the Trash with all its sections and pages, and stays there for 60 days. Its tasks stay in your task list. You can restore it from the Trash.",
+                message: "It moves to the Trash with all its sections and pages, and stays there for 60 days. Its tasks go to the Trash with it. You can restore it all from the Trash.",
                 confirm: "Move to Trash"), op: op)
         } else {
             run(op, session)
@@ -550,7 +550,7 @@ extension Shell {
                         return
                     }
                     if trashed.tasks > 0 {
-                        message += ". \(trashed.tasks == 1 ? "Its task stays" : "Its \(trashed.tasks) tasks stay") in your task list."
+                        message += trashed.tasks == 1 ? " with its task" : " with its \(trashed.tasks) tasks"
                     }
                     self.say(message, undo: { self.restoreFromTrash(kind, id, session) })
                     session.scheduleTaskRefresh()
