@@ -149,6 +149,22 @@ export function notebookTarget(wsId: string, notebookId: string): string {
   return sec ? sectionTarget(wsId, sec.id) : `/w/${wsId}/notes?nb=${encodeURIComponent(notebookId)}`;
 }
 
+/**
+ * Phones: tapping a notebook or a section always shows its own screen (what it holds), never a page; only tapping a
+ * page opens a page. Another workspace's notebook opens under that workspace's route.
+ */
+export function notebookScreen(wsId: string, notebookId: string): string {
+  const tree = treeWithNotebook(notebookId);
+  if (tree !== useStore.getState().tree) wsId = workspaceOfNotebook(notebookId) ?? wsId;
+  return `/w/${wsId}/notes?nb=${encodeURIComponent(notebookId)}`;
+}
+
+export function sectionScreen(wsId: string, sectionId: string): string {
+  const tree = treeWithSection(sectionId);
+  if (tree !== useStore.getState().tree) wsId = workspaceOfSection(sectionId) ?? wsId;
+  return `/w/${wsId}/notes?sec=${encodeURIComponent(sectionId)}`;
+}
+
 /** The first page of a notebook in tree order: the first section (or its subsections, depth first) that has pages. */
 function firstPageOf(tree: ReturnType<typeof treeWithNotebook>, notebookId: string, parent: string | null): string | undefined {
   for (const sec of childSections(tree, notebookId, parent)) {

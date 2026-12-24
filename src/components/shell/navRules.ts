@@ -73,3 +73,12 @@ export function resolveSelection(
   return { notebookId: nb, sectionId: sec, pageId };
 }
 
+
+/**
+ * The page a phone's notebook screen offers as "Continue": the one last open in the notebook, while it is still in
+ * it (not deleted, not moved to another notebook).
+ */
+export function continuePage(tree: Tree, notebookId: string, lastPageId: string | undefined): Tree['pages'][number] | undefined {
+  const page = tree.pages.find((p) => p.id === lastPageId);
+  return page && tree.sections.some((s) => s.id === page.sectionId && s.notebookId === notebookId) ? page : undefined;
+}

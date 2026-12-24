@@ -1,7 +1,7 @@
 // Rail views, the Notes selection and F6 region order (src/components/shell/navState.ts, useF6Regions.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { childSections, resolveSelection, viewOf } from '../src/components/shell/navRules.ts';
+import { childSections, continuePage, resolveSelection, viewOf } from '../src/components/shell/navRules.ts';
 import { nextRegion } from '../src/components/shell/useF6Regions.ts';
 import type { Tree } from '../shared/types.ts';
 
@@ -47,4 +47,11 @@ test('F6 cycles through regions both ways', () => {
   assert.equal(nextRegion(4, 3, false), 0);
   assert.equal(nextRegion(4, 0, true), 3);
   assert.equal(nextRegion(0, 0, false), -1);
+});
+
+test('continuePage: the last page open in the notebook, only while it is still in it', () => {
+  assert.equal(continuePage(tree, 'mine', 'p2')?.id, 'p2', 'a page in a subsection counts');
+  assert.equal(continuePage(tree, 'theirs', 'p2'), undefined, 'moved to another notebook');
+  assert.equal(continuePage(tree, 'mine', 'gone'), undefined, 'deleted');
+  assert.equal(continuePage(tree, 'mine', undefined), undefined, 'none yet');
 });

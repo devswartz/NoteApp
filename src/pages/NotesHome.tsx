@@ -10,7 +10,7 @@ import { errorToast, useStore } from '../store.ts';
 import { relativeTime } from '../lib/format.ts';
 import { useIsMobile } from '../components/ui.tsx';
 import type { Notebook, PageMeta, Section } from '../../shared/types.ts';
-import { childSections, parentOf, splitNotebooks } from '../components/shell/navState.ts';
+import { childSections, continuePage, parentOf, splitNotebooks } from '../components/shell/navState.ts';
 import { byPos } from '../components/shell/treePosition.ts';
 import { sortPages, subtreeHasPages } from '../components/shell/NotesPanel.tsx';
 import { useSidebar } from '../components/shell/sidebarState.ts';
@@ -140,8 +140,18 @@ function NotebooksScreen({ wsId }: { wsId: string }) {
 function NotebookScreen({ wsId, nb }: { wsId: string; nb: Notebook }) {
   const tree = useStore((s) => s.tree);
   const sections = childSections(tree, nb.id, null);
+  const last = continuePage(tree, nb.id, useSidebar((s) => s.nbPage?.[nb.id]));
   return (
     <Screen title={nb.name} back={`/w/${wsId}/notes`} icon={nbIcon(nb, 28)}>
+      {last && (
+        <section className="task-group">
+          <Link to={`/w/${wsId}/p/${last.id}`} className="drill-row drill-continue">
+            {last.locked ? <Lock size={15} className="muted" aria-label="Locked" /> : last.icon ? <span className="page-emoji">{last.icon}</span> : <PageKindIcon kind={last.kind} size={15} className="muted" />}
+            <span className="truncate grow">Continue: {last.title || 'Untitled'}</span>
+            <ChevronRight size={17} className="muted" />
+          </Link>
+        </section>
+      )}
       <section className="task-group" aria-label="Sections">
         {sections.map((s) => (
           <SectionLink key={s.id} wsId={wsId} section={s} />

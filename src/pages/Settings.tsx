@@ -86,9 +86,10 @@ const sectionParam = (params: URLSearchParams) => (params.get('scope') === 'work
 
 export function Settings() {
   const [params, setParams] = useSearchParams();
-  const sections = SECTIONS.filter((x) => !x.when || x.when());
-  const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId));
   const isMobile = useIsMobile();
+  // Phones have no "Opening" choice: tapping a notebook there always shows its sections.
+  const sections = SECTIONS.filter((x) => (!x.when || x.when()) && !(isMobile && x.id === 'opening'));
+  const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId));
   const requested = sections.find((x) => x.id === sectionParam(params));
   const scroller = useRef<HTMLDivElement>(null);
   // Desktop always shows a section: the requested one, else the first.
