@@ -33,7 +33,7 @@ class PageSelectionTest {
             section("s2", "n1", "Projects", position = 1.0),
             section("s5", "n2", "Chores"),
         ),
-        pages = listOf(page("p1", "s1", "Welcome"), page("p2", "s1", "Ribbon page"), page("p3", "s1", "Task page"), page("p4", "s2", "Meeting notes")),
+        pages = listOf(page("p1", "s1", "Welcome", 0.0), page("p2", "s1", "Ribbon page", 1.0), page("p3", "s1", "Task page", 2.0), page("p4", "s2", "Meeting notes")),
     )
 
     @Before
