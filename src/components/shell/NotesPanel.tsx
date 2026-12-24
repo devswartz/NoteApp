@@ -15,7 +15,8 @@ import { patch, post } from '../../api.ts';
 import { errorToast, useStore } from '../../store.ts';
 import { unifiedNotebook, unifiedSection, useUnified, workspaceOfPage } from '../../store/unified.ts';
 import { NotebookGroups } from './NotebookGroups.tsx';
-import { Dropdown, IconButton, MenuItem, MenuLabel, MenuSeparator, useContextMenu } from '../ui.tsx';
+import { Dropdown, IconButton, MenuItem, MenuLabel, MenuSeparator, useContextMenu, useIsMobile } from '../ui.tsx';
+import { ui } from '../../store/ui.ts';
 import type { Notebook, PageMeta, Tree } from '../../../shared/types.ts';
 import { sidebar, useSidebar, type PageSort } from './sidebarState.ts';
 import { byPos, dragProps, dropClass, dropPages, dropProps, moveNotebook, useDnd } from './treeDnd.ts';
@@ -23,7 +24,7 @@ import { promptDialog } from './dialogs.tsx';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { SharedWithMe } from '../sharing/SharedWithMe.tsx';
 import { useShared } from '../sharing/sharedPages.ts';
-import { childSections, notebookTarget, splitNotebooks, type NotesSelection } from './navState.ts';
+import { childSections, notebookScreen, notebookTarget, splitNotebooks, type NotesSelection } from './navState.ts';
 import { NotebookMenu, PageRow, RenameInput, RowMenuButton, SectionNode, treeKeys, type NodeProps } from './notesRows.tsx';
 import { NotebookGlyph } from '../WorkspaceIcon.tsx';
 
@@ -140,6 +141,7 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
   const sharedPages = useShared((s) => s.pages.length);
   const unified = useUnified((s) => s.unified === true && s.treeLoaded);
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const drop = useDnd((s) => s.drop);
   const { mine, shared } = splitNotebooks(tree.notebooks, me);
   const menu = useContextMenu(() =>
@@ -161,7 +163,11 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
         icon={<NotebookGlyph color={n.color} name={n.name} />}
         checked={n.id === nb?.id}
         hint={n.visibility === 'private' ? <Lock size={12} aria-label="Private notebook" /> : undefined}
-        onSelect={() => navigate(notebookTarget(p.wsId, n.id))}
+        onSelect={() => {
+          if (!isMobile) return void navigate(notebookTarget(p.wsId, n.id));
+          ui.setSidebar(false);
+          navigate(notebookScreen(p.wsId, n.id));
+        }}
       >
         {n.name}
       </MenuItem>
