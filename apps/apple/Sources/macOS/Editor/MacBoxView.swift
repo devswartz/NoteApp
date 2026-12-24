@@ -452,7 +452,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     @discardableResult
     func command(_ name: String, _ argsJSON: String) -> Bool {
         guard editor != nil else { return false }
-        let done = engine { s in (try? s.command(name: name, argsJson: argsJSON)) ?? false } ?? false
+        let done = engine { s in Self.run(name, argsJSON, s) } ?? false
         // A task title being edited keeps the keyboard: `focusTitle` (a click on a title) has just given it to the title field,
         // and taking it back here ended that edit in the same click, so a second click was needed for the caret (Devon).
         if !titleHasKeyboard { refocus() }
@@ -2004,6 +2004,13 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     // MARK: Keys
 
+    /// An engine command; a line Indent puts under a folded task unfolds it, as Tab does.
+    private static func run(_ name: String, _ argsJSON: String, _ session: EditorSession) -> Bool {
+        let done = (try? session.command(name: name, argsJson: argsJSON)) ?? false
+        if done, name == "indent" { BoxTextRenderer.unfoldAround(session) }
+        return done
+    }
+
     /// A chord for the engine; a line Tab puts under a folded task unfolds it.
     private static func key(_ chord: String, _ session: EditorSession) -> Bool {
         let used = session.key(chord: chord)
@@ -2140,7 +2147,7 @@ final class MacBoxView: NSTextView, EditorTarget {
             if s == "\n" || s == "\r" {
                 _ = session.key(chord: "Enter")
             } else if s == "\t" {
-                _ = session.key(chord: "Tab")
+                _ = Self.key("Tab", session)
             } else if s.contains("\n") {
                 for (i, part) in s.components(separatedBy: "\n").enumerated() {
                     if i > 0 { _ = session.key(chord: "Enter") }
