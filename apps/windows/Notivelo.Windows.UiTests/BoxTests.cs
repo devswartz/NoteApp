@@ -16,7 +16,7 @@ public class BoxTests
     private static Point EmptySpot(AppHost h)
     {
         var r = h.A.Bounds;
-        return new Point((int)r.Left + 200, (int)r.Top + 300);
+        return new Point((int)r.Left + h.Px(200), (int)r.Top + h.Px(300));
     }
 
     [Fact]

@@ -161,18 +161,18 @@ public class MediaTests
             h.A.WaitMedia("images", v => v == "loaded", "the picture drawn");
             var r = h.A.Bounds;
             // the picture sits at the view's top left, 200 x 100
-            Mouse.Click(new Point(r.Left + 60, r.Top + 40));
+            Mouse.Click(new Point(r.Left + h.Px(60), r.Top + h.Px(40)));
             h.A.WaitMedia("node", v => v == "image", "the picture selected");
             // the picture's corner as the box reports it (the box has padding, so it is not at the bounds' top left)
             string c = "";
             h.A.WaitMedia("corner", v => (c = v).Contains(','), "the picture's corner");
             var xy = c.Split(',').Select(int.Parse).ToArray();
-            var corner = new Point((int)r.Left + xy[0] - 1, (int)r.Top + xy[1] - 1);
+            var corner = new Point((int)r.Left + h.Px(xy[0] - 1), (int)r.Top + h.Px(xy[1] - 1));
             Mouse.MoveTo(corner);
             Thread.Sleep(150);
             Mouse.Down(MouseButton.Left);
             Thread.Sleep(80);
-            for (var i = 1; i <= 16; i++) { Mouse.MoveTo(new Point(corner.X - 5 * i, corner.Y - 5 * i)); Thread.Sleep(15); }
+            for (var i = 1; i <= 16; i++) { Mouse.MoveTo(new Point(corner.X - h.Px(5 * i), corner.Y - h.Px(5 * i))); Thread.Sleep(15); }
             Thread.Sleep(80);
             Mouse.Up(MouseButton.Left);
             h.A.WaitMedia("sizes", v => v == "120x60", "the picture 120 wide");
@@ -192,7 +192,7 @@ public class MediaTests
             Click(h, "ribbon-file");
             h.A.WaitMedia("files", v => v == name, "the file card");
             var r = h.A.Bounds;
-            Mouse.DoubleClick(new Point(r.Left + 200, r.Top + 26));
+            Mouse.DoubleClick(new Point(r.Left + h.Px(200), r.Top + h.Px(26)));
             var log = Path.Combine(AppHost.RunTemp, "notivelo-text.log");
             AppHost.Wait(() => File.Exists(log) && ReadShared(log).Contains(name) ? "x" : null, "the file written to the temp folder", 15000);
         }

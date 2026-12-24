@@ -73,7 +73,7 @@ internal sealed class Box
     public void Focus()
     {
         var r = Element.BoundingRectangle;
-        Mouse.Click(new Point((int)r.Right - 12, (int)r.Top + 14));
+        Mouse.Click(new Point((int)r.Right - _host.Px(12), (int)r.Top + _host.Px(14)));
         WaitFor(s => s.Focus, "focus");
     }
 
@@ -129,6 +129,13 @@ internal sealed class AppHost : IDisposable
         ? r : Path.Combine(UserTemp, "notivelo-uitest-" + Guid.NewGuid().ToString("N"))).FullName;
 
 #pragma warning disable CA2255   // a module initializer in a test assembly: it has to come before any test's Path.GetTempPath()
+    /// <summary>The test host is not DPI aware, so on a scaled display Windows gives it scaled-down rectangles and cursor positions, while UIA's
+    /// clickable point stays in physical pixels: Click() then lands beside the button. Per-monitor aware, everything is in physical pixels.</summary>
+    [ModuleInitializer]
+    internal static void UsePhysicalPixels() => SetProcessDpiAwarenessContext(-4);
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
     [ModuleInitializer]
     internal static void UseRunTemp()
     {
@@ -148,7 +155,7 @@ internal sealed class AppHost : IDisposable
         throw new FileNotFoundException("Set NOTIVELO_EXE to the unpackaged Notivelo.exe");
     }
 
-    /// <summary>Start the app. <paramref name="env"/> adds environment variables (NOTIVELO_THEME...); a size gives a normal (not maximised) window of that size.</summary>
+    /// <summary>Start the app. <paramref name="env"/> adds environment variables (NOTIVELO_THEME...); a size (at 100 % scaling) gives a normal (not maximised) window of that size.</summary>
     /// <param name="readyWhen">When given, the launch waits (60 s) until it holds instead of waiting for the offline page's boxes "a" and "b" (the BDD runtime waits for
     /// the sample data's first page title).</param>
     public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null, string? args = null, Func<AppHost, bool>? readyWhen = null)
@@ -181,7 +188,7 @@ internal sealed class AppHost : IDisposable
         if (width is { } ww && height is { } hh)
         {
             try { w.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal); } catch { }
-            try { w.Patterns.Transform.Pattern.Move(int.TryParse(env?.GetValueOrDefault("NV_SHOT_X"), out var px) ? px : 0, 0); w.Patterns.Transform.Pattern.Resize(ww, hh); } catch { }
+            try { w.Patterns.Transform.Pattern.Move(int.TryParse(env?.GetValueOrDefault("NV_SHOT_X"), out var px) ? host.Px(px) : 0, 0); host.Resize(ww, hh); } catch { }
             Thread.Sleep(600);
         }
         else
@@ -225,6 +232,15 @@ internal sealed class AppHost : IDisposable
             Thread.Sleep(100);
         }
     }
+
+    // ---- sizes ----
+    /// <summary>Device-independent pixels (what the app lays out in) as physical pixels, which every UIA rectangle and the mouse use.</summary>
+    public int Px(double dip) => (int)Math.Round(dip * GetDpiForWindow(Window.Properties.NativeWindowHandle.Value) / 96.0);
+
+    /// <summary>Give the window this outer size, in device-independent pixels: the same layout at any display scale.</summary>
+    public void Resize(int width, int height) => Window.Patterns.Transform.Pattern.Resize(Px(width), Px(height));
+
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     // ---- keys ----
     public void Type(string text) { Keyboard.Type(text); Thread.Sleep(150); }

@@ -639,9 +639,9 @@ jobs:
     # Store-submission build (store_package=true), whose windows-store job needs this one. docs/ci/test-policy.md.
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
-    # The Windows runner PC, the runner in the logged-in session (notivelo-win-ui). On the development PC (2026-12-11) 11 keyboard/clipboard/hotkey tests failed
-    # (Shift-selection never applied, Ctrl+Alt+N held by Devon's own Notivelo) and the suite overran the 25-min step limit
-    # (docs/ci/local-runners.md): a risk on the Windows runner PC too (docs/ci/self-hosted-rewrite.md).
+    # The Windows runner PC, the runner in the logged-in session (notivelo-win-ui). The Shift-selection and clipboard failures seen on real PCs came from
+    # NumLock (Windows drops a held Shift around arrow keys sent without the extended flag); Keys.cs sends the flag. Ctrl+Alt+N still fails where
+    # another Notivelo holds the hotkey. See docs/ci/self-hosted-rewrite.md.
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 80   # the steps below at their limits, plus the builds
     env:
