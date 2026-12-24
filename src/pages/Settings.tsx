@@ -18,6 +18,7 @@ import { OpeningSettings } from '../components/shell/OpeningSettings.tsx';
 import { get, patch } from '../api.ts';
 import { errorToast, signOut, toast, useStore } from '../store.ts';
 import { Avatar, Button, Input, useIsMobile } from '../components/ui.tsx';
+import { LanguageSettings, hasLanguageChoice } from '../components/shell/LanguageSettings.tsx';
 import { AppearanceSettings } from '../components/shell/AppearanceSettings.tsx';
 import { NotificationSettingsPanel } from '../components/notifications/index.ts';
 import { AppLockSettings, hasAppLock } from '../components/shell/AppLockSettings.tsx';
@@ -52,7 +53,13 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: 'profile', title: 'Profile', description: 'How you appear to your team, and how you sign in.', icon: <User size={16} />, group: 'Account', render: () => <ProfileSection /> },
   { id: 'workspaces', title: 'Workspaces', description: 'Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.', icon: <Building2 size={16} />, group: 'Account', render: () => <WorkspacesSettings /> },
-  { id: 'appearance', title: 'Appearance', description: 'How the app looks on this device.', icon: <Palette size={16} />, group: 'Account', render: () => <Card><AppearanceSettings /></Card> },
+  { id: 'appearance', title: 'Appearance', description: 'How the app looks on this device.', icon: <Palette size={16} />, group: 'Account', render: () => (
+      <Card>
+        <AppearanceSettings />
+        {hasLanguageChoice() && <LanguageSettings />}
+      </Card>
+    ),
+  },
   { id: 'security', title: 'Security', description: 'Locked notes, and locking the app on this device.', icon: <Lock size={16} />, group: 'Account', render: () => (
       <>
         <LockedNotesSettings />

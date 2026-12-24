@@ -352,7 +352,21 @@ export async function verifyToken(token: string | undefined | null): Promise<Use
 export async function getUser(id: string, exec?: Db): Promise<User | null> {
   const r = exec ? await users.findUser(exec, id) : await withAccountScope(id, (db) => users.findUser(db, id));
   if (!r) return null;
-  return { id: r.id, email: r.email, name: r.name, color: r.color, emailVerified: r.email_verified_at !== null };
+  return toUser(r);
+}
+
+/** The signed-in user as clients see them (shared/types.ts `User`). */
+export function toUser(r: users.UserRow): User {
+  return {
+    id: r.id,
+    email: r.email,
+    name: r.name,
+    color: r.color,
+    emailVerified: r.email_verified_at !== null,
+    locale: r.locale,
+    firstDayOfWeek: r.first_day_of_week as User['firstDayOfWeek'],
+    timeFormat: r.time_format as User['timeFormat'],
+  };
 }
 
 /**
