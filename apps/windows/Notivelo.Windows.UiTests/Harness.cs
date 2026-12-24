@@ -129,6 +129,13 @@ internal sealed class AppHost : IDisposable
         ? r : Path.Combine(UserTemp, "notivelo-uitest-" + Guid.NewGuid().ToString("N"))).FullName;
 
 #pragma warning disable CA2255   // a module initializer in a test assembly: it has to come before any test's Path.GetTempPath()
+    /// <summary>The test host is not DPI aware, so on a scaled display Windows gives it scaled-down rectangles and cursor positions, while UIA's
+    /// clickable point stays in physical pixels: Click() then lands beside the button. Per-monitor aware, everything is in physical pixels.</summary>
+    [ModuleInitializer]
+    internal static void UsePhysicalPixels() => SetProcessDpiAwarenessContext(-4);
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
     [ModuleInitializer]
     internal static void UseRunTemp()
     {
