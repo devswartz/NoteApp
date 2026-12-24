@@ -6,6 +6,9 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 A web-only release; the desktop and App Store apps are unchanged.
 
+### Changed
+- Phones: tapping a notebook or a section shows its contents, never a page. A Continue row takes you back to the page you were on, and a relaunch no longer races into the wrong view (#498).
+
 ### Fixed
 - Tasks: Tab never puts a line under a hidden completed task. With "Show completed tasks" off, Tab, Enter, Add checklist, the arrow keys and moving or dragging lines now work on the lines on screen and skip hidden ones, so a line no longer disappears into a completed task. A completed task with an open task under it stays shown.
 - Tasks: the Undo message after changing several tasks at once sits above the selection bar, so it no longer covers Done or the other buttons.
