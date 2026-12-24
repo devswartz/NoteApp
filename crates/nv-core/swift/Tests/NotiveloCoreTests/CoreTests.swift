@@ -160,6 +160,16 @@ final class CoreTests: XCTestCase {
         let none = try core.search(workspaceId: "w1", query: "  ")
         XCTAssertTrue(none.pages.isEmpty && none.tasks.isEmpty)
     }
+    func testNavHistoryGoesBackAndForward() {
+        let place = { (id: String) in NavPlace(kind: .page, id: id, notebook: nil) }
+        let history = NavHistory()
+        history.visit(place: place("a"))
+        history.visit(place: place("b"))
+        XCTAssertFalse(history.canGo(back: true, current: place("b"), gone: [place("a")]))
+        XCTAssertEqual(history.go(back: true, current: place("b"), gone: [])?.id, "a")
+        XCTAssertEqual(history.go(back: false, current: place("a"), gone: [])?.id, "b")
+    }
+
     func testTaskTagsAndWorkspaceMemory() throws {
         let tags = (1...5).map { TaskTag(id: "g\($0)", name: "Tag\($0)", color: "#336699") }
         let line = taskLineTags(tagIds: ["g1", "nope", "g2", "g3", "g4", "g5"], tags: tags)

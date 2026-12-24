@@ -78,6 +78,19 @@ struct PhoneShell: View {
         }
     }
 
+    /// Back / Forward through what has been shown (swipes from the edges do the same).
+    private func historyButton(back: Bool, _ p: Palette) -> some View {
+        let enabled = shell.canGoHistory(back: back, session)
+        return Button { shell.goHistory(back: back, session) } label: {
+            Icon(back ? "arrow-left" : "arrow-right", 18, p.text2.color).frame(width: 32, height: 44)
+        }
+        .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(back ? L10n.historyBack : L10n.historyForward)
+        .accessibilityIdentifier(back ? "nav-back" : "nav-forward")
+    }
+
     private func topBar(_ p: Palette) -> some View {
         HStack(spacing: 0) {
             Group {
@@ -88,7 +101,8 @@ struct PhoneShell: View {
                 }
             }
             .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-            .frame(width: 88, alignment: .leading)
+            historyButton(back: true, p)
+            historyButton(back: false, p)
             Spacer(minLength: 0)
             VStack(spacing: 0) {
                 if subtitled {
@@ -104,7 +118,7 @@ struct PhoneShell: View {
                 Button { shell.openSearch() } label: { Icon("search", 20, p.text2.color).frame(width: 44, height: 44) }
                     .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
             }
-            .frame(width: 88, alignment: .trailing)
+            .frame(width: 108, alignment: .trailing)
         }
         .padding(.horizontal, 4)
         .frame(height: 48)

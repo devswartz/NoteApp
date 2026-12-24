@@ -157,6 +157,11 @@ final class Shell {
     var phoneNotebook: String?
     /// Recently opened pages, newest first (the sidebar's RECENT group).
     var recents: [String] = []
+    /// Back / Forward (`NavBack.swift`); the version moves with it, so the buttons redraw.
+    let history = NavHistory()
+    var historyVersion = 0
+    /// The phone layout is on screen (`AppShell` sets it).
+    var phoneLayout = false
     /// The notebook shown in the sidebar when no page says which.
     var notebookId: String?
     /// Launched into the Tasks view last open: the screen puts its filters back when it first appears (`NavMemory.swift`).
@@ -173,6 +178,10 @@ final class Shell {
         let defaults = UserDefaults.standard
         let preview = defaults.bool(forKey: "previewSignedIn")
         let state = LookData.state ?? ""
+        #if os(iOS)
+        // Known before the first place is recorded (`NavBack.swift`); the shell keeps it up to date.
+        phoneLayout = mainScreenSize.width <= 760
+        #endif
         if Bdd.on {
             // BDD mode: the sample notebook's Welcome page, its section open.
             let store = BddStore.shared
@@ -497,6 +506,9 @@ struct AppShell: View {
             }
             .frame(width: width, height: geo.size.height)
             .background(chrome.bgSidebar.color)
+            #if os(iOS)
+            .modifier(HistorySwipe(width: width, shell: shell, session: session))
+            #endif
             .overlay { MenuLayer(width: width, height: geo.size.height).environment(\.phoneLayout, width <= 760) }
             .overlay { SearchLayer(width: width, height: geo.size.height).environment(\.phoneLayout, width <= 760) }
             .overlay { TaskDetailLayer(width: width, height: geo.size.height).environment(\.phoneLayout, width <= 760) }
@@ -507,6 +519,9 @@ struct AppShell: View {
                 Button("") { shell.openSearch() }.keyboardShortcut("k", modifiers: .command).opacity(0).accessibilityHidden(true)
                 // Hide sidebar on a hardware keyboard (the web's Cmd+backslash).
                 Button("") { shell.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command).opacity(0).accessibilityHidden(true)
+                // Back and Forward (a box being edited keeps these keys for itself).
+                Button("") { shell.goHistory(back: true, session) }.keyboardShortcut("[", modifiers: .command).opacity(0).accessibilityHidden(true)
+                Button("") { shell.goHistory(back: false, session) }.keyboardShortcut("]", modifiers: .command).opacity(0).accessibilityHidden(true)
                 // Print (Cmd-P, hardware keyboard): the task list on screen, or the open page.
                 Button("") { printHere() }.keyboardShortcut("p", modifiers: .command).opacity(0).accessibilityHidden(true)
             }

@@ -149,6 +149,8 @@ extension Shell {
     /// Ids made offline were replaced by the server's: the open page or section, the notebook, the sidebar, recents, favourites.
     func remap(_ ids: [String: String]) {
         func m(_ id: String) -> String { ids[id] ?? id }
+        // Before the route changes: the new id is the same place, not a new one.
+        for (old, new) in ids { history.rename(old: old, new: new) }
         switch route {
         case let .page(id) where ids[id] != nil: route = .page(m(id))
         case let .section(id) where ids[id] != nil: route = .section(m(id))

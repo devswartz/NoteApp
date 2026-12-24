@@ -18,7 +18,7 @@ struct ShellRouting: ViewModifier {
     // Two stages, each type-checked on its own: Xcode 26 on the Intel build Mac gave up on the single chain ("unable to
     // type-check this expression in reasonable time"). Same modifiers, same order.
     func body(content: Content) -> some View {
-        routes(links(content))
+        history(routes(links(content)))
     }
 
     /// Page-link actions, links into the app and invites.
@@ -57,6 +57,19 @@ struct ShellRouting: ViewModifier {
             // An invite link opened in the app (NotiveloApp.onOpenURL), kept through sign-up and the email check: its workspace
             // opens when joined already (at sign-up, on confirming), else the Join dialog (`SessionModel.followInvite`).
             .onChange(of: inviteWatch, initial: true) { session.followInvite(shell) }
+    }
+
+    /// Back / Forward (`NavBack.swift`): what is shown goes into the window's history.
+    private func history<V: View>(_ content: V) -> some View {
+        content
+            .onChange(of: shell.route, initial: true) { shell.recordPlace(session) }
+            .onChange(of: shell.notebookId) { shell.recordPlace(session) }
+            .onChange(of: shell.phoneNotebook) { shell.recordPlace(session) }
+            .onChange(of: session.user?.id) { old, _ in
+                guard old != nil else { return }
+                shell.forgetPlaces()
+                shell.recordPlace(session)
+            }
     }
 
     /// The open workspace, saved views, where things reopen, the launch route and task views.

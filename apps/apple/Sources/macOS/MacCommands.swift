@@ -147,8 +147,9 @@ struct MacCommands: Commands {
                 Button("Bulleted List") { format("toggleBulletList") }.keyboardShortcut(".", modifiers: .command)
                 Button("Numbered List") { format("toggleOrderedList") }.keyboardShortcut("7", modifiers: [.command, .shift])
                 Button(L10n.menuChecklist) { format("toggleChecklist") }.keyboardShortcut("9", modifiers: [.command, .shift])
-                Button("Indent") { format("indent") }.keyboardShortcut("]", modifiers: .command)
-                Button("Outdent") { format("outdent") }.keyboardShortcut("[", modifiers: .command)
+                // While a box is edited ⌘[ ⌘] are Outdent and Indent (as on the web); otherwise Go ▸ Back and Forward.
+                Button("Indent") { format("indent") }.keyboardShortcut(focus.active ? KeyboardShortcut("]", modifiers: .command) : nil)
+                Button("Outdent") { format("outdent") }.keyboardShortcut(focus.active ? KeyboardShortcut("[", modifiers: .command) : nil)
                 // ⌘1 too: the box takes it before Go > Today while it has the keyboard.
                 Button("Turn into Task") { format("convertToTask") }.keyboardShortcut(.return, modifiers: .command)
             }
@@ -209,6 +210,9 @@ struct MacCommands: Commands {
         // Tasks view as a calendar or a list (docs/rewrite/tasks-workspaces-calendar.md §5).
         CommandMenu("Go") {
             Group {
+                Button(L10n.historyBack) { bridge.goHistory(back: true) }.keyboardShortcut(focus.active ? nil : KeyboardShortcut("[", modifiers: .command))
+                Button(L10n.historyForward) { bridge.goHistory(back: false) }.keyboardShortcut(focus.active ? nil : KeyboardShortcut("]", modifiers: .command))
+                Divider()
                 Button("Notes") { bridge.showNotes() }.keyboardShortcut("8", modifiers: .command)
                 Button("Today") { bridge.showTasks(.today) }.keyboardShortcut("1", modifiers: .command)
                 Button("Upcoming") { bridge.showTasks(.upcoming) }.keyboardShortcut("2", modifiers: .command)

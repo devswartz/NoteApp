@@ -99,6 +99,8 @@
     <string name="find_next" formatted="false">Next match</string>
     <string name="find_noMatches" formatted="false">No matches</string>
     <string name="find_previous" formatted="false">Previous match</string>
+    <string name="history_back" formatted="false">Back</string>
+    <string name="history_forward" formatted="false">Forward</string>
     <string name="imageAlt_hint" formatted="false">Describe the image for people who can’t see it. Screen readers read this out.</string>
     <string name="imageAlt_menu" formatted="false">Alt Text…</string>
     <string name="imageAlt_placeholder" formatted="false">Describe the image for people who can\'t see it</string>

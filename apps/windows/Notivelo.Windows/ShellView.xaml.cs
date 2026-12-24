@@ -99,6 +99,7 @@ public sealed partial class ShellView : UserControl
             TasksShownView = () => _tasks.ShownOn(_taskView),
         };
         WireLeft9();
+        WireHistory();
         _rail.Host = _host; _sidebar.Host = _host; _pagesPanel.Host = _host; _tasks.Host = _host; _page.Host = _host; _settings.Host = _host;
         KeyDown += OnShellKey;
         PreviewKeyDown += OnShellPreviewKey;
@@ -108,7 +109,7 @@ public sealed partial class ShellView : UserControl
         Loaded += (_, _) => _source.Notice += sourceNotice;
         Unloaded += (_, _) => _source.Notice -= sourceNotice;
         // M7: a page made offline got the server's id; the shown page follows (before the tree redraw drops the old id)
-        Action<string, string> remapped = (from, to) => { if (_pageId == from) _pageId = to; if (_shownTrashed == from) _shownTrashed = to; };
+        Action<string, string> remapped = (from, to) => { if (_pageId == from) _pageId = to; if (_shownTrashed == from) _shownTrashed = to; _history.Rename(from, to); };
         Loaded += (_, _) => _source.PageIdRemapped += remapped;
         Unloaded += (_, _) => _source.PageIdRemapped -= remapped;
         Loaded += (_, _) => BoxTextView.Notice += notice;
@@ -163,11 +164,11 @@ public sealed partial class ShellView : UserControl
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
         _pagesPanel.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
         // a click on a section (the web's sectionTarget): it is the open section; its last page opens through PageSelected
-        Action<string> sectionOpened = id => { _openSection = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
+        Action<string> sectionOpened = id => { _openSection = id; _sectionPlace = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
         _sidebar.SectionOpened += sectionOpened;
         _pagesPanel.SectionOpened += sectionOpened;
         // The same hold as a clicked section, without leaving the page: it lasts until another page is opened. The move's tree change redraws.
-        Action<string> sectionKept = id => { _openSection = id; _openSectionAt = _pageId; };
+        Action<string> sectionKept = id => { _openSection = id; _sectionPlace = null; _openSectionAt = _pageId; };
         _sidebar.SectionKept += sectionKept;
         _pagesPanel.SectionKept += sectionKept;
         Action pagesPanel = () => DispatcherQueue.TryEnqueue(ApplySidebar);
@@ -439,6 +440,7 @@ public sealed partial class ShellView : UserControl
         SettingsHost.Visibility = _route == AppRoute.Settings ? Visibility.Visible : Visibility.Collapsed;
         ApplyBreakpoints(ActualWidth);
         RememberPlace();
+        QueuePlace();
     }
 
     /// <summary>Ctrl+K (and Ctrl+Shift+F, Apple's Search shortcut) open the search palette. A focused box handles Ctrl+K itself (the link editor) and never lets it get here.</summary>
@@ -548,6 +550,15 @@ public sealed partial class ShellView : UserControl
     /// <summary>The letter of a "G then letter" sequence (the web's nav.* commands). Read on the way down, before a focused task row takes A, R, S... as its own keys.</summary>
     private void OnShellPreviewKey(object sender, KeyRoutedEventArgs e)
     {
+        bool Down(global::Windows.System.VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        // Alt+Left / Alt+Right: taken before a focused box or list sees the arrow
+        if (!_overlay.IsOpen && ShellKeys.History(Down(global::Windows.System.VirtualKey.Control), Down(global::Windows.System.VirtualKey.Shift), Down(global::Windows.System.VirtualKey.Menu), (int)e.Key) is var history and not ShellKey.None)
+        {
+            e.Handled = true;
+            _goToAt = 0;
+            RunShellKey(history);
+            return;
+        }
         if (_goToAt == 0) return;
         if (e.Key is global::Windows.System.VirtualKey.Shift or global::Windows.System.VirtualKey.Control or global::Windows.System.VirtualKey.Menu
             or global::Windows.System.VirtualKey.LeftShift or global::Windows.System.VirtualKey.RightShift or global::Windows.System.VirtualKey.LeftControl
@@ -555,7 +566,6 @@ public sealed partial class ShellView : UserControl
         var waited = Environment.TickCount64 - _goToAt;
         _goToAt = 0;
         if (waited >= ShellKeys.SequenceTimeoutMs || Typing(e) || _overlay.IsOpen) return;
-        bool Down(global::Windows.System.VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
         var to = ShellKeys.GoTo(Down(global::Windows.System.VirtualKey.Control), Down(global::Windows.System.VirtualKey.Shift), Down(global::Windows.System.VirtualKey.Menu), (int)e.Key);
         if (to == ShellKey.None) return;
         e.Handled = true;
@@ -573,6 +583,8 @@ public sealed partial class ShellView : UserControl
     {
         switch (k)
         {
+            case ShellKey.Back: GoHistory(true); break;
+            case ShellKey.Forward: GoHistory(false); break;
             case ShellKey.NewPage:
                 if (!_source.CanEditTree) break;
                 if (ShellKeys.SectionForNewPage(_source.Notebooks, _source.CurrentNotebookId, _route == AppRoute.Notes ? _pageId : null) is { } sec) _host.Tree.NewPage(sec);

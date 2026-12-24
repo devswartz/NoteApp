@@ -131,6 +131,8 @@ enum L10n {
     static var findNext: String { NSLocalizedString("find.next", value: "Next match", comment: "") }
     static var findNoMatches: String { NSLocalizedString("find.noMatches", value: "No matches", comment: "") }
     static var findPrevious: String { NSLocalizedString("find.previous", value: "Previous match", comment: "") }
+    static var historyBack: String { NSLocalizedString("history.back", value: "Back", comment: "") }
+    static var historyForward: String { NSLocalizedString("history.forward", value: "Forward", comment: "") }
     static var imageAltHint: String { NSLocalizedString("imageAlt.hint", value: "Describe the image for people who can’t see it. Screen readers read this out.", comment: "") }
     static var imageAltMenu: String { NSLocalizedString("imageAlt.menu", value: "Alt Text…", comment: "") }
     static var imageAltPlaceholder: String { NSLocalizedString("imageAlt.placeholder", value: "Describe the image for people who can't see it", comment: "") }

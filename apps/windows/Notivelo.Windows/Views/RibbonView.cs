@@ -203,6 +203,43 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>A button outside the page editor was pressed (its tooltip text): New task, the Calendar's Today / Previous / Next, Back.</summary>
     public event Action<string>? Invoked;
 
+    /// <summary>Back (true) or Forward (false) was pressed.</summary>
+    public event Action<bool>? HistoryRequested;
+
+    private bool _canBack, _canForward;
+    private Button? _back, _forward;
+
+    /// <summary>Whether Back and Forward have somewhere to go (they are greyed when not).</summary>
+    public void SetHistory(bool back, bool forward)
+    {
+        _canBack = back; _canForward = forward;
+        if (_back is not null) Enable(_back, back);
+        if (_forward is not null) Enable(_forward, forward);
+    }
+
+    private static void Enable(Button b, bool on) { b.IsEnabled = on; b.Opacity = on ? 1 : 0.4; }
+
+    /// <summary>The two small arrows at the left of the ribbon (and of its collapsed strip).</summary>
+    private StackPanel HistoryButtons(double height)
+    {
+        Button Arrow(bool back)
+        {
+            var b = Ui.IconButton(back ? "arrow-left" : "arrow-right", 16, 28, height,
+                back ? Notivelo.Windows.Text.L10n.HistoryBack + " (Alt+Left)" : Notivelo.Windows.Text.L10n.HistoryForward + " (Alt+Right)");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, back ? "nav-back" : "nav-forward");
+            b.Click += (_, _) => HistoryRequested?.Invoke(back);
+            Enable(b, back ? _canBack : _canForward);
+            return b;
+        }
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        row.Children.Add(_back = Arrow(true));
+        row.Children.Add(_forward = Arrow(false));
+        return row;
+    }
+
+    /// <summary>What the two arrows and the line after them take from the ribbon's width.</summary>
+    private const double HistoryWidth = 68;
+
     public AppRoute Route { get; private set; } = AppRoute.Notes;
     public RibbonMode Mode { get; private set; } = RibbonMode.Compact;
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
@@ -248,7 +285,7 @@ internal sealed class RibbonView : ThemedControl
     {
         if (Collapsed) return _tight;
         var left = Left().Select(g => new Notivelo.Windows.Text.RibbonGroupShape(g.Items.Select(Shape).ToList(), IsContext(g))).ToList();
-        return Notivelo.Windows.Text.RibbonRules.Fit(left, Right().Select(Shape).ToList(), Mode == RibbonMode.Full, Mode == RibbonMode.Smallest, _width);
+        return Notivelo.Windows.Text.RibbonRules.Fit(left, Right().Select(Shape).ToList(), Mode == RibbonMode.Full, Mode == RibbonMode.Smallest, _width - HistoryWidth);
     }
 
     private bool IsContext(Group g) => _inTable && Route == AppRoute.Notes && HasPage && g.Name == "Table";
@@ -408,11 +445,13 @@ internal sealed class RibbonView : ThemedControl
         host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Stretch };
+        left.Children.Add(HistoryButtons(28));
         var groups = Left();
+        if (groups.Count > 0) left.Children.Add(Separator(full));
         for (var i = 0; i < groups.Count; i++)
         {
             if (i > 0) left.Children.Add(Separator(full));
-            _groupWords = Notivelo.Windows.Text.RibbonRules.Words(full, _width, anyContext, IsContext(groups[i]));
+            _groupWords = Notivelo.Windows.Text.RibbonRules.Words(full, _width - HistoryWidth, anyContext, IsContext(groups[i]));
             left.Children.Add(IsContext(groups[i]) ? ContextFrame(BuildGroup(groups[i], full), full) : BuildGroup(groups[i], full));
         }
         host.Children.Add(new Border { Child = left, Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Stretch });
@@ -434,7 +473,10 @@ internal sealed class RibbonView : ThemedControl
     {
         host.Height = 30;
         var names = string.Join(" · ", Left().Select(g => g.Name));
-        host.Children.Add(Ui.Text(names, 11.5, B("TextMuted")).With(t => t.HorizontalAlignment = HorizontalAlignment.Left));
+        var start = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+        start.Children.Add(HistoryButtons(26));
+        start.Children.Add(Ui.Text(names, 11.5, B("TextMuted")).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        host.Children.Add(start);
         var show = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 26, Padding = new Thickness(8, 0, 6, 0), HorizontalAlignment = HorizontalAlignment.Right, FontSize = 12.5 };
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         sp.Children.Add(new TextBlock { Text = "Show ribbon", FontSize = 12.5, FontWeight = new FontWeight(500), VerticalAlignment = VerticalAlignment.Center });
