@@ -83,12 +83,12 @@ public class LookShots
             if (fw.Patterns.Invoke.IsSupported) fw.Patterns.Invoke.Pattern.Invoke(); else fw.Click();
             on = true;
             Snap("narrow-wide");
-            w.Patterns.Transform.Pattern.Resize(640, 859);
+            h.Resize(640, 859);
             Snap("narrow-narrow");
         }
         catch (Exception e) { Log($"[narrow] {e.GetType().Name}: {e.Message}"); }
         // Full width back off (sample mode keeps settings on disk)
-        if (on) try { w.Patterns.Transform.Pattern.Resize(1196, 859); Thread.Sleep(400); var fw = w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("ribbon-full-width")); if (fw?.Patterns.Invoke.IsSupported == true) fw.Patterns.Invoke.Pattern.Invoke(); else fw?.Click(); Thread.Sleep(400); } catch { }
+        if (on) try { h.Resize(1196, 859); Thread.Sleep(400); var fw = w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("ribbon-full-width")); if (fw?.Patterns.Invoke.IsSupported == true) fw.Patterns.Invoke.Pattern.Invoke(); else fw?.Click(); Thread.Sleep(400); } catch { }
     }
 
     /// <summary>The offline pill: the sample reports a lost connection from the start (NOTIVELO_FORCE_OFFLINE), so the page's top bar says Offline and the pill shows at the bottom.</summary>

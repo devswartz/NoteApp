@@ -32,7 +32,7 @@ public class Left22RibbonTests
             h.Shot("ribbon-table-1180");
             Assert.True(draw.Right <= win.Right, $"Draw is past the window's edge: {draw} in {win}");
             Assert.True(tools.Right <= draw.Left, $"Table tools {tools} runs under Draw {draw}");
-            Assert.True(tools.Width > 10, "Table tools is cut off");
+            Assert.True(tools.Width > h.Px(10), "Table tools is cut off");
         }
         catch { h.Shot(nameof(The_Table_group_and_the_right_side_fit_an_1180_wide_window)); throw; }
     }

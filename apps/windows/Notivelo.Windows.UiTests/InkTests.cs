@@ -54,7 +54,7 @@ public class InkTests
     private static Point Origin(AppHost h)
     {
         var r = Find(h, "ink-overlay").BoundingRectangle;
-        return new Point((int)r.Left + 250, (int)r.Top + 260);
+        return new Point((int)r.Left + h.Px(250), (int)r.Top + h.Px(260));
     }
 
     private static List<Point> Wave(Point o) => Enumerable.Range(0, 20).Select(i => new Point(o.X + i * 8, o.Y + (int)(20 * Math.Sin(i / 3.0)))).ToList();
