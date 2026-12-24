@@ -29,6 +29,7 @@ sealed interface TreeDialog {
 
     /** "Move to workspace…" on a notebook: pick a workspace, then confirm what the move changes ([PagesState.notebookMove]). */
     data class MoveNotebook(val id: String) : TreeDialog
+
     /** "Move to…" for the pages picked in select mode ([PagesState.selectedPages]): the sections they can go to. */
     data class MovePages(val ids: List<String>) : TreeDialog
 

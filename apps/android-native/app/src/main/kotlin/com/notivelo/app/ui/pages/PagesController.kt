@@ -325,7 +325,7 @@ class PagesController(
                 val plan = withContext(io) { backend.moveNotebookToWorkspace(notebookId, workspaceId, true) }
                 pages { if (it.dialog == TreeDialog.MoveNotebook(notebookId)) it.copy(busy = false, notebookMove = NotebookMovePlan(workspaceId, plan)) else it.copy(busy = false) }
             } catch (e: BackendError.SignedOut) {
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onSignedOut()
             } catch (e: Exception) {
                 pages { it.copy(busy = false, error = moveFailure(e)) }
@@ -350,11 +350,11 @@ class PagesController(
                     listOfNotNull(workspaceId, from).distinct().mapNotNull { ws -> try { ws to backend.treeAfterWrite(ws) } catch (e: BackendError.SignedOut) { throw e } catch (e: BackendError) { null } }
                 }
                 for ((ws, tree) in trees) applyTree(ws, tree)
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onNotebookMoved(notebookId, workspaceId)
                 state.update { it.copy(notice = NotebookMoveText.moved(name, to, done.removedAccess.size)) }
             } catch (e: BackendError.SignedOut) {
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onSignedOut()
             } catch (e: Exception) {
                 pages { it.copy(busy = false, error = moveFailure(e)) }
