@@ -66,6 +66,31 @@ test.describe('notes: completed tasks hidden', () => {
     expect(await outline(page)).toEqual(['Old', 'Shown', 'Mine', 'Finished']);
   });
 
+  test('Backspace on an empty line under a hidden completed task leaves that task alone', async ({ page, context, request }) => {
+    const user = await createUser(request, 'Bea Back');
+    const { pageId } = await createPage(request, user, { page: 'Plan' });
+    await signInContext(context, user);
+    await openPage(page, user.wsId, pageId);
+    await addTasks(page, ['Keep', 'Finished']);
+    await complete(page, 'Finished');
+    await eventually(() => listTasks(request, user), (ts) => ts.filter((t) => t.status === 'done').length === 1, 'one completed');
+    await toggleCompleted(page);
+    await expect(title(page, 'Finished')).toBeHidden();
+
+    // The empty line under the hidden task: Backspace clears lines, it never reaches the task nobody can see.
+    await title(page, 'Keep').click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('x');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    // The empty line is gone and the task on screen is the one selected, as it is when nothing is hidden.
+    await expect(page.locator('.ProseMirror-selectednode .task-ref-title').first()).toHaveValue('Keep');
+    await page.keyboard.press('ArrowDown');
+    await toggleCompleted(page);
+    await expect.poll(() => outline(page)).toEqual(['Keep', 'Finished']);
+    expect((await listTasks(request, user)).map((t) => t.title)).toEqual(expect.arrayContaining(['Finished', 'Keep']));
+  });
+
   test('Tab into a folded task unfolds it, so the line stays in sight', async ({ page, context, request }) => {
     const user = await createUser(request, 'Fola Fold');
     const { pageId } = await createPage(request, user, { page: 'Folds' });
