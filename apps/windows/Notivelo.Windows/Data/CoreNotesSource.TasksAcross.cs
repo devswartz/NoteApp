@@ -130,7 +130,7 @@ internal sealed partial class CoreNotesSource
             var viewOnly = Count(N.TaskBulkSkipReason.ViewOnly);
             var changed = Math.Max(0, asked - r.Skipped.Length);
             return new BulkReport(null, changed, viewOnly, missing, r.Skipped.Length - viewOnly - missing,
-                changed == 0 ? null : async () => { await UndoTasks(undo); });
+                changed == 0 ? null : () => UndoTasks(undo), () => Across(work, asked));
         }
         catch (Exception e)
         {

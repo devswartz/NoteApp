@@ -205,7 +205,7 @@ internal sealed partial class TasksView
         {
             if (shift) { if (tabTask.ParentId is not null) TaskActions.Promote(Host, _source, tabRow); }
             else if (_order.IndexOf(tabRow) is > 0 and var at && _order[at - 1] is var above && above != tabTask.ParentId && _byId.TryGetValue(above, out var aboveTask))
-                TaskActions.Run(Host, _source, _source.MoveTasks(new[] { tabRow }, new Notivelo.Native.TaskPlace(ParentTaskId: above)), $"Made a subtask of “{aboveTask.Title}”");
+                TaskActions.Run(Host, _source, () => _source.MoveTasks(new[] { tabRow }, new Notivelo.Native.TaskPlace(ParentTaskId: above)), $"Made a subtask of “{aboveTask.Title}”");
             e.Handled = true;
             return;
         }
@@ -389,7 +389,7 @@ internal sealed partial class TasksView
     private async void BulkPatchAcross(List<string> ids, TaskPatch patch, string said)
     {
         var r = await _source.BulkPatchAcross(ids, patch);
-        TaskBulkBar.Report(Host, r, said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
+        TaskBulkBar.Report(Host, _source, r, said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
     }
 
     private void BulkDelete()

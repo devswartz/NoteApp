@@ -244,6 +244,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public void OpenPage(string? pageId)
     {
         if (pageId == _openId) return;
+        if (_openId is { } left) _taskSteps.Forget(left);
         CloseLive();
         _openId = pageId;
         _people = Array.Empty<PagePerson>();
@@ -428,6 +429,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         if (LivePageOf(pageId) is not { } live) return null;
         try
         {
+            if (PageTaskStep(pageId, live, undo) is { } task)
+            {
+                task.Stamp = Mark(live, false);
+                _ = _taskSteps.Step(pageId, !undo);
+                Raise();
+                return true;
+            }
             var changed = undo ? live.Undo() : live.Redo();
             _info = live.Info();
             Raise();
@@ -439,7 +447,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public bool? CanPageUndo(string pageId, bool undo)
     {
         if (LivePageOf(pageId) is not { } live) return null;
-        try { return undo ? live.CanUndo() : live.CanRedo(); } catch (Exception) { return false; }
+        try { return PageTaskStep(pageId, live, undo) is not null || (undo ? live.CanUndo() : live.CanRedo()); } catch (Exception) { return false; }
     }
 
     public TaskItem? FindTask(string taskId) => TaskLine(taskId);

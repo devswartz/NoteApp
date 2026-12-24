@@ -10,7 +10,7 @@ using N = Notivelo.Native;
 namespace Notivelo.Windows.Views;
 
 /// <summary>The task model's actions with their toasts (Apple's SessionModel task-model extension): paste, move, break free, promote, complete, delete to Trash;
-/// each toast's Undo calls <c>Core.UndoTasks</c>. Used by the page (line menu, note bulk bar, Ctrl+V) and the task list (bulk bar, Ctrl+X/C/V).</summary>
+/// each change is on Undo/Redo, and its toast's Undo takes it back. Used by the page (line menu, note bulk bar, Ctrl+V) and the task list (bulk bar, Ctrl+X/C/V).</summary>
 internal static class TaskActions
 {
     /// <summary>Paste a task clipboard at <paramref name="to"/> (a spot in a note, or a task's notes), or where there is no page (null: the Tasks view).
@@ -27,36 +27,50 @@ internal static class TaskActions
         if (!r.Ok) { host?.Toast(r.Error!, true); return; }
         if (r.Kind is "moved" or "detached") TaskClipboard.CutDone();
         if (r.Kind == "linked") { linked?.Invoke(r.Ids ?? Array.Empty<string>()); return; }
-        Say(host, src, NoteTaskPicks.PasteSaid(r.Kind ?? "", r.Ids?.Count ?? 0, r.Queued, r.Notes), r.Undo);
+        Say(host, src, NoteTaskPicks.PasteSaid(r.Kind ?? "", r.Ids?.Count ?? 0, r.Queued, r.Notes), r.Undo, () => src.PasteTasks(clip, to));
     }
 
-    /// <summary>A toast with Undo when there is something to take back.</summary>
-    public static void Say(ShellHost? host, INotesSource src, string text, N.TaskUndo? undo)
+    /// <summary>The page on screen (null on the Tasks and Calendar views): whose Undo a change goes on. Set by the shell.</summary>
+    public static Func<string?>? ShownPage;
+
+    /// <summary>A toast with Undo when there is something to take back; the change is then on Undo/Redo too, and <paramref name="again"/> makes it once more.</summary>
+    public static void Say(ShellHost? host, INotesSource src, string text, N.TaskUndo? undo, Func<Task<TaskOutcome>> again)
     {
         if (text.Length == 0) return;
-        host?.Toast(text, false, undo is null or N.TaskUndo.Nothing ? null : () => Undo(host, src, undo));
+        Action? back = null;
+        if (undo is not (null or N.TaskUndo.Nothing))
+        {
+            var token = undo;
+            back = Keep(host, src, async () => token is null ? null : await src.UndoTasks(token), async () =>
+            {
+                var r = await again();
+                if (!r.Ok) return r.Error;
+                token = r.Undo;
+                return null;
+            });
+        }
+        host?.Toast(text, false, back);
     }
 
-    private static async void Undo(ShellHost? host, INotesSource src, N.TaskUndo undo)
-    {
-        if (await src.UndoTasks(undo) is { } err) host?.Toast(err, true);
-    }
+    /// <summary>Put a batch change on the Undo of the view in hand; the result is its toast's Undo.</summary>
+    public static Action Keep(ShellHost? host, INotesSource src, Func<Task<string?>> back, Func<Task<string?>> again) =>
+        src.KeepTaskStep(ShownPage?.Invoke(), back, again, err => host?.Toast(err, true));
 
     /// <summary>Run a task change and say so with Undo.</summary>
-    public static async void Run(ShellHost? host, INotesSource src, Task<TaskOutcome> work, string text)
+    public static async void Run(ShellHost? host, INotesSource src, Func<Task<TaskOutcome>> work, string text)
     {
-        var r = await work;
+        var r = await work();
         if (!r.Ok) { host?.Toast(r.Error!, true); return; }
-        Say(host, src, NoteTaskPicks.WithNotes(text, r.Queued, r.Notes), r.Undo);
+        Say(host, src, NoteTaskPicks.WithNotes(text, r.Queued, r.Notes), r.Undo, work);
     }
 
     /// <summary>Break free from their pages (the notes go onto the tasks).</summary>
     public static void Detach(ShellHost? host, INotesSource src, IReadOnlyList<string> ids) =>
-        Run(host, src, src.DetachTasks(ids), ids.Count == 1 ? "Task taken off the page" : ids.Count + " tasks taken off their pages");
+        Run(host, src, () => src.DetachTasks(ids), ids.Count == 1 ? "Task taken off the page" : ids.Count + " tasks taken off their pages");
 
     /// <summary>Complete or Reopen: one request, one Undo (subtasks ticked with a parent come back too).</summary>
     public static void Complete(ShellHost? host, INotesSource src, IReadOnlyList<string> ids, bool done) =>
-        Run(host, src, src.BulkTasks(ids, done ? N.TaskBulkAction.Complete : N.TaskBulkAction.Reopen), BulkRules.Said(done ? "Completed" : "Reopened", ids.Count));
+        Run(host, src, () => src.BulkTasks(ids, done ? N.TaskBulkAction.Complete : N.TaskBulkAction.Reopen), BulkRules.Said(done ? "Completed" : "Reopened", ids.Count));
 
     /// <summary>The one delete: to Trash with Undo (task-model servers); older servers delete as before, without Undo.</summary>
     public static void Delete(ShellHost? host, INotesSource src, IReadOnlyList<string> ids)
@@ -68,7 +82,7 @@ internal static class TaskActions
             host?.Toast("Deleted " + ids.Count + " task" + (ids.Count == 1 ? "" : "s"));
             return;
         }
-        Run(host, src, src.TrashTasks(ids), NoteTaskPicks.What(ids.Count) + " moved to Trash");
+        Run(host, src, () => src.TrashTasks(ids), NoteTaskPicks.What(ids.Count) + " moved to Trash");
     }
 
     /// <summary>Promote subtasks to tasks of their own, right after their parent's line (or off the page when the parent has none).</summary>
@@ -79,9 +93,9 @@ internal static class TaskActions
             host?.Toast("Only subtasks can be promoted");
             return;
         }
-        var work = parent.PageId is { } page
-            ? src.MoveTasks(new[] { id }, new N.TaskPlace(PageId: page, BoxId: parent.BoxId, AfterTaskId: parent.Id))
-            : src.DetachTasks(new[] { id });
+        Func<Task<TaskOutcome>> work = parent.PageId is { } page
+            ? () => src.MoveTasks(new[] { id }, new N.TaskPlace(PageId: page, BoxId: parent.BoxId, AfterTaskId: parent.Id))
+            : () => src.DetachTasks(new[] { id });
         Run(host, src, work, "Promoted to a task of its own");
     }
 
@@ -91,7 +105,7 @@ internal static class TaskActions
         if (host is null || ids.Count == 0) return;
         PickPage(host, src, (page, title) =>
         {
-            Run(host, src, src.MoveTasks(ids, new N.TaskPlace(PageId: page)), NoteTaskPicks.What(ids.Count) + " moved to " + title);
+            Run(host, src, () => src.MoveTasks(ids, new N.TaskPlace(PageId: page)), NoteTaskPicks.What(ids.Count) + " moved to " + title);
             done?.Invoke();
         });
     }

@@ -21,7 +21,7 @@ internal sealed class OverlayHost : Grid
     }
 
     private readonly List<Layer> _layers = new();
-    private readonly StackPanel _toasts = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 28), Spacing = 8, IsHitTestVisible = true };
+    private readonly StackPanel _toasts = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, ToastFloor), Spacing = 8, IsHitTestVisible = true };
 
     public OverlayHost()
     {
@@ -29,6 +29,35 @@ internal sealed class OverlayHost : Grid
         Background = null;
         Children.Add(_toasts);
         Canvas.SetZIndex(_toasts, 100);
+        LayoutUpdated += (_, _) => PlaceToasts();
+    }
+
+    private const double ToastFloor = 28;
+    private readonly List<WeakReference<FrameworkElement>> _under = new();
+
+    /// <summary>Toasts stay above <paramref name="bar"/> (a select bar along the bottom) while it is on screen, so their Undo never lies over its buttons.</summary>
+    public void KeepToastsAbove(FrameworkElement bar) => _under.Add(new(bar));
+
+    private void PlaceToasts()
+    {
+        _under.RemoveAll(w => !w.TryGetTarget(out _));
+        if (_toasts.Children.Count == 0 || ActualHeight <= 0) return;
+        var lift = ToastFloor;
+        foreach (var w in _under)
+        {
+            if (!w.TryGetTarget(out var bar) || !OnScreen(bar)) continue;
+            try { lift = Math.Max(lift, ActualHeight - bar.TransformToVisual(this).TransformPoint(default).Y + 8); }
+            catch (Exception) { /* not in this window's tree yet */ }
+        }
+        if (Math.Abs(_toasts.Margin.Bottom - lift) > 0.5) _toasts.Margin = new Thickness(0, 0, 0, lift);
+    }
+
+    private static bool OnScreen(FrameworkElement e)
+    {
+        if (!e.IsLoaded || e.ActualHeight <= 0) return false;
+        for (DependencyObject? d = e; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (d is UIElement { Visibility: Visibility.Collapsed }) return false;
+        return true;
     }
 
     public bool IsOpen => _layers.Count > 0;
