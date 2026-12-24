@@ -24,6 +24,14 @@ public class TaskHistoryTests
     }
 
     [Fact]
+    public void AChangeOnAPageIsThatPagesEvenBeforeThePageHasLoaded()
+    {
+        Record("a", TaskHistory.ScopeOf("p1"));
+        Assert.Null(_h.Top(TaskHistory.ScopeOf(null), false));
+        Assert.NotNull(_h.Top("p1", false));
+    }
+
+    [Fact]
     public async Task ANewChangeDropsRedo()
     {
         Record("a");

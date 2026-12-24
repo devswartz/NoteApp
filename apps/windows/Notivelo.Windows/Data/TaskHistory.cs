@@ -41,6 +41,9 @@ public sealed class TaskHistory
     private sealed record Stacks(List<TaskStep> Undo, List<TaskStep> Redo);
     private readonly Dictionary<string, Stacks> _scopes = new();
 
+    /// <summary>Where a change made with <paramref name="pageId"/> on screen is kept: that page's own steps, loaded or not ("": the Tasks views).</summary>
+    public static string ScopeOf(string? pageId) => pageId ?? "";
+
     private Stacks Of(string scope)
     {
         if (!_scopes.TryGetValue(scope, out var s)) _scopes[scope] = s = new Stacks(new(), new());
