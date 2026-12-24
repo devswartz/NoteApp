@@ -25,6 +25,7 @@ import { useUnified } from '../store/unified.ts';
 import { useIsMobile } from '../components/ui.tsx';
 import { ui } from '../store.ts';
 import { useListClipboard } from './tasks/clipboard.ts';
+import { useTaskUndoKeys } from './tasks/undoKeys.ts';
 
 /** Set by the old /tasks/completed link: All tasks opens with Status Completed. */
 let openCompleted = false;
@@ -39,6 +40,7 @@ export function TasksView() {
   const view = viewParam as ViewId;
   useTaskListCommands();
   useListClipboard();
+  useTaskUndoKeys();
   useEffect(loadDensity, []);
   // Before the views' own effects: another workspace starts fresh.
   useLayoutEffect(() => taskView.forWorkspace(wsId), [wsId]);

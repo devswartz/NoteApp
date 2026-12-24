@@ -26,7 +26,7 @@ const clearSelection = () => selection.clear();
 export function completeTasks(all: string[], allDone: boolean, after: () => void = clearSelection) {
   const { ids, skipped } = editableTargets(all);
   reportSkipped(skipped);
-  if (ids.length === 1) toggleTask(ids[0]);
+  if (ids.length === 1) toggleTask(ids[0], { history: true });
   else if (ids.length) void bulkUpdate(ids, { status: allDone ? 'open' : 'done' }, allDone ? 'Reopened' : 'Completed');
   after();
 }
@@ -59,7 +59,7 @@ export function setTags(all: string[], before: string[], after: string[]) {
 /** Delete to Trash: one request for many (POST /tasks/batch), one toast with Undo. */
 export function deleteTasks(ids: string[], after: () => void = clearSelection) {
   if (!ids.length) return;
-  onEditable(ids, (ok) => void bulkDelete(ok));
+  onEditable(ids, (ok) => void bulkDelete(ok, { history: true }));
   after();
 }
 

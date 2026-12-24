@@ -7,6 +7,7 @@ import { set, st, useStore } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
 import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
+import { taskHistory, type Entry } from './taskHistory.ts';
 import { uuidv7 } from '../../shared/uuid.ts';
 import type { TaskLineAnchor } from '../editor/taskRefIds.ts';
 import { subtaskIndex } from '../lib/taskViews.ts';
@@ -264,9 +265,11 @@ export async function updateTask(id: string, p: TaskPatch, opts: { silent?: bool
   }
 }
 
-export function toggleTask(id: string) {
+/** `history`: the toggle is a bulk action's (one task picked), so it goes on the undo stack. */
+export function toggleTask(id: string, opts: { history?: boolean } = {}) {
   const { t } = lookup(id);
   if (!t) return;
+  const entry = opts.history ? recordPatch([t], { status: t.status === 'open' ? 'done' : 'open' }) : null;
   if (t.status === 'open') {
     set((s) => ({ lingering: { ...s.lingering, [id]: true } }));
     setTimeout(() => {
@@ -277,7 +280,8 @@ export function toggleTask(id: string) {
       });
     }, 1400);
     void updateTask(id, { status: 'done' });
-    if (!t.recurrence) toast('Task completed', { action: { label: 'Undo', run: () => void updateTask(id, { status: 'open' }) } });
+    if (!t.recurrence)
+      toast('Task completed', { action: { label: 'Undo', run: () => (entry ? taskHistory.undoEntry(entry) : void updateTask(id, { status: 'open' })) } });
   } else {
     void updateTask(id, { status: 'open' });
   }
@@ -333,49 +337,55 @@ export async function restoreTrashedTask(id: string, opts: { placeLine?: boolean
   }
 }
 
+/** One undo step for a patch applied to several tasks: undo puts each task's own old values back. */
+function recordPatch(before: Task[], p: TaskPatch): Entry {
+  const keys = Object.keys(p) as (keyof TaskPatch)[];
+  const old = before.map((t) => {
+    const back: TaskPatch = {};
+    for (const k of keys) (back as Record<string, unknown>)[k] = t[k];
+    // Completing a recurring task moves it to its next date instead.
+    if (p.status !== undefined && t.recurrence) Object.assign(back, { dueDate: t.dueDate, reminderAt: t.reminderAt });
+    return { id: t.id, back };
+  });
+  return taskHistory.record({
+    undo: () => Promise.all(old.map((o) => updateTask(o.id, o.back, { silent: true }))),
+    redo: () => Promise.all(old.map((o) => updateTask(o.id, p, { silent: true }))),
+  });
+}
+
 /**
- * Apply one patch to many tasks (bulk actions). Each task is updated
- * optimistically on its own; one toast offers to undo the whole batch.
+ * Apply one patch to many tasks (bulk actions). Each task is updated optimistically on its own; the batch is one step
+ * on the undo stack (Ctrl+Z), and the toast's Undo takes back the same step.
  */
 export async function bulkUpdate(ids: string[], p: TaskPatch, label: string) {
   const before = ids.map((id) => lookup(id).t).filter((t): t is Task => !!t);
   if (!before.length) return;
+  const changed = before.filter((t) => (Object.keys(p) as (keyof TaskPatch)[]).some((k) => (t as unknown as Record<string, unknown>)[k] !== p[k]));
+  const entry = changed.length ? recordPatch(changed, p) : null;
   await Promise.all(before.map((t) => updateTask(t.id, p, { silent: true })));
-  toast(`${label} · ${before.length} task${before.length === 1 ? '' : 's'}`, {
-    action: {
-      label: 'Undo',
-      run: () => {
-        for (const t of before) {
-          const undo: TaskPatch = {};
-          for (const k of Object.keys(p) as (keyof TaskPatch)[]) (undo as Record<string, unknown>)[k] = t[k];
-          void updateTask(t.id, undo, { silent: true });
-        }
-      },
-    },
-  });
+  toast(`${label} · ${before.length} task${before.length === 1 ? '' : 's'}`, entry ? { action: { label: 'Undo', run: () => taskHistory.undoEntry(entry) } } : {});
 }
 
 /** One toast for every user delete: the tasks are in Trash, and Undo brings them back (lines included). */
-function trashToast(ids: string[], opts: { placeLine?: boolean } = {}) {
+function trashToast(ids: string[], opts: { placeLine?: boolean; undo?: () => void } = {}) {
   const n = ids.length;
-  toast(`${n === 1 ? 'Task' : `${n} tasks`} moved to Trash`, {
-    action: {
-      label: 'Undo',
-      run: () => {
-        for (const id of ids) {
-          deletedFromPage.delete(id); // the line comes back from the server: not again from the editor's undo
-          void restoreTrashedTask(id, { placeLine: opts.placeLine, quiet: true });
-        }
-      },
-    },
-  });
+  toast(`${n === 1 ? 'Task' : `${n} tasks`} moved to Trash`, { action: { label: 'Undo', run: opts.undo ?? (() => void restoreAll(ids, opts)) } });
+}
+
+function restoreAll(ids: string[], opts: { placeLine?: boolean } = {}) {
+  return Promise.all(
+    ids.map((id) => {
+      deletedFromPage.delete(id); // the line comes back from the server: not again from the editor's undo
+      return restoreTrashedTask(id, { placeLine: opts.placeLine, quiet: true });
+    }),
+  );
 }
 
 /**
  * Delete tasks (and their subtasks) from the task panel, the Tasks view or the bulk bar: they go to Trash, and the
  * server takes their lines off their pages. The toast's Undo brings them back, lines and all.
  */
-export async function deleteTasksWithUndo(ids: string[]) {
+export async function deleteTasksWithUndo(ids: string[], opts: { history?: boolean } = {}) {
   const live = ids.filter((id) => lookup(id).t);
   if (!live.length) return;
   // A subtask whose parent goes too goes with it.
@@ -383,8 +393,19 @@ export async function deleteTasksWithUndo(ids: string[]) {
     const p = lookup(id).t?.parentId;
     return !p || !live.includes(p);
   });
-  await Promise.all(roots.map((id) => deleteTask(id)));
-  trashToast(roots);
+  const send = () => Promise.all(roots.map((id) => deleteTask(id)));
+  if (!opts.history) {
+    await send();
+    trashToast(roots);
+    return;
+  }
+  let sent = send();
+  const entry = taskHistory.record({
+    undo: () => sent.then(() => restoreAll(roots)),
+    redo: () => (sent = send()),
+  });
+  await sent;
+  trashToast(roots, { undo: () => taskHistory.undoEntry(entry) });
 }
 
 /**
@@ -440,11 +461,32 @@ export const wasRestoredFromPage = (id: string) => restoredFromPage.has(id);
 /**
  * Delete many tasks in ONE request (POST /tasks/batch, action delete): one Trash entry per workspace and one Undo that
  * restores those entries (docs/design/task-model.md §5-§6). The bulk bars in notes and on the Tasks page use it.
+ * `history`: a user's delete of picked tasks, one step on the undo stack (not when it is itself an undo).
  */
-export async function bulkDelete(ids: string[]) {
+export async function bulkDelete(ids: string[], opts: { history?: boolean } = {}) {
   const live = ids.filter((id) => lookup(id).t);
   if (!live.length) return;
-  if (live.length === 1) return deleteTasksWithUndo(live);
+  if (live.length === 1) return deleteTasksWithUndo(live, opts);
+  if (!opts.history) {
+    const trashed = await trashBatch(live);
+    if (trashed) toast(`${live.length} tasks moved to Trash`, { action: { label: 'Undo', run: () => void restoreEntries(trashed) } });
+    return;
+  }
+  let sent = trashBatch(live);
+  const entry = taskHistory.record({
+    undo: () => sent.then((trashed) => trashed && restoreEntries(trashed)),
+    redo: () => (sent = trashBatch(live)),
+  });
+  if (await sent) toast(`${live.length} tasks moved to Trash`, { action: { label: 'Undo', run: () => taskHistory.undoEntry(entry) } });
+  else taskHistory.drop(entry);
+}
+
+const restoreEntries = (trashIds: string[]) => Promise.all(trashIds.map((id) => restoreTrashedTask(id, { quiet: true })));
+
+/** The batch delete itself: the Trash entries made, or null when it failed (everything is put back). */
+async function trashBatch(ids: string[]): Promise<string[] | null> {
+  const live = ids.filter((id) => lookup(id).t);
+  if (!live.length) return null;
   const all = allKnown();
   const gone = new Map<string, { t: Task; home: Home }>();
   for (const id of live) {
@@ -460,15 +502,13 @@ export async function bulkDelete(ids: string[]) {
     const r = await post<{ trash?: { trashId: string; ids: string[] }[] }>('/tasks/batch', { action: 'delete', ids: live });
     const entries = r.trash ?? [];
     for (const e of entries) trashedWith.set(e.trashId, e.ids.filter((x) => x !== e.trashId));
-    const n = live.length;
-    toast(`${n} tasks moved to Trash`, {
-      action: { label: 'Undo', run: () => void Promise.all(entries.map((e) => restoreTrashedTask(e.trashId, { quiet: true }))) },
-    });
+    return entries.map((e) => e.trashId);
   } catch (e) {
     for (const [id, { t, home }] of gone) {
       writes.undelete(id);
       store(t, home);
     }
     errorToast(e);
+    return null;
   }
 }

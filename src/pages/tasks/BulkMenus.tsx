@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { UserX } from 'lucide-react';
 import { useStore } from '../../store.ts';
 import { lookupTask, updateTask } from '../../store/tasks.ts';
+import { taskHistory } from '../../store/taskHistory.ts';
 import { toast } from '../../store/toasts.ts';
 import { Avatar, MenuItem, MenuLabel } from '../../components/ui.tsx';
 import { LabelDot } from '../../components/Labels.tsx';
@@ -83,7 +84,7 @@ export function BulkTagMenu({ ids }: { ids: string[] }) {
     if (!tag) return;
     const allHave = list.every((x) => has(x, name));
     let missing = 0;
-    const prev = new Map(list.map((x) => [x.id, x.tagIds]));
+    const changes: { id: string; from: string[]; to: string[] }[] = [];
     for (const x of list) {
       const id = tag.byWs[x.workspaceId];
       if (!id) {
@@ -91,12 +92,15 @@ export function BulkTagMenu({ ids }: { ids: string[] }) {
         continue;
       }
       const next = allHave ? x.tagIds.filter((v) => v !== id) : x.tagIds.includes(id) ? x.tagIds : [...x.tagIds, id];
-      if (next.length !== x.tagIds.length) void updateTask(x.id, { tagIds: next }, { silent: true });
+      if (next.length !== x.tagIds.length) changes.push({ id: x.id, from: x.tagIds, to: next });
     }
+    const apply = (side: 'from' | 'to') => Promise.all(changes.map((c) => updateTask(c.id, { tagIds: c[side] }, { silent: true })));
+    const entry = changes.length ? taskHistory.record({ undo: () => apply('from'), redo: () => apply('to') }) : null;
+    void apply('to');
     if (missing) toast(t('tasks.bulk.tagMissing', { count: missing, name: tag.name }));
     else if (list.length > 1)
       toast(t('tasks.bulk.tagsChanged', { count: list.length }), {
-        action: { label: t('tasks.bulk.undo'), run: () => prev.forEach((tagIds, id) => void updateTask(id, { tagIds }, { silent: true })) },
+        ...(entry && { action: { label: t('tasks.bulk.undo'), run: () => taskHistory.undoEntry(entry) } }),
       });
   };
   return (

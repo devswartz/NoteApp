@@ -81,7 +81,8 @@ import { deleteTasksRemovedFromPage } from '../store/tasks.ts';
 import { taskRefIds } from './taskRefIds.ts';
 import { pasteTasks, readClipboardEvent } from '../store/taskClipboard.ts';
 import { hasContent, withoutTaskLines, type TaskClipPayload } from '../lib/taskClip.ts';
-import { pageUndoFor, pageUndoOf } from './pageUndo.ts';
+import { pageUndoFor, pageUndoOf, setOpenPageUndo } from './pageUndo.ts';
+import { taskHistory } from '../store/taskHistory.ts';
 import { GEOM_ORIGIN, boxJSON, canvasUndoManager, pageSchema, registerReadyBox, writeBoxes, type CanvasHandle } from './canvasDoc.ts';
 import { headingsOf } from './Outline.tsx';
 import { MOD, MenuItem, MenuSeparator, keyLabel, useContextMenu, useIsMobile } from '../components/ui.tsx';
@@ -327,6 +328,12 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   // The page's undo: box geometry and every box's text, most recent first.
   const pageUndo = useMemo(() => pageUndoFor(doc), [doc]);
   useEffect(() => pageUndo.add({ manager: () => undo }), [pageUndo, undo]);
+  // Batch task edits made on this page are steps of its undo too.
+  useEffect(() => {
+    taskHistory.scope = pageId;
+    pageUndo.addActions(taskHistory, pageId);
+    return setOpenPageUndo(pageUndo);
+  }, [pageUndo, pageId]);
   const heightsRef = useRef(heights);
   heightsRef.current = heights;
 
