@@ -12,13 +12,14 @@ import { useNavigate } from 'react-router-dom';
 import { BookPlus, ChevronDown, Eye, GripVertical, Lock } from 'lucide-react';
 import { useStore } from '../../store.ts';
 import { notebooksByWorkspace, useUnified, type WorkspaceGroup } from '../../store/unified.ts';
-import { MenuItem, MenuLabel } from '../ui.tsx';
+import { MenuItem, MenuLabel, useIsMobile } from '../ui.tsx';
+import { ui } from '../../store/ui.ts';
 import type { OtherNotebook, TreeNotebook } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { dragProps, dropClass, dropProps, moveNotebook, useDnd } from './treeDnd.ts';
 import { canMoveNotebook, workspaceDropFilter, workspaceDropVerdict } from './notebookDrop.ts';
 import { startMoveNotebook } from './MoveNotebookDialog.tsx';
-import { notebookTarget } from './navState.ts';
+import { notebookScreen, notebookTarget } from './navState.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openNotebookAccess } from '../sharing/NotebookAccess.tsx';
 import { setWorkspaceOrder, useWorkspaceOrder } from '../../store/workspaceOrder.ts';
@@ -80,6 +81,7 @@ function WorkspaceNotebooks({
   const closed = useSidebar((s) => !!s.collapsed[groupKey(w.id)]);
   const wsId = useStore((s) => s.wsId);
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const drop = useDnd((s) => s.drop);
   const canCreate = w.role !== 'viewer';
   // Reordering by drag works on the open workspace's tree (treeDnd.ts), so only there.
@@ -133,7 +135,11 @@ function WorkspaceNotebooks({
             </span>
           ) : undefined
         }
-        onSelect={() => navigate(notebookTarget(wsId ?? w.id, n.id))}
+        onSelect={() => {
+          if (!isMobile) return void navigate(notebookTarget(wsId ?? w.id, n.id));
+          ui.setSidebar(false); // also when that screen is already open behind the drawer
+          navigate(notebookScreen(wsId ?? w.id, n.id));
+        }}
       >
         {n.name}
       </MenuItem>

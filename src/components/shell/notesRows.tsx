@@ -33,7 +33,8 @@ import {
 } from 'lucide-react';
 import { patch, post } from '../../api.ts';
 import { errorToast, toast, useStore } from '../../store.ts';
-import { IconButton, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
+import { IconButton, MenuItem, MenuSeparator, useContextMenu, useIsMobile } from '../ui.tsx';
+import { ui } from '../../store/ui.ts';
 import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { useUnified } from '../../store/unified.ts';
@@ -46,7 +47,7 @@ import { lockPageFlow, removeLockFlow } from '../LockedNotes.tsx';
 
 const NOT_PRIVATE_HINT = 'Only pages only you can see can be locked. Move it to a private notebook first.';
 import { openShareDialog } from '../sharing/ShareDialog.tsx';
-import { childSections, sectionTarget } from './navState.ts';
+import { childSections, sectionScreen, sectionTarget } from './navState.ts';
 import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
 import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
@@ -296,7 +297,12 @@ export function SectionNode({ section, selectedId, folded, depth = 0, ...p }: No
       }
     </MenuViews>
   ));
-  const open = () => navigate(sectionTarget(p.wsId, section.id));
+  const isMobile = useIsMobile();
+  const open = () => {
+    if (!isMobile) return void navigate(sectionTarget(p.wsId, section.id));
+    ui.setSidebar(false); // phones: the section's pages, not one of them
+    navigate(sectionScreen(p.wsId, section.id));
+  };
   return (
     <div className="sec" role="none">
       <div
