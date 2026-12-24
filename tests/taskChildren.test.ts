@@ -16,6 +16,7 @@ import {
   liftOutOfTask,
   plainGoneTasks,
   shiftTabBlock,
+  shownSelection,
   tabBlock,
   unwrapTask,
 } from '../src/editor/taskChildren.ts';
@@ -293,4 +294,58 @@ test('Shift+Tab / Backspace at the start of a nested task: one level out; out of
   // Nested lists: out of the inner bullet, still under the outer one.
   const r3 = move(at(doc(ul(li('a', ul(li('b', task('t1')))))), 'a'), outdentTask, 't1');
   assert.equal(shape(r3.next.doc), '[a{[b],T:t1}]');
+});
+
+// ── Completed tasks hidden on the page: keys act on the lines on screen (tasks "h…" are hidden here) ──
+const hid = (n: PMNode) => n.type.name === 'taskRef' && String(n.attrs.taskId).startsWith('h');
+const moveH = (state: EditorState, fn: typeof indentTask, id: string) => apply(state, (st, dispatch) => fn(st, taskPos(st.doc, id), dispatch, hid));
+const atTask = (d: PMNode, id: string) => EditorState.create({ doc: d, selection: NodeSelection.create(d, taskPos(d, id)) });
+
+test('Tab in a title passes over hidden tasks: under the task on screen above, or nowhere', () => {
+  const r = moveH(atTask(doc(task('a'), task('h1', p('x')), task('h2'), task('b')), 'b'), indentTask, 'b');
+  assert.equal(shape(r.next.doc), 'T:a{T:b},T:h1{x},T:h2');
+  assert.equal((r.next.selection as NodeSelection).node.attrs.taskId, 'b');
+  // Nothing shown above it, or plain text: stays put.
+  assert.equal(moveH(atTask(doc(task('h1'), task('b')), 'b'), indentTask, 'b').ok, false);
+  assert.equal(moveH(atTask(doc(p('text'), task('h1'), task('b')), 'b'), indentTask, 'b').ok, false);
+  // A list above the hidden task: under its last item.
+  assert.equal(shape(moveH(atTask(doc(ul(li('x')), task('h1'), task('b')), 'b'), indentTask, 'b').next.doc), '[x{T:b}],T:h1');
+  // Among the subtasks of a task too.
+  assert.equal(shape(moveH(atTask(doc(task('t', task('a'), task('h1'), task('b'))), 'b'), indentTask, 'b').next.doc), 'T:t{T:a{T:b},T:h1}');
+});
+
+test('Tab on a line passes over hidden tasks', () => {
+  const tab = (s: EditorState) => apply(s, (st, dispatch) => indentIntoTask(st, tabBlock(st), dispatch, hid));
+  const r = tab(at(doc(task('a', ul(li('n'))), task('h1'), ul(li('x'))), 'x'));
+  assert.equal(shape(r.next.doc), 'T:a{[n,x]},T:h1');
+  assert.equal(r.next.selection.$from.parent.textContent, 'x');
+  assert.equal(tab(at(doc(task('h1'), p('x')), 'x')).ok, false);
+});
+
+test('Shift+Tab out of a list line leaves hidden tasks under that line', () => {
+  const r = moveH(at(doc(ul(li('a', task('b'), task('h1'), p('n')), li('c'))), 'a'), outdentTask, 'b');
+  assert.equal(shape(r.next.doc), '[a{T:h1}],T:b{n},[c]');
+});
+
+test('moving a line up or down is one step on screen', () => {
+  const go = (s: EditorState, dir: -1 | 1) => apply(s, (st, dispatch) => moveBlock(st, dir, dispatch, hid));
+  const d = doc(task('a'), task('h1'), task('b'), task('h2'), task('c'), task('h3'));
+  const up = go(atTask(d, 'b'), -1);
+  assert.equal(shape(up.next.doc), 'T:b,T:a,T:h1,T:h2,T:c,T:h3');
+  assert.equal((up.next.selection as NodeSelection).node.attrs.taskId, 'b');
+  const down = go(atTask(d, 'b'), 1);
+  assert.equal(shape(down.next.doc), 'T:a,T:h1,T:h2,T:c,T:b,T:h3');
+  assert.equal((down.next.selection as NodeSelection).node.attrs.taskId, 'b');
+  assert.equal(go(atTask(d, 'c'), 1).ok, false, 'only a hidden task below');
+});
+
+test('Enter out of a task, Add checklist and the arrow keys pass over hidden tasks', () => {
+  const s = at(doc(task('a', p('one'), p(), task('h1'))), 'one');
+  const empty = s.apply(s.tr.setSelection(TextSelection.create(s.doc, 7)));
+  assert.equal(shape(apply(empty, (st, dispatch) => exitEmptyLastChild(st, dispatch, hid)).next.doc), 'T:a{one,T:h1},');
+  const d = doc(task('a'), task('h1', p('x')), p('below'));
+  assert.equal(taskNear(at(d, 'below').selection.$from, hid), 0);
+  assert.equal(shownSelection(d, 2, 1, hid).$from.parent.textContent, 'below');
+  const d2 = doc(p('top'), task('h1', p('x')), task('b'));
+  assert.equal(shownSelection(d2, taskPos(d2, 'b'), -1, hid).$from.parent.textContent, 'top');
 });

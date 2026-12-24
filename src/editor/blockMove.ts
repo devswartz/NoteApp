@@ -1,9 +1,12 @@
 // Keyboard alternative to dragging blocks: Alt+Shift+↑ / Alt+Shift+↓ moves the block
 // at the cursor (or the selected block, e.g. an image or a task) up or down past its
 // neighbour. Inside a list, the list item moves within its list; elsewhere the
-// top-level block moves.
+// top-level block moves. Tasks the page hides (completed ones, ./hideDoneTasks.ts) don't count: one
+// step is always one step on screen.
 import { Extension } from '@tiptap/core';
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { hiddenIn } from './hiddenLines.ts';
+import { NONE_HIDDEN, shownSibling, type IsHidden } from './taskChildren.ts';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -27,7 +30,7 @@ export function movableBlock(state: EditorState): { depth: number } | null {
   return $from.depth >= 1 ? { depth: 1 } : state.selection instanceof NodeSelection ? { depth: 1 } : null;
 }
 
-export function moveBlock(state: EditorState, dir: -1 | 1, dispatch?: (tr: Transaction) => void): boolean {
+export function moveBlock(state: EditorState, dir: -1 | 1, dispatch?: (tr: Transaction) => void, hidden: IsHidden = NONE_HIDDEN): boolean {
   const sel = state.selection;
   const target = movableBlock(state);
   if (!target) return false;
@@ -35,25 +38,22 @@ export function moveBlock(state: EditorState, dir: -1 | 1, dispatch?: (tr: Trans
   const isNode = sel instanceof NodeSelection;
   const $pos = sel.$from;
   const depth = isNode ? $pos.depth + 1 : target.depth;
-  const parent = $pos.node(depth - 1);
-  const index = $pos.index(depth - 1);
   const node = isNode ? sel.node : $pos.node(depth);
   const start = isNode ? sel.from : $pos.before(depth);
-  const swapIndex = index + dir;
-  if (swapIndex < 0 || swapIndex >= parent.childCount) return false;
-  const other = parent.child(swapIndex);
+  const other = shownSibling(state.doc.resolve(start), dir, hidden);
+  if (!other) return false;
   if (!dispatch) return true;
 
   const offsetInBlock = sel.from - start;
   const tr = state.tr;
   if (dir === -1) {
-    const otherStart = start - other.nodeSize;
+    const otherStart = other.pos;
     tr.delete(start, start + node.nodeSize).insert(otherStart, node);
     restore(tr, sel, otherStart, offsetInBlock);
   } else {
-    const otherEnd = start + node.nodeSize + other.nodeSize;
+    const otherEnd = other.pos + other.node.nodeSize;
     tr.insert(otherEnd, node).delete(start, start + node.nodeSize);
-    restore(tr, sel, start + other.nodeSize, offsetInBlock);
+    restore(tr, sel, otherEnd - node.nodeSize, offsetInBlock);
   }
   dispatch(tr.scrollIntoView());
   return true;
@@ -74,12 +74,12 @@ export const BlockMove = Extension.create({
     return {
       moveBlockUp:
         () =>
-        ({ state, dispatch }) =>
-          moveBlock(state, -1, dispatch),
+        ({ state, dispatch, view }) =>
+          moveBlock(state, -1, dispatch, hiddenIn(view)),
       moveBlockDown:
         () =>
-        ({ state, dispatch }) =>
-          moveBlock(state, 1, dispatch),
+        ({ state, dispatch, view }) =>
+          moveBlock(state, 1, dispatch, hiddenIn(view)),
     };
   },
   addKeyboardShortcuts() {

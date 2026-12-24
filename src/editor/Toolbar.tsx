@@ -52,9 +52,10 @@ import {
   Underline,
   Undo2,
 } from 'lucide-react';
-import { canConvert } from './TaskRef.tsx';
+import { canConvert, indentLineIntoTask } from './TaskRef.tsx';
 import { RibbonTaskMenu } from './TaskMenu.tsx';
 import { listItemAt } from './smartLists.ts';
+import { hiddenIn } from './hiddenLines.ts';
 import { indentIntoTask, liftOutOfTask, shiftTabBlock, tabBlock } from './taskChildren.ts';
 import { canInsertTask } from './taskGate.ts';
 import { useActiveEditor } from './activeEditor.ts';
@@ -311,7 +312,7 @@ function ribbonState(e: Editor) {
     check: e.isActive('taskList'),
     inList: !!listItemAt(e),
     // Tab / Shift+Tab also move a line into (and out of) the notes of the task above: the buttons do too (touch).
-    intoTask: indentIntoTask(e.state, tabBlock(e.state)),
+    intoTask: indentIntoTask(e.state, tabBlock(e.state), undefined, hiddenIn(e.view)),
     outOfTask: !listItemAt(e) && liftOutOfTask(e.state, shiftTabBlock(e.state)),
     link: e.isActive('link'),
     canTask: canConvert(e),
@@ -730,7 +731,7 @@ export function Ribbon() {
           <IndentIncrease />,
           () => {
             const ed = editor;
-            if (ed && indentIntoTask(ed.state, tabBlock(ed.state), ed.view.dispatch)) ed.view.focus();
+            if (ed && indentLineIntoTask(ed)) ed.view.focus();
             else chain().indentListItem().run();
           },
           { disabled: !s?.inList && !s?.intoTask },

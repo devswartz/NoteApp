@@ -17,6 +17,7 @@ list. The native apps show the same symptom.
 1. **Rows.** A box is a column of rows, top to bottom: each list line (bullet, number, checklist), each task's own line,
    the rows nested under them (sub-points, a task's notes and subtasks), and every other block (paragraph, heading,
    image, table, code block, quote, callout, toggle) as one row. The dragged line and everything under it are left out.
+   So are lines the page hides (completed tasks, with "Show completed tasks" off): nothing can be dropped into them.
 
 2. **The pointer's height picks the gap.** The row at the pointer's height (or the nearest one) decides: in its top half
    the drop goes in the gap above it, in its bottom half in the gap below it. The pointer's x plays **no part** in this.
