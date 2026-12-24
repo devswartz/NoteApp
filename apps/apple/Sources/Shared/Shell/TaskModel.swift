@@ -304,10 +304,8 @@ extension SessionModel {
         call(work) { result in
             switch result {
             case let .success(r):
-                let undo = r.undo
-                shell.say(text + (r.queued ? " · will sync when online" : "") + (r.changes.isEmpty ? "" : " · " + r.changes.joined(separator: ", "))) { [weak self] in
-                    self?.undoTasks(undo)
-                }
+                shell.say(text + (r.queued ? " · will sync when online" : "") + (r.changes.isEmpty ? "" : " · " + r.changes.joined(separator: ", ")),
+                          undo: self.keepTaskStep(r.undo) { try work($0).undo })
                 self.refreshTasks()
             case let .failure(e):
                 if !(e is CancellationError) { shell.say(CoreBridge.message(e)) }

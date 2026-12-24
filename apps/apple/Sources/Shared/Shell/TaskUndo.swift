@@ -47,8 +47,8 @@ extension SessionModel {
             call({ try $0.trashTasks(taskIds: ids) }) { result in
                 switch result {
                 case let .success(r):
-                    let undo = r.undo
-                    say("\(n == 1 ? "Task" : "\(n) tasks") moved to Trash") { [weak self] in self?.undoTasks(undo) }
+                    say("\(n == 1 ? "Task" : "\(n) tasks") moved to Trash",
+                        self.keepTaskStep(r.undo) { try $0.trashTasks(taskIds: ids).undo })
                 case let .failure(e):
                     self.reportTaskError(e)
                 }

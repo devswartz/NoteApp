@@ -472,6 +472,7 @@ extension View {
             .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.border.color, lineWidth: 1))
             .shadowLg(p)
+            .modifier(ReportsSelectBar())
             .frame(maxWidth: phone ? .infinity : nil)
             .padding(.horizontal, 12).padding(.bottom, 12)
     }

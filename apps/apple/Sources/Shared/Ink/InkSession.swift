@@ -15,11 +15,18 @@ final class InkSlot<T>: @unchecked Sendable {
 @Observable
 final class PageHistory {
     static let shared = PageHistory()
-    private(set) var canUndo = false
-    private(set) var canRedo = false
+    private var pageCanUndo = false
+    private var pageCanRedo = false
+    /// The page's steps and the batch task changes (`TaskHistory`) together.
+    var canUndo: Bool { pageCanUndo || TaskHistory.shared.can(redo: false) }
+    var canRedo: Bool { pageCanRedo || TaskHistory.shared.can(redo: true) }
     /// The page being edited; its calls and flags are the ones that count.
     @ObservationIgnored weak var host: PageEditHost? {
-        didSet { if host !== oldValue { set(undo: false, redo: false) } }
+        didSet {
+            guard host !== oldValue else { return }
+            set(undo: false, redo: false)
+            TaskHistory.shared.show(scope)
+        }
     }
     /// The canvas: called before a step (stop a pen stroke, note which boxes' text there is); returns what to do once core
     /// has taken the step (draw the strokes, boxes and text again, put the caret back).
@@ -27,8 +34,38 @@ final class PageHistory {
     @ObservationIgnored var notify: ((String) -> Void)?
 
     func set(undo: Bool, redo: Bool) {
-        if canUndo != undo { canUndo = undo }
-        if canRedo != redo { canRedo = redo }
+        if pageCanUndo != undo { pageCanUndo = undo }
+        if pageCanRedo != redo { pageCanRedo = redo }
+    }
+
+    private var scope: ObjectIdentifier? {
+        guard let host, host.savesBoxes else { return nil }
+        return ObjectIdentifier(host)
+    }
+
+    /// Take back the task change on top (its toast's Undo), whatever the page has done since.
+    func takeBack(_ task: TaskStep) {
+        let tasks = TaskHistory.shared
+        guard let scope, let host else {
+            tasks.perform(task, redo: false, on: nil)
+            return
+        }
+        host.boxCall({ page in task.stamp = page.markUndoStep(newChange: false) }) { error in
+            if error == nil { tasks.perform(task, redo: false, on: scope) }
+        }
+    }
+
+    /// Put a batch task change on Undo, numbered with the page's steps when a page is shown.
+    func record(_ step: TaskStep) {
+        let scope = self.scope
+        TaskHistory.shared.show(scope)
+        guard scope != nil, let host else {
+            TaskHistory.shared.record(step, on: nil)
+            return
+        }
+        host.boxCall({ page in step.stamp = page.markUndoStep(newChange: true) }) { error in
+            if error == nil { TaskHistory.shared.record(step, on: scope) }
+        }
     }
 
     /// The flags core has now (after a change the flags weren't reported with).
@@ -44,15 +81,38 @@ final class PageHistory {
     func redo() { step(redo: true) }
 
     private func step(redo: Bool) {
+        let tasks = TaskHistory.shared
         guard let host, host.savesBoxes else {
-            BddTrace.note("history:nohost")
+            tasks.show(nil)
+            if let task = tasks.top(redo: redo, on: nil) {
+                tasks.perform(task, redo: redo, on: nil)
+            } else {
+                BddTrace.note("history:nohost")
+            }
             return
         }
+        let scope = ObjectIdentifier(host)
+        let task = tasks.top(redo: redo, on: scope)
+        // Written on the page's queue, read once the call is back.
+        var takeTask = false
+        var stale = false
         let finish = beginStep?()
         host.boxCall({ page in
+            if let task {
+                if redo && !page.redoStands(stamp: task.stamp) {
+                    stale = true
+                } else if page.undoStamp(redo: redo).map({ task.stamp > $0 }) ?? true {
+                    // The task change is the newest: it moves to the other stack, with a new number.
+                    task.stamp = page.markUndoStep(newChange: false)
+                    takeTask = true
+                    return
+                }
+            }
             let did = try (redo ? page.redo() : page.undo())
             BddTrace.note("core:\(redo ? "redo" : "undo")=\(did)")
         }) { [weak self, weak host] error in
+            if stale { tasks.clearRedo(on: scope) }
+            if takeTask, let task { tasks.perform(task, redo: redo, on: scope) }
             guard let self, let host, self.host === host else { return }
             if let error { self.notify?("Couldn't \(redo ? "redo" : "undo"): \(CoreBridge.message(error))") }
             finish?()
