@@ -39,8 +39,12 @@ export function blocksToHtml(blocks: JSONContent[], schema: Schema): string {
  * Put blocks on the system clipboard as HTML and text. `text` is what goes in the text part (default: the blocks with
  * their list markers). Falls back to text alone where the browser has no rich clipboard or refuses it.
  */
-export async function writeBlocks(blocks: JSONContent[], schema: Schema, text = blocksText(blocks, taskLine)): Promise<void> {
-  const html = blocksToHtml(blocks, schema);
+export function writeBlocks(blocks: JSONContent[], schema: Schema, text = blocksText(blocks, taskLine)): Promise<void> {
+  return writeClip(blocksToHtml(blocks, schema), text);
+}
+
+/** Put HTML and its text on the system clipboard (text alone when there is no HTML, or the browser refuses it). */
+export async function writeClip(html: string, text: string): Promise<void> {
   if (html && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
