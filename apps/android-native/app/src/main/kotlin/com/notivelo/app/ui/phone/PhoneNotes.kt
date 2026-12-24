@@ -35,6 +35,7 @@ import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.SecondaryButton
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.relativeTime
+import com.notivelo.app.ui.pages.pickedLook
 import com.notivelo.app.ui.tappable
 import com.notivelo.core.Notebook
 import com.notivelo.core.PageMeta
@@ -236,7 +237,14 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Box(Modifier.size(width = 4.dp, height = 22.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(8.dp))
             WText(section.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            if (state.canEditNotebook(section.notebookId)) SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) }, Modifier.testTag("page-add"))
+            if (state.canEditNotebook(section.notebookId)) {
+                // Select / Done: pick several pages to move together (the bar at the bottom has "Move to…").
+                if (pages.isNotEmpty()) {
+                    SecondaryButton(if (state.pages.selecting) "Done" else "Select", Ic.listChecks, { actions.pages.togglePageSelect(null) }, Modifier.testTag("page-select"))
+                    Spacer(Modifier.width(8.dp))
+                }
+                SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) }, Modifier.testTag("page-add"))
+            }
         }
         Spacer(Modifier.height(18.dp))
         if (pages.isEmpty() && children.isEmpty()) {
@@ -244,7 +252,7 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
         } else {
             Column(Modifier.fillMaxWidth().hairline(p.border, top = true).verticalScroll(rememberScrollState())) {
                 for (child in children) SectionRow(child, index, 0) { actions.openSection(it.id) }
-                for (page in pages) PageListRow(page, state.taskCounts[page.id] ?: 0, relativeTime(page.updatedAt, now)) { actions.openPage(page.id) }
+                for (page in pages) PageListRow(page, state.taskCounts[page.id] ?: 0, relativeTime(page.updatedAt, now)) { if (state.pages.selecting) actions.pages.pickPage(page.id) else actions.openPage(page.id) }
                 if (pages.isEmpty()) {
                     WText("No pages in this section yet.", 15f, p.textMuted, Modifier.padding(top = 12.dp), lineHeight = 1.5f)
                 }
@@ -261,6 +269,7 @@ private fun PageListRow(page: PageMeta, openTasks: Int, edited: String, onClick:
             .fillMaxWidth()
             .height(44.dp)
             .hairline(p.border)
+            .pickedLook(page.id in com.notivelo.app.ui.pages.LocalPagePicks.current.ids, p.bgActive, p.accent)
             .tappable(onClick)
             .testTag("page-row-${page.id}")
             .padding(start = 12.dp, end = 8.dp),

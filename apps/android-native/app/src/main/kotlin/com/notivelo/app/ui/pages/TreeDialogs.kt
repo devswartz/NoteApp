@@ -103,6 +103,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
         is TreeDialog.MoveNotebook -> MoveNotebookDialog(dialog, TreeRules.nameOf(index, NodeKind.Notebook, dialog.id) ?: return, state, pages)
+        is TreeDialog.MovePages -> MovePagesDialog(dialog, index, state.pages, pages)
         is TreeDialog.SaveTemplate -> SaveTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state.pages, pages)
         is TreeDialog.DefaultTemplate -> DefaultTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         is TreeDialog.NewFromTemplate -> NewFromTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
@@ -343,6 +344,9 @@ internal fun TreeMenuItems(
                 if (!locked) MenuItem("Print…", Ic.printer, "menu-print") { pages.printNode(NodeKind.Page, menu.id, true); pages.close() }
                 if (canEdit && !locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
                 if (canEdit) {
+                    // Several pages at once: select mode, then the bar's "Move to…" (Apple's iPad menu).
+                    val selecting = LocalPagePicks.current.selecting
+                    MenuItem(if (selecting) PageSelectRules.MENU_STOP else PageSelectRules.MENU_START, Ic.listChecks, "menu-select-pages") { pages.togglePageSelect(menu.id) }
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                     MenuDivider()
                     MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }

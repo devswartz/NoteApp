@@ -75,28 +75,35 @@ internal fun MoveDialog(d: TreeDialog.Move, index: TreeIndex, state: PagesState,
                 // Where it is now is ticked in both tabs; a page can't be moved to its own section, but it can be copied there.
                 val current = t.sectionId == here && d.kind == NodeKind.Page || (d.kind == NodeKind.Section && t.sectionId == here && t.notebookId == index.section(d.id)?.notebookId)
                 val enabled = t.enabled && !state.busy && !(current && !copy && d.kind == NodeKind.Page)
-                Row(
-                    Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
-                        .then(if (enabled) Modifier.tappable { pick(d, t, copy, pages) } else Modifier)
-                        .padding(start = (8 + 14 * maxOf(0, t.depth - 1)).dp, top = 9.dp, bottom = 9.dp, end = 8.dp)
-                        .testTag("target-${t.sectionId ?: t.notebookId}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (t.sectionId == null) {
-                        LIcon(Ic.bookOpen, 15.dp, p.textMuted)
-                    } else {
-                        val color = index.section(t.sectionId)?.color
-                        Box(Modifier.padding(horizontal = 5.dp).background(if (color != null) parseHex(color) else p.border, RoundedCornerShape(2.dp)).padding(horizontal = 2.dp, vertical = 7.dp))
-                    }
-                    WText(t.label, 14f, p.text, Modifier.padding(start = 8.dp).weight(1f), weight = if (t.sectionId == null) 600 else 400)
-                    if (current && d.kind == NodeKind.Page) {
-                        WText("current", 12f, p.textMuted)
-                        LIcon(Ic.check, 14.dp, p.accent, Modifier.padding(start = 6.dp))
-                    }
-                }
+                MoveTargetRow(t, index, enabled, current && d.kind == NodeKind.Page) { pick(d, t, copy, pages) }
             }
         }
         if (state.error != null) WText(state.error, 13f, p.danger, Modifier.padding(top = 8.dp), lineHeight = 1.4f, maxLines = 3)
+    }
+}
+
+/** One destination of a Move picker: a notebook or a section, dimmed when it can't be picked, ticked "current" where the thing is now. */
+@Composable
+internal fun MoveTargetRow(t: TreeRules.Target, index: TreeIndex, enabled: Boolean, current: Boolean, onPick: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
+            .then(if (enabled) Modifier.tappable(onPick) else Modifier)
+            .padding(start = (8 + 14 * maxOf(0, t.depth - 1)).dp, top = 9.dp, bottom = 9.dp, end = 8.dp)
+            .testTag("target-${t.sectionId ?: t.notebookId}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (t.sectionId == null) {
+            LIcon(Ic.bookOpen, 15.dp, p.textMuted)
+        } else {
+            val color = index.section(t.sectionId)?.color
+            Box(Modifier.padding(horizontal = 5.dp).background(if (color != null) parseHex(color) else p.border, RoundedCornerShape(2.dp)).padding(horizontal = 2.dp, vertical = 7.dp))
+        }
+        WText(t.label, 14f, p.text, Modifier.padding(start = 8.dp).weight(1f), weight = if (t.sectionId == null) 600 else 400)
+        if (current) {
+            WText("current", 12f, p.textMuted)
+            LIcon(Ic.check, 14.dp, p.accent, Modifier.padding(start = 6.dp))
+        }
     }
 }
 

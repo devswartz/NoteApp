@@ -131,7 +131,7 @@ class HistoryController(
         val h = handle() ?: return
         history { it.copy(busy = versionId, error = null) }
         calls.run({ h.restoreVersion(versionId) }, onError = { m -> history { it.copy(busy = null, error = m) } }) {
-            update { PagesState(favourites = it.favourites) }
+            update { it.cleared() }
             onRestored()
         }
     }
