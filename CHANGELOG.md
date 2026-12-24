@@ -2,9 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.121
+
+A web-only release; the desktop and App Store apps are unchanged.
 
 ### Fixed
+- Tasks: Tab never puts a line under a hidden completed task. With "Show completed tasks" off, Tab, Enter, Add checklist, the arrow keys and moving or dragging lines now work on the lines on screen and skip hidden ones, so a line no longer disappears into a completed task. A completed task with an open task under it stays shown.
 - Tasks: the Undo message after changing several tasks at once sits above the selection bar, so it no longer covers Done or the other buttons.
 - Tasks: a change to several tasks at once is one step on Undo. Ctrl/⌘+Z and the Undo button still take it back after the message has gone, and Redo does it again.
 - Dragging a section, or a page in the single-panel layout, with no favourites yet no longer cancels itself as it starts.
