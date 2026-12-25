@@ -44,6 +44,17 @@ class TreeDragState(private val slopPx: Float = 12f) {
         private set
     var onFavourite: (String) -> Unit = {}
 
+    /** The pages picked in select mode: a drag of one of several carries them all ([PagesDrop]) and lands through [onMovePages]. */
+    var picked: List<String> = emptyList()
+    var onMovePages: (PagesDrop.Move) -> Unit = {}
+
+    /** The row goes with the drag: the one picked up, or another of the picked pages it carries. */
+    fun carries(kind: NodeKind, id: String): Boolean {
+        val (dk, did) = dragging ?: return false
+        if (dk == kind && did == id) return true
+        return dk == NodeKind.Page && kind == NodeKind.Page && id in PagesDrop.carried(index, picked, did)
+    }
+
     fun registerFavourites(r: Rect?) { favourites = r }
 
     private fun key(kind: NodeKind, id: String) = "${kind.name}:$id"
@@ -79,7 +90,9 @@ class TreeDragState(private val slopPx: Float = 12f) {
             hit = null
             return
         }
-        val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) }
+        // Several picked pages are dragged together: none of them is a place to drop (treeDnd.ts `drag.ids?.includes(id)`).
+        val group = if (dk == NodeKind.Page) PagesDrop.carried(index, picked, did).map { key(NodeKind.Page, it) } else emptyList()
+        val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) && it.key !in group }
         hit = over?.let {
             val kind = NodeKind.valueOf(it.key.substringBefore(':'))
             DropHit(kind, it.key.substringAfter(':'), TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom))
@@ -97,6 +110,8 @@ class TreeDragState(private val slopPx: Float = 12f) {
         if (!wasMoved) { onTap(); return }
         if (toFavourites) { onFavourite(did); return }
         if (h == null || idx == null) return
+        val several = if (dk == NodeKind.Page) PagesDrop.carried(idx, picked, did) else emptyList()
+        if (several.size > 1) { PagesDrop.resolve(idx, several, h.kind, h.id, h.zone)?.let(onMovePages); return }
         TreeDrop.resolve(idx, dk, did, h.kind, h.id, h.zone)?.let(onMove)
     }
 
@@ -118,7 +133,7 @@ fun Modifier.treeDrag(drag: TreeDragState?, kind: NodeKind, id: String, onMenu: 
                 onDragCancel = { drag.cancel() },
             )
         }
-        .alpha(if (drag.dragging == (kind to id)) 0.45f else 1f)
+        .alpha(if (drag.carries(kind, id)) 0.45f else 1f)
 }
 
 /** The drop indicator on a row: a line above or below it, or a tinted row when a drop lands inside. */
