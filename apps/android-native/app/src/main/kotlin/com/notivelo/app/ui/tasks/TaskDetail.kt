@@ -121,7 +121,17 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             val deleteLabel = stringResource(R.string.taskDetail_delete)
             val closeLabel = stringResource(R.string.common_close)
             if (canEdit) {
-                Box(Modifier.size(40.dp).tappable { confirmDelete = true }.semantics { contentDescription = deleteLabel }, contentAlignment = Alignment.Center) {
+                // No question, as on the web's task panel: the task goes to the Trash at once and the toast has Undo. Without the task
+                // model (an older server) there is no Undo, so that path still asks first.
+                val deleteNow: () -> Unit = {
+                    if (state.taskModel.supported) {
+                        actions.openTask(null)
+                        actions.taskModel.trash(listOf(task.id))
+                    } else {
+                        confirmDelete = true
+                    }
+                }
+                Box(Modifier.size(40.dp).tappable(onClick = deleteNow).semantics { contentDescription = deleteLabel }, contentAlignment = Alignment.Center) {
                     LIcon(Ic.trash, 18.dp, p.text2)
                 }
             }
@@ -333,7 +343,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         PickerDialog("Delete this task?", { confirmDelete = false }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 WText(
-                    "“${task.title}”" + if (subtasks.isNotEmpty()) " and its ${subtasks.size} subtask" + (if (subtasks.size > 1) "s" else "") + " will be deleted. This can’t be undone." else " will be deleted. This can’t be undone.",
+                    "“${task.title}”" + if (subtasks.isNotEmpty()) " and its ${subtasks.size} subtask" + (if (subtasks.size > 1) "s" else "") + " will be moved to the Trash." else " will be moved to the Trash.",
                     14f, p.text2, lineHeight = 1.45f, maxLines = 5,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
