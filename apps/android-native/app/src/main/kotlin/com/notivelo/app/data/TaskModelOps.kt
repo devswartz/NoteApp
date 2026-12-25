@@ -97,6 +97,9 @@ object NoTaskModelActions : TaskModelActions
 object TaskModelRules {
     fun what(n: Int) = if (n == 1) "Task" else "$n tasks"
 
+    /** The toast after a delete (it has Undo): the web's "Task moved to Trash", as Windows and Apple say it. */
+    fun trashed(n: Int) = "${what(n)} moved to Trash"
+
     /** The toast after a paste ("2 tasks moved · will sync when online"); empty for a link. */
     fun pasted(kind: TaskPasteKind, n: Int, r: TaskChangeResult): String {
         val text = when (kind) {
@@ -307,7 +310,7 @@ class TaskModelController(
     override fun trash(ids: List<String>) {
         if (ids.isEmpty()) return
         state.update { s -> s.copy(tasks = s.tasks.filter { it.id !in ids && it.parentId !in ids }) }
-        change(if (ids.size == 1) "Task deleted" else "${ids.size} tasks deleted") { backend.trashTasks(ids) }
+        change(TaskModelRules.trashed(ids.size)) { backend.trashTasks(ids) }
     }
 
     override fun makeChecklistItem(id: String) {

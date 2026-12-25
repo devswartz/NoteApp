@@ -9,6 +9,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TaskModelRulesTest {
+    /** The delete toast (it carries Undo) says where the task went, as the web, Windows and Apple do (parity gap 10). */
+    @Test
+    fun theDeleteToastSaysTrash() {
+        assertEquals("Task moved to Trash", TaskModelRules.trashed(1))
+        assertEquals("3 tasks moved to Trash", TaskModelRules.trashed(3))
+    }
+
     private fun sub(id: String, parent: String, due: Int? = null) = TaskFixtures.task(id, due = due).copy(parentId = parent)
 
     @Test
