@@ -78,7 +78,7 @@ How to read it:
 | 38 | Notebooks cannot be reordered by drag. | Mac, iPhone, iPad, Android | `A/Shared/Shell/Menus.swift:522,853-866`, `K/ui/pages/TreeDrop.kt:36` | M |
 | 39 | No multi-select or multi-drag of pages. | Windows, Android | `W/Views/SidebarView.cs:174,733`, `K/ui/pages/SidebarGroups.kt:58` | M |
 | 40 | A section cannot be dragged to another notebook. | Windows, Mac | `W/Controls/PopupMenu.cs:69-90`, `A/Shared/Shell/Sidebar.swift:84` | M |
-| 41 | The Move dialog has no filter; Windows has no depth check or "Top level". | Windows, Android | `W/Views/Dialogs.cs:136-222`, `K/ui/pages/MoveDialog.kt:66-97` | S |
+| 41 | The Move dialog has no filter; Windows has no depth check or "Top level". | Windows, Android | `W/Views/Dialogs.cs:136-222`, `K/ui/pages/MoveDialog.kt:66-97`. Fixed in #561: both have the filter over the whole path; Windows offers a section only the places within three levels and a notebook's "Top level" | S |
 | 42 | No Favourites on the phone's Notes screen. | iPhone, Android | `A/iOS/Phone/PhoneShell.swift:353-377`, `K/ui/phone/PhoneNotes.kt:70-93`; web `web:src/pages/NotesHome.tsx:92-98` | S |
 | 43 | The phone notebook screen shows no page counts and ignores the sort order; Favourites cannot be reordered; no drag in the tablet pages panel. | Android | `K/ui/phone/PhoneNotes.kt:176,206-223,230,246`, `K/ui/pages/SidebarGroups.kt:77`, `K/ui/tablet/PagesPanel.kt:152-153` | M |
 | 44 | No find-in-page. | iPhone, iPad | Mac only: `A/Shared/Shell/PageScreen.swift:709-722` | M |
