@@ -22,6 +22,7 @@ use support::{read_text, type_text, wait_for, TestServer};
 struct Script {
     replies: Arc<Mutex<VecDeque<(u16, Value)>>>,
     seen: Arc<Mutex<Vec<String>>>,
+    bodies: Arc<Mutex<Vec<(String, Value)>>>,
 }
 impl Script {
     fn reply(&self, status: u16, body: Value) -> &Self {
@@ -31,6 +32,18 @@ impl Script {
     fn seen(&self) -> Vec<String> {
         self.seen.lock().unwrap().clone()
     }
+    /// The JSON bodies sent so far, each with its "METHOD path".
+    fn bodies(&self, base: &str) -> Vec<(String, Value)> {
+        self.bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(what, body)| (what.trim_start_matches(base).to_string(), body.clone()))
+            .collect()
+    }
+    fn done(&self) -> bool {
+        self.replies.lock().unwrap().is_empty()
+    }
 }
 impl Transport for Script {
     fn send(&self, req: &Request) -> Result<Response, String> {
@@ -38,12 +51,35 @@ impl Transport for Script {
             .lock()
             .unwrap()
             .push(format!("{} {}", req.method, req.url));
-        let (status, body) = self
+        if let Some(body) = req
+            .body
+            .as_deref()
+            .and_then(|b| serde_json::from_str(b).ok())
+        {
+            self.bodies
+                .lock()
+                .unwrap()
+                .push((format!("{} {}", req.method, req.url), body));
+        }
+        let (status, mut body) = self
             .replies
             .lock()
             .unwrap()
             .pop_front()
             .ok_or_else(|| format!("unscripted: {} {}", req.method, req.url))?;
+        // A scripted task with the id "?" takes the id the request names (its body's, else its path's).
+        if body["id"] == "?" {
+            let sent: Option<Value> = req
+                .body
+                .as_deref()
+                .and_then(|b| serde_json::from_str(b).ok());
+            let id = sent
+                .as_ref()
+                .and_then(|b| b["id"].as_str())
+                .or_else(|| req.url.rsplit('/').next())
+                .unwrap_or_default();
+            body["id"] = json!(id);
+        }
         Ok(Response {
             status,
             body: body.to_string(),
@@ -462,4 +498,97 @@ fn open_page_reports_drops_the_old_way_and_reconnects() {
     );
     // A closed page refuses edits.
     assert!(live.apply_update(vec![0, 0]).is_err());
+}
+
+fn task_json(id: &str, title: &str, parent: Option<&str>, settings: bool) -> Value {
+    json!({ "id": id, "workspaceId": "w1", "title": title, "status": "open",
+            "priority": if settings { 1 } else { 4 },
+            "dueDate": if settings { json!("2026-12-31") } else { Value::Null },
+            "dueTime": null, "reminderAt": null, "assigneeId": null, "createdBy": "u1",
+            "pageId": "page-1", "parentId": parent, "completedAt": null,
+            "tagIds": if settings { json!(["g1"]) } else { json!([]) },
+            "createdAt": "2026-11-01", "updatedAt": "2026-11-02" })
+}
+
+/// What every native app gets from opening its boxes with the core's page store (`page_tasks`
+/// passed to `open_live`; Windows since parity gap 7): the task line is made on the page, Enter
+/// on it makes the next task with the first one's settings, and Tab sends the parent task. The
+/// session keeps no settings copy for the app to carry out.
+#[test]
+fn a_live_box_with_the_page_store_copies_settings_on_enter_and_sends_the_parent_on_tab() {
+    let server = TestServer::start(&["acc"]);
+    let dir = TempDir::new("page-tasks");
+    let s = Script::default();
+    let core = core(&server, &dir, &s, false);
+    let ev = Arc::new(Events::default());
+    let live = core.open_live_page("page-1".into(), ev.clone()).unwrap();
+    wait_for("sync", || ev.syncs() == 1);
+    let id = live.create_box(10.0, 10.0, 300.0, 1.0).unwrap();
+    let tasks = core.clone().page_tasks("w1".into(), Some("page-1".into()));
+    let session = EditorSession::open_live(live.clone(), format!("box:{id}"), tasks).unwrap();
+    let before = s.seen().len();
+
+    // A task line: made in the workspace, on the page. The server gives it settings.
+    s.reply(200, task_json("?", "Buy milk", None, true));
+    assert!(session
+        .command("insertTask".into(), r#"{"title":"Buy milk"}"#.into())
+        .unwrap());
+    let first = session.state().focus_task_id.expect("the new task");
+    wait_for("the create", || {
+        s.done() && core.cached_task(first.clone()).is_some()
+    });
+
+    // Enter: the next task, then the first one's priority, due date and tags on it.
+    s.reply(200, task_json("?", "", None, false))
+        .reply(200, json!([]))
+        .reply(200, task_json("?", "", None, true));
+    assert!(session.key("Enter".into()));
+    let second = session.state().focus_task_id.expect("the next task");
+    assert_ne!(second, first);
+    assert!(
+        session.take_task_copies().is_empty(),
+        "the page store copies the settings itself"
+    );
+    wait_for("the create and the copy", || s.done());
+
+    // Tab: a subtask of the first.
+    s.reply(200, task_json("?", "", Some(&first), true));
+    assert!(session.key("Tab".into()));
+    assert_eq!(session.enclosing_tasks(), std::slice::from_ref(&first));
+    wait_for("the parent", || s.done());
+
+    let seen = s.seen()[before..].to_vec();
+    let path = |p: &str| format!("{}{p}", server.base);
+    assert_eq!(
+        seen,
+        [
+            format!("POST {}", path("/api/workspaces/w1/tasks")),
+            format!("POST {}", path("/api/workspaces/w1/tasks")),
+            format!("GET {}", path("/api/workspaces/w1/members")),
+            format!("PATCH {}", path(&format!("/api/tasks/{second}"))),
+            format!("PATCH {}", path(&format!("/api/tasks/{second}"))),
+        ]
+    );
+    let bodies: Vec<Value> = s
+        .bodies(&server.base)
+        .into_iter()
+        .filter(|(what, _)| what.contains("/tasks"))
+        .map(|(_, b)| b)
+        .collect();
+    let n = bodies.len();
+    assert_eq!(
+        (
+            bodies[n - 4]["id"].as_str(),
+            bodies[n - 4]["pageId"].as_str()
+        ),
+        (Some(first.as_str()), Some("page-1"))
+    );
+    assert_eq!(bodies[n - 3]["id"].as_str(), Some(second.as_str()));
+    assert_eq!(
+        bodies[n - 2],
+        json!({ "priority": 1, "dueDate": "2026-12-31", "tagIds": ["g1"] })
+    );
+    assert_eq!(bodies[n - 1], json!({ "parentId": first }));
+    assert_eq!(core.task_error(), None);
+    live.close();
 }

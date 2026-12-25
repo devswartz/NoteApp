@@ -705,6 +705,41 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception) { }
     }
 
+    /// <summary>The core's task store for a page's task lines, made in the page's workspace (parity gap 7: the same store as Apple and Android).</summary>
+    public N.TaskCallbacks? CorePageTasks(string pageId)
+    {
+        if (_disposed || _session.Preview || IsTrashedPage(pageId)) return null;
+        if ((WorkspaceOfPage(pageId) ?? _wsId) is not { } ws) return null;
+        try { return _session.Core.PageTasks(ws, pageId); }
+        catch (Exception) { return null; }
+    }
+
+    private int _pageTasksChange;
+
+    /// <summary>A box made, renamed, deleted or restored a task through the core's store: show the task list as the device's store has it now, then sync.
+    /// One read and one sync after the last of a run of changes (typing a title).</summary>
+    public async void PageTasksChanged(string pageId)
+    {
+        var mine = ++_pageTasksChange;
+        try
+        {
+            await Task.Delay(PageTaskRefresh.StoredAfterMs);
+            if (_disposed || mine != _pageTasksChange) return;
+            if ((WorkspaceOfPage(pageId) ?? _wsId) is { } ws)
+            {
+                await ReloadStored(ws, true);
+                if (_disposed) return;
+                Raise();
+            }
+            await Task.Delay(PageTaskRefresh.SyncAfterMs - PageTaskRefresh.StoredAfterMs);
+            if (_disposed || mine != _pageTasksChange) return;
+            // online the core stores a task once the server has answered: read again what a slow answer brought, then sync
+            if ((WorkspaceOfPage(pageId) ?? _wsId) is { } now) { await ReloadStored(now, true); if (_disposed) return; Raise(); }
+            _ = SyncNow(false);
+        }
+        catch (Exception) { }
+    }
+
     public async Task<string?> AddTask(NewTask t)
     {
         // a task on a page lands in the page's workspace; a standalone one in the chosen one (the single chip, else the default workspace)

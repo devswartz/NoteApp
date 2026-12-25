@@ -51,6 +51,12 @@ public interface INotesSource
     void CopyTaskSettings(string from, string to) { }
     /// <summary>The task line was removed from the box for good.</summary>
     void DeleteTask(string id);
+    /// <summary>The core's own task store for the task lines of a live page (<c>Core.PageTasks</c>, what Apple and Android give their editor sessions): it makes,
+    /// renames, deletes and restores the tasks itself, copies the settings on Enter and sends the parent on Tab. Null when the source has none (sample
+    /// data, a trashed page): the page then goes through <see cref="CreateTask"/>, <see cref="CopyTaskSettings"/> and <see cref="DeleteTask"/>.</summary>
+    Notivelo.Native.TaskCallbacks? CorePageTasks(string pageId) => null;
+    /// <summary>The page's task store (<see cref="CorePageTasks"/>) changed a task: the task list is read again. Called on the UI thread.</summary>
+    void PageTasksChanged(string pageId) { }
     /// <summary>Pages whose title contains the query, for the [[ menu (at most <paramref name="max"/>).</summary>
     IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max);
     /// <summary>People that can be mentioned with @ (the signed-in user until the workspace member list is exposed).</summary>

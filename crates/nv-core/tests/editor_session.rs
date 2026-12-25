@@ -444,8 +444,8 @@ fn tasks_go_through_the_callbacks() {
     );
 }
 
-/// Enter on a task line: with the app's own task store (no `Core::page_tasks` for the page, as on
-/// Windows) the session keeps "the new task takes the old one's settings" for the app to carry out.
+/// Enter on a task line: with the app's own task store (no `Core::page_tasks` for the page, as for
+/// sample data on Windows) the session keeps "the new task takes the old one's settings" for the app to carry out.
 #[test]
 fn enter_on_a_task_leaves_the_settings_copy_for_an_app_with_its_own_store() {
     let (s, tasks) = open(page("canvas-boxes"), "box:a");
