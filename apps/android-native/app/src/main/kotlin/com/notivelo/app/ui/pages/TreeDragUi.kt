@@ -31,6 +31,7 @@ class TreeDragState(private val slopPx: Float = 12f) {
         private set
     var hit by mutableStateOf<DropHit?>(null)
         private set
+    private var pointerX = 0f
     private var pointerY = 0f
     private var startY = 0f
     private var moved = false
@@ -66,17 +67,19 @@ class TreeDragState(private val slopPx: Float = 12f) {
         if (dragging == (kind to id)) cancel()
     }
 
-    fun start(kind: NodeKind, id: String, localY: Float) {
+    fun start(kind: NodeKind, id: String, localY: Float, localX: Float = 0f) {
         val r = bounds[key(kind, id)] ?: return
         dragging = kind to id
+        pointerX = r.left + localX
         pointerY = r.top + localY
         startY = pointerY
         moved = false
         update()
     }
 
-    fun move(dy: Float) {
+    fun move(dy: Float, dx: Float = 0f) {
         if (dragging == null) return
+        pointerX += dx
         pointerY += dy
         if (kotlin.math.abs(pointerY - startY) > slopPx) moved = true
         update()
@@ -85,6 +88,13 @@ class TreeDragState(private val slopPx: Float = 12f) {
     private fun update() {
         val (dk, did) = dragging ?: return
         val fav = favourites
+        // Beside the tree (a tablet: over the pages panel or the page): nothing is a drop target there, so no row stays
+        // marked and letting go moves nothing (the web clears the highlight when the pointer leaves the pane).
+        if (outsideTree()) {
+            overFavourites = false
+            hit = null
+            return
+        }
         overFavourites = dk == NodeKind.Page && fav != null && pointerY >= fav.top && pointerY < fav.bottom
         if (overFavourites) {
             hit = null
@@ -97,6 +107,13 @@ class TreeDragState(private val slopPx: Float = 12f) {
             val kind = NodeKind.valueOf(it.key.substringBefore(':'))
             DropHit(kind, it.key.substringAfter(':'), TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom))
         }
+    }
+
+    /** The pointer is left or right of every row of the tree (and of the Favourites heading). */
+    private fun outsideTree(): Boolean {
+        val rows = bounds.values + listOfNotNull(favourites)
+        if (rows.isEmpty()) return false
+        return pointerX < rows.minOf { it.left } || pointerX >= rows.maxOf { it.right }
     }
 
     /** Let go: the move the drop makes (done through [onMove]), or [onTap] when the finger never moved (the row's menu). */
@@ -127,8 +144,8 @@ fun Modifier.treeDrag(drag: TreeDragState?, kind: NodeKind, id: String, onMenu: 
         .onGloballyPositioned { drag.register(kind, id, it.boundsInRoot()) }
         .pointerInput(kind, id) {
             detectDragGesturesAfterLongPress(
-                onDragStart = { o: Offset -> drag.start(kind, id, o.y) },
-                onDrag = { change, amount -> change.consume(); drag.move(amount.y) },
+                onDragStart = { o: Offset -> drag.start(kind, id, o.y, o.x) },
+                onDrag = { change, amount -> change.consume(); drag.move(amount.y, amount.x) },
                 onDragEnd = { drag.end(onMenu) },
                 onDragCancel = { drag.cancel() },
             )
