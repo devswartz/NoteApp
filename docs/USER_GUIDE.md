@@ -188,7 +188,6 @@ Generated from the app's command registry (the `?` overlay). ⌘ = Ctrl on Windo
 | Team | G E |
 | All Tasks | G A |
 | List / Calendar | G C |
-| Completed | G D |
 | Notes | G N |
 | Settings | G S |
 
