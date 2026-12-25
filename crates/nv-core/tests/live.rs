@@ -586,7 +586,16 @@ fn a_live_box_with_the_page_store_copies_settings_on_enter_and_sends_the_parent_
     assert_eq!(bodies[n - 3]["id"].as_str(), Some(second.as_str()));
     assert_eq!(
         bodies[n - 2],
-        json!({ "priority": 1, "dueDate": "2026-12-31", "tagIds": ["g1"] })
+        json!({ "priority": 1, "dueDate": "2026-12-31", "tagIds": ["g1"], "assigneeId": null }),
+        "the first task has no assignee, so the new one (made assigned to the person typing) gets none"
+    );
+    assert_eq!(
+        (
+            bodies[n - 4]["assigneeId"].as_str(),
+            bodies[n - 3]["assigneeId"].as_str()
+        ),
+        (Some("u1"), Some("u1")),
+        "new task lines are assigned to the person typing"
     );
     assert_eq!(bodies[n - 1], json!({ "parentId": first }));
     assert_eq!(core.task_error(), None);
