@@ -46,6 +46,9 @@ public interface INotesSource
     string? UserId { get; }
     /// <summary>A task made from a box line (Ctrl+Enter, the Task button, the slash menu): the editor chose its id and wants it created in the workspace, on this page.</summary>
     void CreateTask(string id, string title, bool done, string? pageId);
+    /// <summary>Enter on a task line made task <paramref name="to"/>: it takes the settings of the task above it, <paramref name="from"/> (assignee, tags, team, priority,
+    /// due date and time; the core's rule, as on the web). Called after <see cref="CreateTask"/> for <paramref name="to"/>.</summary>
+    void CopyTaskSettings(string from, string to) { }
     /// <summary>The task line was removed from the box for good.</summary>
     void DeleteTask(string id);
     /// <summary>Pages whose title contains the query, for the [[ menu (at most <paramref name="max"/>).</summary>

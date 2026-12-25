@@ -444,6 +444,31 @@ fn tasks_go_through_the_callbacks() {
     );
 }
 
+/// Enter on a task line: with the app's own task store (no `Core::page_tasks` for the page, as on
+/// Windows) the session keeps "the new task takes the old one's settings" for the app to carry out.
+#[test]
+fn enter_on_a_task_leaves_the_settings_copy_for_an_app_with_its_own_store() {
+    let (s, tasks) = open(page("canvas-boxes"), "box:a");
+    assert!(s
+        .command("insertTask".into(), r#"{"title":"Buy milk"}"#.into())
+        .unwrap());
+    assert!(s.take_task_copies().is_empty(), "a new task copies nothing");
+    assert_eq!(s.state().focus_task_id.as_deref(), Some("task-0"));
+    assert!(s.key("Enter".into()));
+    assert_eq!(
+        tasks.log.lock().unwrap().last().unwrap(),
+        "create task-1 \"\" false"
+    );
+    assert_eq!(
+        s.take_task_copies(),
+        [nv_core::TaskSettingsCopy {
+            from: "task-0".into(),
+            to: "task-1".into()
+        }]
+    );
+    assert!(s.take_task_copies().is_empty(), "taken once");
+}
+
 /// "Show completed tasks" off: the app names the task lines it hides, and Tab goes past them.
 #[test]
 fn tab_passes_the_hidden_tasks_the_app_names() {
