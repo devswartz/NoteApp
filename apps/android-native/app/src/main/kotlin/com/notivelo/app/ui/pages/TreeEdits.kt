@@ -201,6 +201,10 @@ interface PagesActions {
     fun removeLock(pageId: String, password: String) {}
     fun unlockNotes(password: String) {}
 
+    /** "Copy link": the page's web address (null with no workspace), and the "Link copied" notice once it is on the clipboard. */
+    fun pageLink(pageId: String): String? = null
+    fun linkCopied() {}
+
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}
 
