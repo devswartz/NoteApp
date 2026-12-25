@@ -56,7 +56,7 @@ internal static class WorkspaceIcons
         var root = new StackPanel { Spacing = 10 };
         AutomationProperties.SetAutomationId(root, "ws-icon-picker");
         var icons = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 44, ItemHeight = 44 };   // wraps, as the web's grid does
-        AutomationProperties.SetName(icons, WorkspaceLookRules.Title);
+        AutomationProperties.SetName(icons, L10n.WorkspaceIconTitle);
         var entry = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed };
         var colors = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 34, ItemHeight = 34 };
         AutomationProperties.SetName(colors, "Colour");
@@ -100,7 +100,7 @@ internal static class WorkspaceIcons
                         new Icon("smile-plus", 16, b("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                     },
                 };
-            icons.Children.Add(Option(emojiChild, emoji is not null, WorkspaceLookRules.EmojiButton, "ws-icon-emoji", () => { emojiOpen = true; Draw(); }));
+            icons.Children.Add(Option(emojiChild, emoji is not null, L10n.WorkspaceIconEmoji, "ws-icon-emoji", () => { emojiOpen = true; Draw(); }));
             entry.Visibility = emojiOpen && enabled ? Visibility.Visible : Visibility.Collapsed;
 
             colors.Children.Clear();
@@ -113,7 +113,7 @@ internal static class WorkspaceIcons
             var dot = new Grid { Width = 24, Height = 24 };
             dot.Children.Add(new Ellipse { Fill = hex is null ? b("BgHover") : Ui.Hex(hex), Stroke = hex is null ? b("Border") : null, StrokeThickness = hex is null ? 1 : 0 });
             if (on) dot.Children.Add(new Icon("check", 13, hex is null ? b("Text2") : new SolidColorBrush(Microsoft.UI.Colors.White)) { StrokeUnits = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-            var name = hex is null ? WorkspaceLookRules.NoColor : "Colour " + hex;
+            var name = hex is null ? L10n.WorkspaceIconNoColour : L10n.WorkspaceIconColour + " " + hex;
             var btn = new Button
             {
                 Style = Ui.Style("GhostButtonStyle"), Width = 30, Height = 30, Padding = new Thickness(0), CornerRadius = new CornerRadius(15), Content = dot, IsEnabled = enabled, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
@@ -126,17 +126,17 @@ internal static class WorkspaceIcons
             return btn;
         }
 
-        var input = new TextBox { Width = 220, Height = 34, FontSize = 14, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), PlaceholderText = WorkspaceLookRules.EmojiPlaceholder, HorizontalAlignment = HorizontalAlignment.Left, MaxLength = 32 };
+        var input = new TextBox { Width = 220, Height = 34, FontSize = 14, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), PlaceholderText = L10n.WorkspaceIconEmojiPlaceholder, HorizontalAlignment = HorizontalAlignment.Left, MaxLength = 32 };
         AutomationProperties.SetAutomationId(input, "ws-icon-emoji-input");
         AutomationProperties.SetName(input, "Emoji");
-        var note = Ui.Text(WorkspaceLookRules.EmojiHint, 12, b("TextMuted"));
+        var note = Ui.Text(L10n.WorkspaceIconEmojiHintWindows, 12, b("TextMuted"));
         AutomationProperties.SetAutomationId(note, "ws-icon-emoji-note");
         input.TextChanged += (_, _) =>
         {
             var typed = input.Text.Trim();
-            if (typed.Length == 0) { note.Text = WorkspaceLookRules.EmojiHint; note.Foreground = b("TextMuted"); return; }
-            if (emojiIcon(typed) is not { } icon) { note.Text = WorkspaceLookRules.EmojiError; note.Foreground = b("Danger"); return; }
-            note.Text = WorkspaceLookRules.EmojiHint; note.Foreground = b("TextMuted");
+            if (typed.Length == 0) { note.Text = L10n.WorkspaceIconEmojiHintWindows; note.Foreground = b("TextMuted"); return; }
+            if (emojiIcon(typed) is not { } icon) { note.Text = L10n.WorkspaceIconEmojiError; note.Foreground = b("Danger"); return; }
+            note.Text = L10n.WorkspaceIconEmojiHintWindows; note.Foreground = b("TextMuted");
             if (icon != look.Icon) Set(look with { Icon = icon });
         };
         entry.Children.Add(input);

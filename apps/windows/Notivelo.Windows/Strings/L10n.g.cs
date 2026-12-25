@@ -513,4 +513,16 @@ public static class L10n
     public static string WindowsTasksWorkspacesOfView(object names) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_workspacesOfView", "Workspaces: {0}"), names);
     public static string WorkspaceRemovedNotice(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNotice", "You no longer have access to “{0}”."), name);
     public static string WorkspaceRemovedNoticeDropped(object name, object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNoticeDropped", "You no longer have access to “{0}”. {1} unsent changes there were discarded."), name, count);
+    public static string WorkspaceIconColour => Get("workspaceIcon_colour", "Colour");
+    public static string WorkspaceIconEmoji => Get("workspaceIcon_emoji", "Emoji…");
+    public static string WorkspaceIconEmojiError => Get("workspaceIcon_emojiError", "One emoji, please");
+    public static string WorkspaceIconEmojiHintMac => Get("workspaceIcon_emojiHintMac", "Ctrl + ⌘ + Space opens the emoji picker");
+    public static string WorkspaceIconEmojiHintWindows => Get("workspaceIcon_emojiHintWindows", "Win + . opens the emoji picker");
+    public static string WorkspaceIconEmojiPlaceholder => Get("workspaceIcon_emojiPlaceholder", "Type or paste an emoji");
+    public static string WorkspaceIconHelp => Get("workspaceIcon_help", "Shown wherever this workspace is named, so it never looks like a notebook.");
+    public static string WorkspaceIconHelpLocked => Get("workspaceIcon_helpLocked", "Only owners and admins can change it.");
+    public static string WorkspaceIconNoColour => Get("workspaceIcon_noColour", "No colour");
+    public static string WorkspaceIconTitle => Get("workspaceIcon_title", "Icon");
+    public static string WorkspacesMoveDown => Get("workspaces_moveDown", "Move down");
+    public static string WorkspacesMoveUp => Get("workspaces_moveUp", "Move up");
 }

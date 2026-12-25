@@ -114,8 +114,8 @@ internal sealed partial class SettingsView
                 var up = WorkspaceLookRules.CanMoveUp(order, wsId);
                 var down = WorkspaceLookRules.CanMoveDown(order, wsId);
                 if (up || down) items.Add(MenuEntry.Sep());
-                if (up) items.Add(new("Move up", "arrow-up", () => MoveWorkspace(wsId, -1), Id: "ws-move-up"));
-                if (down) items.Add(new("Move down", "arrow-down", () => MoveWorkspace(wsId, 1), Id: "ws-move-down"));
+                if (up) items.Add(new(L10n.WorkspacesMoveUp, "arrow-up", () => MoveWorkspace(wsId, -1), Id: "ws-move-up"));
+                if (down) items.Add(new(L10n.WorkspacesMoveDown, "arrow-down", () => MoveWorkspace(wsId, 1), Id: "ws-move-down"));
                 items.AddRange(new MenuEntry[]
                 {
                     MenuEntry.Sep(),

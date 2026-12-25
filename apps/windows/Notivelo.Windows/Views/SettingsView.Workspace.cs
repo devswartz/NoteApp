@@ -85,8 +85,8 @@ internal sealed partial class SettingsView
         rename.Click += (_, _) => Go();
         name.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter) { e.Handled = true; Go(); } };
         // the icon and colour (the web's "Icon" setting): owners and admins pick, everyone else sees it
-        card.Children.Add(Ui.Text(WorkspaceLookRules.Title, 13, B("Text"), 600).With(t => t.Margin = new Thickness(0, 4, 0, -8)));
-        card.Children.Add(Sentence(admin ? WorkspaceLookRules.Help : WorkspaceLookRules.HelpLocked, "ws-icon-help"));
+        card.Children.Add(Ui.Text(L10n.WorkspaceIconTitle, 13, B("Text"), 600).With(t => t.Margin = new Thickness(0, 4, 0, -8)));
+        card.Children.Add(Sentence(admin ? L10n.WorkspaceIconHelp : L10n.WorkspaceIconHelpLocked, "ws-icon-help"));
         card.Children.Add(WorkspaceIcons.Picker(focused is not null && _source.WorkspaceLooks.TryGetValue(focused, out var had) ? had : null, admin && focused is not null, B, _source.WorkspaceEmojiIcon, async look =>
         {
             if (focused is null) return;

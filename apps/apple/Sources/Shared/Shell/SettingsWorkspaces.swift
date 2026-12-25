@@ -174,8 +174,8 @@ private struct WorkspaceListRow: View {
             }
             // Your own order, as the web's row menu: after Trash, only where the row can move.
             if ids.count > 1 { Divider() }
-            if WorkspaceIconRules.canMoveUp(index: index, count: ids.count) { Button("Move up") { move(ids, -1) } }
-            if WorkspaceIconRules.canMoveDown(index: index, count: ids.count) { Button("Move down") { move(ids, 1) } }
+            if WorkspaceIconRules.canMoveUp(index: index, count: ids.count) { Button(L10n.workspacesMoveUp) { move(ids, -1) } }
+            if WorkspaceIconRules.canMoveDown(index: index, count: ids.count) { Button(L10n.workspacesMoveDown) { move(ids, 1) } }
             if ids.count > 1 && workspace.role != "owner" { Divider() }
             if workspace.role != "owner" {
                 Button("Leave workspace", role: .destructive) {

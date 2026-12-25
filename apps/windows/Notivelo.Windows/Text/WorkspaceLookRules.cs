@@ -25,14 +25,6 @@ public static class WorkspaceLookRules
     /// <summary>The tile's proportions: corner radius, glyph and emoji as a share of its edge; the colour's share in the fill and the border.</summary>
     public const double Corner = 0.28, GlyphShare = 0.62, EmojiShare = 0.66, Fill = 0.16, EmojiFill = 0.18, Edge = 0.30, Stroke = 2.1;
 
-    public const string Title = "Icon";
-    public const string Help = "Shown wherever this workspace is named, so it never looks like a notebook.";
-    public const string HelpLocked = "Only owners and admins can change it.";
-    public const string EmojiButton = "Emoji…";
-    public const string EmojiPlaceholder = "Type or paste an emoji";
-    public const string EmojiError = "One emoji, please";
-    public const string EmojiHint = "Win + . opens the emoji picker";
-    public const string NoColor = "No colour";
 
     /// <summary>The emoji of an "emoji:…" icon, null for a preset.</summary>
     public static string? Emoji(string? icon) =>

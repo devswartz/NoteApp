@@ -131,7 +131,7 @@ struct WorkspaceIconPicker: View {
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Icon")
+            .accessibilityLabel(L10n.workspaceIconTitle)
             if emojiOpen && !disabled { emojiField(p) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
@@ -147,7 +147,7 @@ struct WorkspaceIconPicker: View {
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Colour")
+            .accessibilityLabel(L10n.workspaceIconColour)
         }
         .opacity(disabled ? 0.6 : 1)
         .disabled(disabled)
@@ -181,7 +181,7 @@ struct WorkspaceIconPicker: View {
     }
 
     private func emojiButton(_ p: Palette) -> some View {
-        option(emoji != nil, "Emoji…", p, { emojiOpen = true }) {
+        option(emoji != nil, L10n.workspaceIconEmoji, p, { emojiOpen = true }) {
             if emoji != nil {
                 WorkspaceIcon(icon: icon, color: color, 28, p)
             } else {
@@ -195,7 +195,7 @@ struct WorkspaceIconPicker: View {
 
     private func emojiField(_ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("", text: $typed, prompt: Text("Type or paste an emoji").foregroundStyle(p.textPlaceholder.color))
+            TextField("", text: $typed, prompt: Text(L10n.workspaceIconEmojiPlaceholder).foregroundStyle(p.textPlaceholder.color))
                 .textFieldStyle(.plain)
                 .font(.web(18))
                 .foregroundStyle(p.text.color)
@@ -204,15 +204,15 @@ struct WorkspaceIconPicker: View {
                 .frame(maxWidth: 220)
                 .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
-                .accessibilityLabel("Emoji")
+                .accessibilityLabel(L10n.workspaceIconEmoji)
                 .onChange(of: typed) { _, new in
                     if let stored = workspaceEmojiIcon(text: new), stored != icon { pick(stored, color) }
                 }
             if !typed.isEmpty && !typedOk {
-                Text("One emoji, please").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                Text(L10n.workspaceIconEmojiError).font(.web(12.5)).foregroundStyle(p.textMuted.color)
             } else {
                 #if os(macOS)
-                Text("Ctrl + ⌘ + Space opens the emoji picker").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                Text(L10n.workspaceIconEmojiHintMac).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                 #endif
             }
         }
@@ -236,11 +236,11 @@ struct WorkspaceIconPicker: View {
     }
 
     private func noColour(_ p: Palette) -> some View {
-        dot(color == nil, "No colour", p.bgHover.color, p.border.color, p.text2.color, p) { pick(icon, nil) }
+        dot(color == nil, L10n.workspaceIconNoColour, p.bgHover.color, p.border.color, p.text2.color, p) { pick(icon, nil) }
     }
 
     private func swatch(_ hex: String, _ p: Palette) -> some View {
-        dot(color?.lowercased() == hex, "Colour \(hex)", PlatformColor(css: hex).color, Color.black.opacity(0.12), Color.white, p) { pick(icon, hex) }
+        dot(color?.lowercased() == hex, "\(L10n.workspaceIconColour) \(hex)", PlatformColor(css: hex).color, Color.black.opacity(0.12), Color.white, p) { pick(icon, hex) }
     }
 }
 
@@ -255,8 +255,8 @@ struct WorkspaceIconSettings: View {
 
     var body: some View {
         let look = workspace.flatMap { WorkspaceLookStore.shared.looks[$0.id] }
-        SettingsCard(title: "Icon", detail: admin ? "Shown wherever this workspace is named, so it never looks like a notebook."
-            : "Only owners and admins can change it.") {
+        SettingsCard(title: L10n.workspaceIconTitle, detail: admin ? L10n.workspaceIconHelp
+            : L10n.workspaceIconHelpLocked) {
             VStack(alignment: .leading, spacing: 8) {
                 WorkspaceIconPicker(icon: look?.icon, color: look?.iconColor, disabled: !admin) { icon, color in save(icon, color) }
                     // An emoji set on another device opens the emoji field here too.
