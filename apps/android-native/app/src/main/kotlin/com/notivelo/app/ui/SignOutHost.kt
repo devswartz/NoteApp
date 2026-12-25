@@ -16,7 +16,8 @@ internal fun SignOutHost(step: SigningOut?, actions: ShellActions, modifier: Mod
         SigningOut.Syncing -> NotYetToast(stringResource(R.string.signOut_syncing), onDismiss = {}, modifier = modifier)
         is SigningOut.Unsynced -> ConfirmDialog(
             title = if (step.count == 1) stringResource(R.string.signOut_unsynced_titleOne) else stringResource(R.string.signOut_unsynced_title, step.count.toString()),
-            message = stringResource(R.string.signOut_unsynced_message),
+            message = stringResource(R.string.signOut_unsynced_message) +
+                if (step.locked) " " + stringResource(R.string.signOut_unsynced_locked) else "",
             confirmLabel = stringResource(R.string.signOut_unsynced_confirm),
             danger = true,
             onConfirm = actions::confirmSignOut,

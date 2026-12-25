@@ -315,6 +315,7 @@
     <string name="signIn_withCore">Sign in with %1$s</string>
     <string name="signOut_syncing" formatted="false">Syncing your changes…</string>
     <string name="signOut_unsynced_confirm" formatted="false">Sign out</string>
+    <string name="signOut_unsynced_locked" formatted="false">Changes on locked pages can’t be kept and will be lost.</string>
     <string name="signOut_unsynced_message" formatted="false">Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.</string>
     <string name="signOut_unsynced_title">You have %1$s unsynced changes</string>
     <string name="signOut_unsynced_titleOne" formatted="false">You have 1 unsynced change</string>

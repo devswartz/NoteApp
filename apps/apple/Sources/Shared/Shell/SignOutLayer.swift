@@ -13,10 +13,10 @@ struct SignOutLayer: View {
                 switch step {
                 case .syncing:
                     toast.frame(width: width, height: height, alignment: .bottom).allowsHitTesting(false)
-                case let .unsynced(count):
+                case let .unsynced(count, locked):
                     ZStack(alignment: .top) {
                         theme.chrome.bgOverlay.color.contentShape(Rectangle()).onTapGesture { session.cancelSignOut() }
-                        card(count, width: min(400, width - 32)).padding(.top, height * 0.12)
+                        card(count, locked: locked, width: min(400, width - 32)).padding(.top, height * 0.12)
                     }
                     .frame(width: width, height: height)
                     .coversCanvas()
@@ -34,9 +34,9 @@ struct SignOutLayer: View {
             .padding(.bottom, 20)
     }
 
-    private func card(_ count: Int, width: CGFloat) -> some View {
+    private func card(_ count: Int, locked: Bool, width: CGFloat) -> some View {
         DialogCard(title: count == 1 ? L10n.signOutUnsyncedTitleOne : L10n.signOutUnsyncedTitle(n: count),
-                   description: L10n.signOutUnsyncedMessage, width: width, close: { session.cancelSignOut() }, hasBody: false) {
+                   description: L10n.signOutUnsyncedMessage + (locked ? " " + L10n.signOutUnsyncedLocked : ""), width: width, close: { session.cancelSignOut() }, hasBody: false) {
             EmptyView()
         } foot: {
             DialogButton(title: L10n.commonCancel) { session.cancelSignOut() }

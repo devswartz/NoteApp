@@ -252,7 +252,7 @@ class AppViewModel(
             _state.update { it.copy(signingOut = null) }
             // The session ended meanwhile (or someone else signed in).
             if (_state.value.phase != Phase.SignedIn || _state.value.user?.id != user) return@launch
-            if (left > 0) _state.update { it.copy(signingOut = SigningOut.Unsynced(left)) } else endSignIn()
+            if (left.count > 0) _state.update { it.copy(signingOut = SigningOut.Unsynced(left.count, left.locked)) } else endSignIn()
         }
     }
 

@@ -339,6 +339,7 @@ public static class L10n
     public static string SignInWithCore(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("signIn_withCore", "Sign in with {0}"), name);
     public static string SignOutSyncing => Get("signOut_syncing", "Syncing your changes…");
     public static string SignOutUnsyncedConfirm => Get("signOut_unsynced_confirm", "Sign out");
+    public static string SignOutUnsyncedLocked => Get("signOut_unsynced_locked", "Changes on locked pages can’t be kept and will be lost.");
     public static string SignOutUnsyncedMessage => Get("signOut_unsynced_message", "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.");
     public static string SignOutUnsyncedTitle(object n) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("signOut_unsynced_title", "You have {0} unsynced changes"), n);
     public static string SignOutUnsyncedTitleOne => Get("signOut_unsynced_titleOne", "You have 1 unsynced change");

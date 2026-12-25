@@ -348,6 +348,8 @@ struct Inner {
     control: Vec<Vec<u8>>,
     /// Updates in the thread's queue (not yet confirmed).
     queued: usize,
+    /// Those of `queued` the outbox didn't keep: they are in memory only.
+    unkept: usize,
 }
 
 impl Shared {
@@ -577,6 +579,13 @@ impl LiveDoc {
     pub fn unconfirmed(&self) -> usize {
         let i = self.shared.lock();
         i.queued + i.fresh.len()
+    }
+
+    /// Unconfirmed local edits that are in memory only: those the outbox refused (or there is
+    /// no outbox), and those the thread hasn't offered it yet. They are lost when this closes.
+    pub fn unkept(&self) -> (usize, usize) {
+        let i = self.shared.lock();
+        (i.unkept, i.fresh.len())
     }
 
     /// Stop: close the socket (or stop waiting to reconnect) and end the thread. Returns
@@ -834,6 +843,8 @@ impl Worker {
             let mut i = self.shared.lock();
             // Counted as queued at once, so `unconfirmed()` never misses them.
             i.queued += i.fresh.len();
+            // And as not kept until the outbox has answered, so `unkept()` never misses them either.
+            i.unkept += i.fresh.len();
             std::mem::take(&mut i.fresh)
         };
         if fresh.is_empty() {
@@ -851,6 +862,15 @@ impl Worker {
             });
             self.next_seq += 1;
         }
+        self.count_queue();
+    }
+
+    /// Tell `unconfirmed()` and `unkept()` what the queue holds now.
+    fn count_queue(&self) {
+        let unkept = self.queue.iter().filter(|e| e.key.is_none()).count();
+        let mut i = self.shared.lock();
+        i.queued = self.queue.len();
+        i.unkept = unkept;
     }
 
     /// The server has every edit up to `seq`.
@@ -862,7 +882,7 @@ impl Worker {
         if let (Some(o), false) = (&self.outbox, keys.is_empty()) {
             o.confirmed(&keys);
         }
-        self.shared.lock().queued = self.queue.len();
+        self.count_queue();
     }
 
     /// One connection, until it ends. Returns whether it synced, and how it ended.

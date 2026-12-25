@@ -217,6 +217,20 @@ class AppViewModelTest {
     }
 
     @Test
+    fun signOutWithUnsentEditsOnALockedPageSaysTheyWillBeLost() {
+        store.refreshToken = "t"
+        backend.pending = 1
+        backend.lockedLeft = true
+        val vm = model()
+        vm.signOut()
+        assertEquals(SigningOut.Unsynced(1, locked = true), vm.state.value.signingOut)
+        assertFalse(backend.signedOut)
+
+        vm.confirmSignOut()
+        assertTrue(backend.signedOut)
+    }
+
+    @Test
     fun signOutWithUnsentChangesAsksFirst() {
         store.refreshToken = "t"
         backend.pending = 2

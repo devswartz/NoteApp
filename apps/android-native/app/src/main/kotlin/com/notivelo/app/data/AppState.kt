@@ -79,7 +79,8 @@ data class SearchState(val query: String = "", val results: SearchResults? = nul
 /** Where signing out with unsent changes stands: sending them, or asking about the ones that could not be sent. */
 sealed interface SigningOut {
     data object Syncing : SigningOut
-    data class Unsynced(val count: Int) : SigningOut
+    /** [locked]: some of them are edits on an unlocked locked page, which the device can't keep: signing out loses those. */
+    data class Unsynced(val count: Int, val locked: Boolean = false) : SigningOut
 }
 
 /** Everything the screens show, in one value; [AppViewModel] is the only writer. */

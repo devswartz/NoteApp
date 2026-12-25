@@ -391,6 +391,7 @@ enum L10n {
     }
     static var signOutSyncing: String { NSLocalizedString("signOut.syncing", value: "Syncing your changes…", comment: "") }
     static var signOutUnsyncedConfirm: String { NSLocalizedString("signOut.unsynced.confirm", value: "Sign out", comment: "") }
+    static var signOutUnsyncedLocked: String { NSLocalizedString("signOut.unsynced.locked", value: "Changes on locked pages can’t be kept and will be lost.", comment: "") }
     static var signOutUnsyncedMessage: String { NSLocalizedString("signOut.unsynced.message", value: "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.", comment: "") }
     static func signOutUnsyncedTitle(n: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("signOut.unsynced.title", value: "You have %1$@ unsynced changes", comment: ""), n.description)

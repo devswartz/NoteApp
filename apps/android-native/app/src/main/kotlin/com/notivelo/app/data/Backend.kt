@@ -455,8 +455,11 @@ interface Backend {
     fun isOffline(): Boolean = false
     fun pendingChanges(): Int = 0
 
-    /** Before [signOut]: try to send what is waiting, for a few seconds at most, and answer how many changes are still unsent (they are kept for this account). */
-    fun prepareSignOut(): Int = pendingChanges()
+    /**
+     * Before [signOut], with the open page still open: try to send what is waiting, for a few seconds at most, and answer what
+     * is still unsent. It is kept for this account, except edits on an unlocked locked page ([Unsent.locked]): those are lost.
+     */
+    fun prepareSignOut(): Unsent = Unsent(pendingChanges())
 
     /** The node was made offline and the server does not know it yet: don't open it live, share or lock it. */
     fun isLocalNode(nodeId: String): Boolean = false
@@ -538,6 +541,9 @@ interface Backend {
 const val NO_TASK_MODEL = "This server can't move or copy tasks yet."
 
 /** What a sync did (the core's `SyncSummary`, in the app's terms). */
+/** What signing out would leave unsent: [count] changes; [locked] when some are edits on a locked page, which can't be kept. */
+data class Unsent(val count: Int, val locked: Boolean = false)
+
 data class SyncResult(
     val treeChanged: Boolean = false,
     val tasksChanged: Boolean = false,
@@ -1081,7 +1087,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun resyncWorkspace(workspaceId: String): SyncResult = call { current().resyncWorkspace(workspaceId).toResult() }
     override fun isOffline(): Boolean = core?.isOffline() ?: false
     override fun pendingChanges(): Int = core?.pendingChanges()?.total?.toInt() ?: 0
-    override fun prepareSignOut(): Int = core?.prepareSignOut(8_000u)?.total?.toInt() ?: 0
+    override fun prepareSignOut(): Unsent =
+        core?.prepareSignOut(8_000u)?.let { Unsent(it.total.toInt(), it.unkeptPages.isNotEmpty()) } ?: Unsent(0)
     override fun isLocalNode(nodeId: String): Boolean = core?.isLocalNode(nodeId) ?: false
     override fun flushPageEdits(pageId: String): Boolean = call { current().flushPageEdits(pageId, 15_000u) }
     override fun treeAfterWrite(workspaceId: String): Tree = core?.cachedTree(workspaceId) ?: tree(workspaceId)
