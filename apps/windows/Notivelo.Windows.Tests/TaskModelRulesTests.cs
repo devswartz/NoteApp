@@ -26,6 +26,8 @@ public class TaskModelRulesTests
     [InlineData("detached", 1, false, "Task taken off its page")]
     [InlineData("detached", 2, false, "2 tasks taken off their pages")]
     [InlineData("duplicated", 2, false, "2 tasks copied")]
+    [InlineData("recreated", 1, false, "Pasted a new task (the originals aren’t in this account)")]
+    [InlineData("recreated", 3, true, "Pasted 3 new tasks (the originals aren’t in this account) · will sync when online")]
     public void Paste_toasts(string kind, int n, bool queued, string said) => Assert.Equal(said, NoteTaskPicks.PasteSaid(kind, n, queued, Array.Empty<string>()));
 
     [Fact]

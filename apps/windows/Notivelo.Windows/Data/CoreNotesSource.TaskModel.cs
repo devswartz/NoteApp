@@ -37,9 +37,11 @@ internal sealed partial class CoreNotesSource
     {
         try
         {
-            var r = await _session.CallAsync(c => c.PasteTaskClip(clip, to));
+            // the workspace in hand: where tasks copied in another account are made anew when there is no page (the Tasks view)
+            var ws = _wsId;
+            var r = await _session.CallAsync(c => c.PasteTaskClipIn(clip, to, ws));
             await AfterTaskChange(r.Result, null);
-            var kind = r.Kind switch { N.TaskPasteKind.Moved => "moved", N.TaskPasteKind.Duplicated => "duplicated", N.TaskPasteKind.Detached => "detached", _ => "linked" };
+            var kind = r.Kind switch { N.TaskPasteKind.Moved => "moved", N.TaskPasteKind.Duplicated => "duplicated", N.TaskPasteKind.Detached => "detached", N.TaskPasteKind.Recreated => "recreated", _ => "linked" };
             return new TaskOutcome(null, r.Result.Undo, r.Result.Queued, r.Result.Changes, kind, r.TaskIds);
         }
         catch (Exception e) { return Failed(e); }

@@ -106,6 +106,8 @@ object TaskModelRules {
             TaskPasteKind.MOVED -> "${what(n)} moved"
             TaskPasteKind.DETACHED -> "${what(n)} taken off ${if (n == 1) "its page" else "their pages"}"
             TaskPasteKind.DUPLICATED -> "${what(n)} copied"
+            // cut or copied in another account: new tasks from what was copied (the web's recreate)
+            TaskPasteKind.RECREATED -> "Pasted ${if (n == 1) "a new task" else "$n new tasks"} (the originals aren’t in this account)"
             TaskPasteKind.LINKED -> return ""
         }
         return text + tail(r)
@@ -210,11 +212,13 @@ class TaskModelController(
             linked(clip.taskIds)
             return
         }
+        // the workspace in hand: where tasks copied in another account are made anew when there is no page (the Tasks view)
+        val ws = state.value.newTaskWorkspaceId
         scope.launch {
             try {
-                val r = withContext(io) { backend.pasteTaskClip(clip, to) }
+                val r = withContext(io) { backend.pasteTaskClip(clip, to, ws) }
                 if (r.kind == TaskPasteKind.MOVED || r.kind == TaskPasteKind.DETACHED) set { it.copy(cut = emptySet()) }
-                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo) { backend.pasteTaskClip(clip, to).result.undo }
+                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo) { backend.pasteTaskClip(clip, to, ws).result.undo }
             } catch (e: BackendError) {
                 fail(e)
             }
