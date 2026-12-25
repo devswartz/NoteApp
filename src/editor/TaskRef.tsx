@@ -3,7 +3,7 @@
 // the app store, so it stays in sync with the Tasks dashboard everywhere.
 import { Extension, Node, mergeAttributes, type Editor, type JSONContent } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -287,6 +287,41 @@ function refocusTitle(view: EditorView, taskId: string, caret: number) {
 }
 
 /**
+ * Backspace (-1) at a line's start or Delete (1) at its end, with a hidden completed task next to the line. Left to the
+ * editor, the key selects that task and the next press deletes it: a task nobody can see. Here the key acts on the lines
+ * on screen: Backspace takes an empty line away and goes to the shown line above (the title, for a task's note line with
+ * only hidden lines above it); otherwise it does nothing.
+ */
+function besideHiddenTask(editor: Editor, dir: -1 | 1): boolean {
+  const { state, view } = editor;
+  const { $from, empty } = state.selection;
+  if (!empty || !editor.isEditable || !$from.parent.isTextblock || $from.depth < 1) return false;
+  if ($from.parentOffset !== (dir === -1 ? 0 : $from.parent.content.size)) return false;
+  const hidden = hiddenIn(view);
+  const $line = state.doc.resolve($from.before());
+  const i = $line.index() + dir;
+  if (i < 0 || i >= $line.parent.childCount) return false;
+  const next = $line.parent.child(i);
+  if (!hidden(next, dir === -1 ? $line.pos - next.nodeSize : $from.after())) return false;
+  if (dir === 1 || $from.parent.content.size || $from.parent.type.name !== 'paragraph') return true;
+  const above = shownSibling($line, -1, hidden);
+  const inTask = $line.parent.type.name === 'taskRef';
+  if (!above && !inTask) return true;
+  const tr = state.tr.delete($from.before(), $from.after());
+  if (above) {
+    const sel =
+      !above.node.isTextblock && NodeSelection.isSelectable(above.node)
+        ? NodeSelection.create(tr.doc, above.pos)
+        : Selection.near(tr.doc.resolve(above.pos + above.node.nodeSize), -1);
+    view.dispatch(tr.setSelection(sel).scrollIntoView());
+  } else {
+    view.dispatch(tr);
+    focusTaskTitle(view, $line.before());
+  }
+  return true;
+}
+
+/**
  * Keys for the notes under tasks (./taskChildren.ts). Ahead of smartLists (priority 200), which keeps Tab and
  * Shift+Tab inside lists: Tab on the first line of a list right below a task moves the list in.
  */
@@ -302,6 +337,7 @@ const TaskChildrenKeys = Extension.create({
       Enter: run((state, dispatch) => exitEmptyLastChild(state, dispatch, hiddenIn(this.editor.view))),
       // Backspace at the start of a task's first note line: an empty line goes; either way the caret goes up to the title.
       Backspace: () => {
+        if (besideHiddenTask(this.editor, -1)) return true;
         const { state, view } = this.editor;
         const { $from, empty } = state.selection;
         if (!empty || !this.editor.isEditable || $from.parentOffset !== 0 || $from.depth < 2) return false;
@@ -312,6 +348,7 @@ const TaskChildrenKeys = Extension.create({
         focusTaskTitle(view, taskPos);
         return true;
       },
+      Delete: () => besideHiddenTask(this.editor, 1),
       ArrowUp: () => {
         const { state, view } = this.editor;
         const { $from, empty } = state.selection;
