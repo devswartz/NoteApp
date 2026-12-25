@@ -605,9 +605,34 @@ class AppViewModelTest {
         override fun saveForOpen(name: String, mime: String, bytes: ByteArray) =
             com.notivelo.app.data.OpenFile("/cache/open/$name", name, mime).also { saved += "$name|$mime|${bytes.size}" }
 
+        var forgotten = 0
         override fun remember(src: String, bytes: ByteArray) {
             remembered += "$src|${bytes.size}"
         }
+
+        override fun forgetAll() {
+            forgotten++
+        }
+    }
+
+    @Test
+    fun signOutDeletesTheCachedPictures() {
+        val hooks = Hooks()
+        val vm = mediaModel(hooks)
+        assertEquals(0, hooks.forgotten)
+        vm.signOut()
+        assertEquals(Phase.SignedOut, vm.state.value.phase)
+        assertEquals(1, hooks.forgotten)
+    }
+
+    @Test
+    fun aSessionTheServerEndedDeletesTheCachedPictures() {
+        val hooks = Hooks()
+        store.refreshToken = "t"
+        backend.failTree = BackendError.SignedOut
+        val vm = AppViewModel(backend, store, dispatcher, media = hooks)
+        assertEquals(Phase.SignedOut, vm.state.value.phase)
+        assertTrue(hooks.forgotten > 0)
     }
 
     private fun mediaModel(hooks: Hooks): AppViewModel {

@@ -16,6 +16,9 @@ interface MediaHooks {
 
     /** An uploaded picture is in hand: show it without fetching it back. */
     fun remember(src: String, bytes: ByteArray)
+
+    /** The account left this device (sign-out, the session ended, the account was deleted): delete its cached pictures and downloads. */
+    fun forgetAll() {}
 }
 
 object NoMediaHooks : MediaHooks {

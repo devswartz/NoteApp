@@ -38,6 +38,10 @@ class MediaCache(private val dir: File, private val fetch: (String) -> ByteArray
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
+    /** Goes up at every [clearAll]: a load that began before it must not put its picture back. */
+    @Volatile
+    private var epoch = 0
+
     /** The decoded picture if it is in memory. */
     fun peek(src: String): MediaImage? = memory.get(src)
 
@@ -78,19 +82,45 @@ class MediaCache(private val dir: File, private val fetch: (String) -> ByteArray
 
     /** A picture we just uploaded: keep its bytes and show it at once. */
     fun store(src: String, bytes: ByteArray) {
+        val began = epoch
         scope.launch {
-            try {
-                dir.mkdirs()
-                File(dir, fileName(src)).writeBytes(bytes)
-            } catch (e: Exception) {
-            }
+            if (!keep(began) { File(dir, fileName(src)).writeBytes(bytes) }) return@launch
             val img = decode(bytes) ?: return@launch
-            memory.put(src, img)
+            if (!keep(began) { memory.put(src, img) }) return@launch
             notifyLoaded()
         }
     }
 
+    /**
+     * Forget every picture, in memory and on disk (signed out, the session ended, or the account was deleted): the next
+     * person on this device must not find this account's pictures. The web clears its cache at sign-out too.
+     */
+    fun clearAll() {
+        synchronized(this) {
+            epoch++
+            memory.evictAll()
+            failedAt.clear()
+        }
+        scope.launch {
+            synchronized(this@MediaCache) { clearFolder(dir) }
+            // A load that put its picture in memory just before the clear.
+            memory.evictAll()
+        }
+    }
+
+    /** Runs [write] unless the cache was cleared since [began]; false when it was (the picture belongs to the account that left). */
+    private fun keep(began: Int, write: () -> Unit): Boolean = synchronized(this) {
+        if (began != epoch) return false
+        try {
+            dir.mkdirs()
+            write()
+        } catch (e: Exception) {
+        }
+        true
+    }
+
     private fun decodeFrom(src: String): MediaImage? {
+        val began = epoch
         val file = File(dir, fileName(src))
         var bytes: ByteArray? = try { if (file.isFile) file.readBytes() else null } catch (e: Exception) { null }
         if (bytes == null) {
@@ -100,11 +130,7 @@ class MediaCache(private val dir: File, private val fetch: (String) -> ByteArray
                 synchronized(this) { failedAt[src] = System.currentTimeMillis() }
                 return null
             }
-            try {
-                dir.mkdirs()
-                file.writeBytes(bytes)
-            } catch (e: Exception) {
-            }
+            if (!keep(began) { file.writeBytes(bytes) }) return null
         }
         val img = decode(bytes)
         if (img == null) {
@@ -112,7 +138,7 @@ class MediaCache(private val dir: File, private val fetch: (String) -> ByteArray
             synchronized(this) { failedAt[src] = System.currentTimeMillis() }
             return null
         }
-        memory.put(src, img)
+        if (!keep(began) { memory.put(src, img) }) return null
         notifyLoaded()
         return img
     }
@@ -158,6 +184,14 @@ class MediaCache(private val dir: File, private val fetch: (String) -> ByteArray
     }
 }
 
+/** Deletes everything in [dir] (the folder itself stays). */
+internal fun clearFolder(dir: File) {
+    val files = try { dir.listFiles() } catch (e: Exception) { null } ?: return
+    for (f in files) {
+        try { f.deleteRecursively() } catch (e: Exception) { }
+    }
+}
+
 /** The device side of media for the view model and the views: the picture cache, and downloads written for the FileProvider. */
 class AppMedia(cacheDir: File, fetch: (String) -> ByteArray) : MediaHooks {
     val cache = MediaCache(File(cacheDir, "media"), fetch)
@@ -169,6 +203,13 @@ class AppMedia(cacheDir: File, fetch: (String) -> ByteArray) : MediaHooks {
     }
 
     override fun remember(src: String, bytes: ByteArray) = cache.store(src, bytes)
+
+    /** The pictures, and the downloads written for other apps to open. */
+    @Synchronized
+    override fun forgetAll() {
+        cache.clearAll()
+        clearFolder(openDir)
+    }
 
     @Synchronized
     override fun saveForOpen(name: String, mime: String, bytes: ByteArray): OpenFile? = try {
