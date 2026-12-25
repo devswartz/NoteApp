@@ -208,6 +208,9 @@ interface PagesActions {
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}
 
+    /** A favourite dragged just before or after another one (device-local). */
+    fun moveFavourite(pageId: String, targetId: String, after: Boolean) {}
+
     /** The Share dialog's and Version history's calls (ui/share). */
     val share: com.notivelo.app.ui.share.ShareActions get() = com.notivelo.app.ui.share.NoShareActions
     val history: com.notivelo.app.ui.share.HistoryActions get() = com.notivelo.app.ui.share.NoHistoryActions
