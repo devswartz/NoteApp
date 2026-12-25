@@ -23,7 +23,7 @@ data class DropHit(val kind: NodeKind, val id: String, val zone: DropZone)
 
 /**
  * Drag to reorder in the sections tree: a long press on a page or section row picks it up (a long press that does not move still opens the row's menu),
- * moving shows where it would land, letting go makes the move ([TreeDrop]) through [onMove]. Rows register their bounds; the pointer is kept in root coordinates.
+ * moving shows where it would land (nothing over a row that would refuse it), letting go makes the move ([TreeDrop]) through [onMove]. Rows register their bounds; the pointer is kept in root coordinates.
  */
 class TreeDragState(private val slopPx: Float = 12f) {
     private val bounds = mutableStateMapOf<String, Rect>()
@@ -82,7 +82,12 @@ class TreeDragState(private val slopPx: Float = 12f) {
         val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) }
         hit = over?.let {
             val kind = NodeKind.valueOf(it.key.substringBefore(':'))
-            DropHit(kind, it.key.substringAfter(':'), TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom))
+            val id = it.key.substringAfter(':')
+            val zone = TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom)
+            val idx = index ?: return@let DropHit(kind, id, zone)
+            // A row that would refuse the drop gets no mark (the web shows none either): it must not look accepted until let go.
+            val upperHalf = pointerY < (it.value.top + it.value.bottom) / 2f
+            TreeDrop.accepted(idx, dk, did, kind, id, zone, upperHalf)?.let { z -> DropHit(kind, id, z) }
         }
     }
 
