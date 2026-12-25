@@ -89,6 +89,8 @@ class ShellKeysTest {
 
     @Test fun `overlay filter keeps matching rows and drops empty groups`() {
         assertEquals("Navigation", ShortcutList.groups.first().first)
+        assertEquals("Task lists", ShortcutList.groups.last().first)
+        assertTrue(ShortcutList.groups.flatMap { it.second }.any { it.title == "Turn line into task" && it.keys == listOf("Ctrl", "Enter") })
         val bold = ShortcutList.filtered("BOLD")
         assertEquals(listOf("Text"), bold.map { it.first })
         assertEquals(listOf("Bold"), bold.single().second.map { it.title })
