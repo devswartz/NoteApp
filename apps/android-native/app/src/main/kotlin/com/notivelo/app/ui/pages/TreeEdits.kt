@@ -247,6 +247,9 @@ object TreeRules {
         }
     }
 
+    /** A rename needs a name: an emptied page title is not saved (the web's sidebar rename ignores an empty one). */
+    fun renameOk(kind: NodeKind, name: String) = nameOk(kind, name) && name.isNotBlank()
+
     /** What a visibility change says: "Notebook is now private to you" (with how many page shares by others ended) or shared again. */
     fun visibilityNotice(toPrivate: Boolean, endedShares: Int): String = when {
         !toPrivate -> "Notebook shared with the workspace"
