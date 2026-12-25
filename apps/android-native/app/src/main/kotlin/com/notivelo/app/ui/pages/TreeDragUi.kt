@@ -133,6 +133,43 @@ class TreeDragState(private val slopPx: Float = 12f) {
     }
 
     fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false }
+
+    /** A page is being dragged out of the tablet's pages panel ([ListDragState]): the Favourites heading shows for it as for a page dragged in the tree. */
+    var guestPage by mutableStateOf(false)
+        private set
+
+    fun guest(on: Boolean) {
+        guestPage = on
+        if (!on) hoverPage(null)
+    }
+
+    /** That page is held at [at] (root): the section row or the Favourites heading under it is lit. Null, or left of every row: nothing is. */
+    fun hoverPage(at: Offset?) {
+        if (dragging != null) return
+        val rows = bounds.values + listOfNotNull(favourites)
+        if (at == null || rows.isEmpty() || at.x < rows.minOf { it.left }) {
+            overFavourites = false
+            hit = null
+            return
+        }
+        val fav = favourites
+        overFavourites = fav != null && at.y >= fav.top && at.y < fav.bottom
+        val prefix = NodeKind.Section.name + ":"
+        val over = if (overFavourites) null else bounds.entries.firstOrNull { it.key.startsWith(prefix) && at.y >= it.value.top && at.y < it.value.bottom }
+        hit = over?.let { DropHit(NodeKind.Section, it.key.substringAfter(':'), DropZone.Into) }
+    }
+
+    /** That page let go here: pinned over the Favourites heading, else moved to the end of the lit section ([onMove]). */
+    fun dropPage(id: String) {
+        if (dragging != null) return
+        val h = hit
+        val idx = index
+        val toFavourites = overFavourites
+        guest(false)
+        if (toFavourites) { onFavourite(id); return }
+        if (h == null || idx == null) return
+        TreeDrop.resolve(idx, NodeKind.Page, id, h.kind, h.id, h.zone)?.let(onMove)
+    }
 }
 
 /** Makes a row a drag source and a drop target; [onMenu] runs when it is long-pressed without moving. */

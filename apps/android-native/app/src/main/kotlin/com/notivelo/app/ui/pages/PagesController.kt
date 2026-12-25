@@ -72,6 +72,17 @@ class PagesController(
         pages { it.copy(favourites = next) }
     }
 
+    override fun moveFavourite(pageId: String, targetId: String, after: Boolean) {
+        val ws = state.value.workspaceId ?: return
+        val all = state.value.pages.favourites
+        val ids = all[ws].orEmpty()
+        val moved = Favourites.move(ids, pageId, targetId, after)
+        if (moved == ids) return
+        val next = all + (ws to moved)
+        store.favourites = Favourites.write(next)
+        pages { it.copy(favourites = next) }
+    }
+
     override fun open(dialog: TreeDialog) = pages { it.cleared(dialog) }
 
     override fun close() = pages { if (it.busy) it else it.cleared() }
