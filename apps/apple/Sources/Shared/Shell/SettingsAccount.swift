@@ -602,7 +602,7 @@ struct ShortcutsSection: View {
             Item(title: L10n.shortcutsGoToMyTasks, keys: ["⌘", "3"]),
             Item(title: L10n.shortcutsGoToTeam, keys: ["⌘", "4"]),
             Item(title: L10n.shortcutsGoToAllTasks, keys: ["⌘", "5"]),
-            Item(title: L10n.appleTasksPresentationCommand, keys: ["⇧", "⌘", "C"]),
+            Item(title: L10n.appleTasksPresentationCommand, keys: ["⌘", "6"]),
             Item(title: L10n.shortcutsGoToNotes, keys: ["⌘", "8"]),
         ]
         #else

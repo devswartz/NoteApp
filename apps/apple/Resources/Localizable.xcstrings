@@ -368,7 +368,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show these tasks on a calendar (⇧⌘C)"
+            "value": "Show these tasks on a calendar (⌘6)"
           }
         }
       }

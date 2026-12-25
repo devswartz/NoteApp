@@ -206,7 +206,7 @@ struct MacCommands: Commands {
             }
         }
 
-        // Go (menu.rs GO and shortcuts.ts: ⌘1 Today … ⌘5 All Tasks, ⌘8 Notes). Calendar is part of Tasks: ⇧⌘C shows the
+        // Go (menu.rs GO and shortcuts.ts: ⌘1 Today … ⌘5 All Tasks, ⌘8 Notes). Calendar is part of Tasks: ⌘6 (the web's and Windows' key) shows the
         // Tasks view as a calendar or a list (docs/rewrite/tasks-workspaces-calendar.md §5).
         CommandMenu("Go") {
             Group {
@@ -219,7 +219,7 @@ struct MacCommands: Commands {
                 Button("My Tasks") { bridge.showTasks(.my) }.keyboardShortcut("3", modifiers: .command)
                 Button(L10n.menuTeam) { bridge.showTasks(.team) }.keyboardShortcut("4", modifiers: .command)
                 Button("All Tasks") { bridge.showTasks(.all) }.keyboardShortcut("5", modifiers: .command)
-                Button(L10n.appleTasksPresentationCommand) { bridge.togglePresentation() }.keyboardShortcut("c", modifiers: [.command, .shift])
+                Button(L10n.appleTasksPresentationCommand) { bridge.togglePresentation() }.keyboardShortcut("6", modifiers: .command)
                 Divider()
                 Button("Next Region") { bridge.cycleRegion(back: false) }.keyboardShortcut(F6Regions.key, modifiers: [])
                 Button("Previous Region") { bridge.cycleRegion(back: true) }.keyboardShortcut(F6Regions.key, modifiers: .shift)

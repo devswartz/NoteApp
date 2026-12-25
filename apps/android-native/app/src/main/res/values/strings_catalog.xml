@@ -31,7 +31,7 @@
     <string name="apple_tasks_calendar_trayLabel" formatted="false">Tasks without a date</string>
     <string name="apple_tasks_calendar_untitled" formatted="false">Untitled</string>
     <string name="apple_tasks_calendar_week" formatted="false">Week</string>
-    <string name="apple_tasks_presentation_calendarHint" formatted="false">Show these tasks on a calendar (⇧⌘C)</string>
+    <string name="apple_tasks_presentation_calendarHint" formatted="false">Show these tasks on a calendar (⌘6)</string>
     <string name="apple_tasks_presentation_command" formatted="false">Show Tasks as a Calendar or a List</string>
     <string name="apple_tasks_presentation_showCalendar" formatted="false">Show as a calendar</string>
     <string name="apple_tasks_presentation_showList" formatted="false">Show as a list</string>

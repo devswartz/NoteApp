@@ -35,7 +35,7 @@
   <data name="apple_tasks_calendar_trayLabel" xml:space="preserve"><value>Tasks without a date</value></data>
   <data name="apple_tasks_calendar_untitled" xml:space="preserve"><value>Untitled</value></data>
   <data name="apple_tasks_calendar_week" xml:space="preserve"><value>Week</value></data>
-  <data name="apple_tasks_presentation_calendarHint" xml:space="preserve"><value>Show these tasks on a calendar (⇧⌘C)</value></data>
+  <data name="apple_tasks_presentation_calendarHint" xml:space="preserve"><value>Show these tasks on a calendar (⌘6)</value></data>
   <data name="apple_tasks_presentation_command" xml:space="preserve"><value>Show Tasks as a Calendar or a List</value></data>
   <data name="apple_tasks_presentation_showCalendar" xml:space="preserve"><value>Show as a calendar</value></data>
   <data name="apple_tasks_presentation_showList" xml:space="preserve"><value>Show as a list</value></data>

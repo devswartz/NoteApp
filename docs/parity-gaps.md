@@ -100,7 +100,7 @@ How to read it:
 - Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75.
 - No "Section duplicated" toast: `W/Data/CoreNotesSource.cs:1127`, `K/ui/pages/PagesController.kt:171`.
 - Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
-- Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked.
+- Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked. **Fixed: #604** (Cmd+6 toggles List/Calendar; Cmd+Shift+C is left to the task row).
 - Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`.
 - Wording: "N tasks copied" for "Pasted N copies" (all native). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
 - Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows.

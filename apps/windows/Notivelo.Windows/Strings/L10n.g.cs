@@ -55,7 +55,7 @@ public static class L10n
     public static string AppleTasksCalendarTrayLabel => Get("apple_tasks_calendar_trayLabel", "Tasks without a date");
     public static string AppleTasksCalendarUntitled => Get("apple_tasks_calendar_untitled", "Untitled");
     public static string AppleTasksCalendarWeek => Get("apple_tasks_calendar_week", "Week");
-    public static string AppleTasksPresentationCalendarHint => Get("apple_tasks_presentation_calendarHint", "Show these tasks on a calendar (⇧⌘C)");
+    public static string AppleTasksPresentationCalendarHint => Get("apple_tasks_presentation_calendarHint", "Show these tasks on a calendar (⌘6)");
     public static string AppleTasksPresentationCommand => Get("apple_tasks_presentation_command", "Show Tasks as a Calendar or a List");
     public static string AppleTasksPresentationShowCalendar => Get("apple_tasks_presentation_showCalendar", "Show as a calendar");
     public static string AppleTasksPresentationShowList => Get("apple_tasks_presentation_showList", "Show as a list");

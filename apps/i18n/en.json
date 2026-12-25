@@ -378,7 +378,7 @@
   "android.tasks.shareIn": "Share in {workspace}",
   "apple.tasks.presentation.showCalendar": "Show as a calendar",
   "apple.tasks.presentation.showList": "Show as a list",
-  "apple.tasks.presentation.calendarHint": "Show these tasks on a calendar (⇧⌘C)",
+  "apple.tasks.presentation.calendarHint": "Show these tasks on a calendar (⌘6)",
   "apple.tasks.presentation.command": "Show Tasks as a Calendar or a List",
   "apple.tasks.workspaces.menu": "Workspaces",
   "apple.tasks.views.empty": "No saved views yet. Filter any view, then Save.",
