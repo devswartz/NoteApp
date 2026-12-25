@@ -98,7 +98,7 @@ struct ShellKeys: ViewModifier {
 }
 
 /// The web's plain-key shortcuts (src/components/shell/commands.tsx) as palette command ids. The palette, the Q badge and
-/// Settings > Keyboard shortcuts show the same keys. (G V, Activity, has no screen in the native apps.)
+/// Settings > Keyboard shortcuts show the same keys. G V opens the open workspace's Activity (Settings > Workspaces).
 extension Notification.Name {
     /// J or K reached the shell: the task list on screen focuses a row.
     static let nvTaskListFocus = Notification.Name("nvTaskListFocus")
@@ -108,6 +108,6 @@ enum ShellKeyMap {
     static let single: [String: String] = ["?": "app.shortcuts", "q": "tasks.new", "n": "pages.new"]
     static let afterG: [String: String] = [
         "t": "nav.today", "m": "nav.my", "u": "nav.upcoming", "e": "nav.team", "a": "nav.all",
-        "c": "tasks.presentation", "n": "nav.notes", "r": "nav.trash", "s": "nav.settings",
+        "c": "tasks.presentation", "n": "nav.notes", "v": "nav.activity", "r": "nav.trash", "s": "nav.settings",
     ]
 }
