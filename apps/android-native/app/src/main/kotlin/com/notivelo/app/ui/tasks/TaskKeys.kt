@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
+import com.notivelo.app.data.TaskModelRules
 import com.notivelo.core.TaskChanges
 
 /** What a key does on the task list (the web's `tasks/commands.tsx` row keys). */
@@ -154,10 +155,9 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
                         val sub = editable.filter { t -> state.tasks.firstOrNull { it.id == t }?.parentId != null }
                         if (sub.isNotEmpty()) actions.taskModel.promote(sub)
                     } else {
-                        val first = ids.indexOfFirst { it in editable }
-                        val above = ids.getOrNull(first - 1)?.let { a -> state.tasks.firstOrNull { it.id == a } } ?: return@onPreviewKeyEvent true
-                        val top = above.parentId ?: above.id
-                        for (t in editable) if (t != top) actions.updateTask(t, TaskChanges(parentId = top))
+                        // One change with Undo (it stays on the view's Undo after the toast), under a row that is on screen: never a
+                        // task the list hides.
+                        actions.taskModel.makeSubtasks(editable, TaskModelRules.parentAbove(ids, state.tasks, editable))
                     }
                     return@onPreviewKeyEvent true
                 }

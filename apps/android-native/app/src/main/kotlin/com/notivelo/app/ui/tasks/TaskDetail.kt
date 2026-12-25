@@ -335,7 +335,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         Picking.Parent -> TaskParentPicker(state, task) { parent ->
             picking = null
             val top = parent?.let { it.parentId ?: it.id }
-            if (top != null && top != task.id) actions.updateTask(task.id, TaskChanges(parentId = top))
+            if (top != null && top != task.id) actions.taskModel.makeSubtasks(listOf(task.id), top)
         }
         null -> {}
     }

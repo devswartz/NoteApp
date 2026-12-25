@@ -399,11 +399,8 @@ internal sealed partial class TasksView
         BulkPatchAcross(ids, patch, said);
     }
 
-    private async void BulkPatchAcross(List<string> ids, TaskPatch patch, string said)
-    {
-        var r = await _source.BulkPatchAcross(ids, patch);
-        TaskBulkBar.Report(Host, _source, r, said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
-    }
+    private void BulkPatchAcross(List<string> ids, TaskPatch patch, string said) =>
+        TaskBulkBar.Report(Host, _source, _source.BulkPatchAcross(ids, patch), said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
 
     private void BulkDelete()
     {
