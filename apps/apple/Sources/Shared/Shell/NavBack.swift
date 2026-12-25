@@ -12,7 +12,9 @@ extension Shell {
         case let .page(id): return NavPlace(kind: .page, id: id, notebook: notebookId)
         case let .section(id): return NavPlace(kind: .section, id: id, notebook: notebookId)
         // The phone's Notes drills into `phoneNotebook`; the sidebar layouts show `notebookId`'s overview.
-        case .notes: return NavPlace(kind: .notebook, id: phoneNotebook ?? (phoneLayout ? "" : notebookId ?? ""), notebook: notebookId)
+        case .notes:
+            let id = NotesPlace.notebook(phoneLayout: phoneLayout, phoneNotebook: phoneNotebook, notebookId: notebookId)
+            return NavPlace(kind: .notebook, id: id, notebook: notebookId)
         case let .tasks(list): return NavPlace(kind: .tasks, id: list.rawValue, notebook: nil)
         case .settings: return NavPlace(kind: .settings, id: "", notebook: nil)
         case .trashedPage: return nil
@@ -70,11 +72,16 @@ extension Shell {
             if let notebook { notebookId = notebook }
             open(page: place.id)
         case .section:
-            if let notebook { notebookId = notebook; phoneNotebook = notebook }
+            if let notebook {
+                notebookId = notebook
+                if phoneLayout { phoneNotebook = notebook }
+            }
             route = .section(place.id)
         case .notebook:
             if phoneLayout {
                 phoneNotebook = place.id.isEmpty ? nil : place.id
+                // As a tap on the notebook does (`openNotebook`): the workspace in focus follows the notebook shown.
+                if !place.id.isEmpty { notebookId = place.id }
             } else {
                 phoneNotebook = nil
                 if !place.id.isEmpty { notebookId = place.id }
@@ -137,7 +144,8 @@ struct HistorySwipe: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: width <= 760) { _, phone in shell.phoneLayout = phone }
+            // From the start: an iPad window that opens narrow (Split View, Slide Over) is the phone layout on a wide screen.
+            .onChange(of: width <= 760, initial: true) { _, phone in shell.phoneLayout = phone }
             .simultaneousGesture(swipe)
     }
 
