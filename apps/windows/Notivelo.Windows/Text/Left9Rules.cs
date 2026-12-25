@@ -53,6 +53,13 @@ public static class Left9Rules
         return all.Where(c => { var hay = (c.Title + " " + c.Group + " " + c.Keywords).ToLowerInvariant(); return words.All(hay.Contains); }).ToList();
     }
 
+    /// <summary>Ctrl+Enter in the palette completes or reopens the highlighted task and leaves the palette open (the web's CommandPalette <c>alt</c>);
+    /// on any other line, and on a task that cannot be changed, Enter with or without Ctrl opens it.</summary>
+    public static bool EnterTogglesTask(bool ctrl, bool isTask, bool editable) => ctrl && isTask && editable;
+
+    /// <summary>The palette's foot line (the web's, with Ctrl for its Mod key).</summary>
+    public const string PaletteHint = "↑↓ navigate · ↵ open · Ctrl+↵ complete task · esc close";
+
     /// <summary>The next theme of "Switch theme" (the web's cycleTheme order: light, dark, hybrid, system).</summary>
     public static ThemeMode NextTheme(ThemeMode m) => m switch { ThemeMode.Light => ThemeMode.Dark, ThemeMode.Dark => ThemeMode.Hybrid, ThemeMode.Hybrid => ThemeMode.System, _ => ThemeMode.Light };
 

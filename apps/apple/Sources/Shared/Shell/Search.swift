@@ -105,12 +105,13 @@ enum SearchLogic {
                                        title: hit.title.isEmpty ? "Untitled" : hit.title, sub: sub.isEmpty ? nil : sub))
             }
             let inChips: (CoreTask) -> Bool = { chips.isEmpty || chips.contains($0.workspaceId) }
-            var found = session.shownTasks.filter { !$0.locked && inChips($0) && $0.title.lowercased().contains(needle) }
-            for hit in remote?.tasks ?? [] where !found.contains(where: { $0.id == hit.task.id }) {
-                if let local = session.shownTasks.first(where: { $0.id == hit.task.id }), inChips(local) { found.append(local) }
-            }
-            let ordered = found.filter { !session.isDone($0) } + found.filter { session.isDone($0) }
-            tasks = ordered.prefix(8).map { taskHit(id: $0.id, title: $0.title, due: $0.dueDate, done: session.isDone($0)) }
+            let local = session.shownTasks.filter { !$0.locked && inChips($0) && $0.title.lowercased().contains(needle) }
+            // The server's hits: the device's copy when it has one, else the task as the server sent it (a task the
+            // device's list does not hold is shown too, as on the web).
+            let server = (remote?.tasks ?? []).map { hit -> CoreTask in session.shownTasks.first(where: { $0.id == hit.task.id }) ?? UnifiedAPI.listTask(hit.task) }
+                .filter { !$0.locked && inChips($0) }
+            let ordered = SearchTaskMerge.merge(local: local, remote: server, id: { $0.id }, done: { session.isDone($0) })
+            tasks = ordered.map { taskHit(id: $0.id, title: $0.title, due: $0.dueDate, done: session.isDone($0)) }
         }
         var out: [(title: String, hits: [SearchHit])] = []
         if !pages.isEmpty { out.append(("Pages", pages)) }
@@ -254,7 +255,7 @@ struct SearchLayer: View {
         .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }
         .background {
             Button("") {
-                if flat.indices.contains(index), case let .task(id) = flat[index].kind, let t = session.shownTasks.first(where: { $0.id == id }) {
+                if flat.indices.contains(index), case let .task(id) = flat[index].kind, let t = session.searchedTask(id) {
                     session.setDone(t, !session.isDone(t))
                 }
             }
@@ -325,7 +326,8 @@ struct SearchLayer: View {
                 shell.say("That page isn’t in the native preview.")
             }
         case let .task(id):
-            if session.shownTasks.contains(where: { $0.id == id }) {
+            // A hit only the server knew joins the task list first, so its details can open.
+            if session.searchedTask(id) != nil {
                 shell.openTask(id)
             } else {
                 shell.closeSearch()

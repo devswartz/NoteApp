@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import com.notivelo.app.R
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.TreeIndex
@@ -32,6 +33,7 @@ import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.settings.SettingsButton
 import com.notivelo.app.ui.settings.SettingsDialog
+import com.notivelo.app.ui.settings.SettingsField
 import com.notivelo.app.ui.tappable
 
 /** The page menu's "Move to" | "Copy to" tabs over notebooks and sections (also reached from a section's "Move to…"). */
@@ -45,6 +47,8 @@ internal fun MoveDialog(d: TreeDialog.Move, index: TreeIndex, state: PagesState,
         // A copied section lands at the top of a notebook; a copied page goes into any section.
         if (d.kind == NodeKind.Section && copy) all.filter { it.sectionId == null } else all
     }
+    var filter by rememberSaveable(d.id) { mutableStateOf("") }
+    val shown = remember(index, targets, filter) { TreeRules.filterTargets(index, targets, filter) }
     val here = if (d.kind == NodeKind.Page) index.page(d.id)?.sectionId else index.section(d.id)?.parentId
     SettingsDialog(
         // The page menu's "Copy to…" opens on the Copy tab: "Copy page to…" (Apple's Dialogs.swift).
@@ -63,12 +67,14 @@ internal fun MoveDialog(d: TreeDialog.Move, index: TreeIndex, state: PagesState,
                 ) { WText(label, 13f, if (on) p.text else p.textMuted, weight = 500) }
             }
         }
+        // The web's "Filter…" box over the destinations: it narrows them to those whose path holds what is typed.
+        SettingsField("Filter", filter, { filter = it }, Modifier.padding(bottom = 8.dp).testTag("move-filter"), ime = ImeAction.Done)
         Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             var lastNotebook: String? = null
-            for (t in targets) {
+            for (t in shown) {
                 if (t.notebookId != lastNotebook && t.sectionId != null) {
                     lastNotebook = t.notebookId
-                    if (targets.none { it.notebookId == t.notebookId && it.sectionId == null }) {
+                    if (shown.none { it.notebookId == t.notebookId && it.sectionId == null }) {
                         WText(index.notebook(t.notebookId)?.name.orEmpty(), 12f, p.textMuted, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp), weight = 600)
                     }
                 }

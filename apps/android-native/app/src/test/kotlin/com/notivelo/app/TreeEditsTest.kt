@@ -189,6 +189,27 @@ class TreeEditsTest {
     }
 
     @Test
+    fun theMoveFilterLooksInTheWholePath() {
+        val index = TreeIndex(tree)
+        val all = TreeRules.targets(index, NodeKind.Page, "p1")
+        assertEquals(all, TreeRules.filterTargets(index, all, "  "))
+        // A section's path is "Notebook › Section › Sub": its notebook's and its parents' names find it too, in any case.
+        val deep = all.first { it.sectionId == "s4" }
+        val path = TreeRules.targetPath(index, deep)
+        assertEquals(3, path.split(" › ").size - 1)
+        assertTrue(path.endsWith(deep.label))
+        assertEquals(listOf(deep), TreeRules.filterTargets(index, all, " ${deep.label.uppercase()} "))
+        val parent = all.first { it.sectionId == "s3" }
+        assertTrue(TreeRules.filterTargets(index, all, parent.label).map { it.sectionId }.containsAll(listOf("s3", "s4")))
+        assertTrue(TreeRules.filterTargets(index, all, "no such place").isEmpty())
+        // A notebook's own row (a section's "top level") is found by the notebook's name.
+        val forSection = TreeRules.targets(index, NodeKind.Section, "s5")
+        val nb = forSection.first { it.sectionId == null }
+        assertEquals(nb.label, TreeRules.targetPath(index, nb))
+        assertTrue(nb in TreeRules.filterTargets(index, forSection, nb.label))
+    }
+
+    @Test
     fun aPageGoesIntoAnySection() {
         val t = TreeRules.targets(TreeIndex(tree), NodeKind.Page, "p1")
         assertEquals(5, t.size)

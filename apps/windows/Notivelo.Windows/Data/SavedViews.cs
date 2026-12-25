@@ -300,6 +300,15 @@ public sealed class TaskSelection
 
     public void SelectAll(IEnumerable<string> order) { foreach (var i in order) _ids.Add(i); Active = true; }
 
+    /// <summary>Shift+G (the web's toggleMany): every row of <paramref name="group"/> is picked; when they all were, they are let go.</summary>
+    public void ToggleMany(IReadOnlyCollection<string> group)
+    {
+        if (group.Count == 0) return;
+        if (group.All(_ids.Contains)) foreach (var i in group) _ids.Remove(i);
+        else foreach (var i in group) _ids.Add(i);
+        Active = true;
+    }
+
     public void Clear() { _ids.Clear(); Anchor = null; Cursor = null; Active = false; Sticky = false; }
 
     /// <summary>Forget ids that are no longer listed (a filter changed, a task was deleted).</summary>

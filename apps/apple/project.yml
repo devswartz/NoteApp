@@ -227,6 +227,7 @@ targets:
       - path: Sources/Shared/Shell/TaskScopeRules.swift
       - path: Sources/Shared/Shell/TaskViewTypes.swift
       - path: Sources/Shared/Shell/ViewQuery.swift
+      - path: Sources/Shared/Shell/SearchTaskMerge.swift
       - path: Sources/Shared/Shell/TaskViewRules.swift
       - path: Sources/Shared/Shell/PageRights.swift
       - path: Sources/Shared/Shell/ContinuePage.swift

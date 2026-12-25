@@ -148,6 +148,9 @@ interface PagesActions {
     /** Drag to reorder: the same moves with the place among the new siblings (`index`, 0 first; null: last). */
     fun placePage(id: String, sectionId: String, index: Int?) {}
     fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {}
+
+    /** A drag of several picked pages: [ids] (in order, kept together) into [sectionId] at [index] among its other pages (null: last). */
+    fun placePages(ids: List<String>, sectionId: String, index: Int?) {}
     fun copyPage(id: String, sectionId: String) {}
 
     /**
@@ -200,6 +203,10 @@ interface PagesActions {
     fun lockPage(pageId: String) {}
     fun removeLock(pageId: String, password: String) {}
     fun unlockNotes(password: String) {}
+
+    /** "Copy link": the page's web address (null with no workspace), and the "Link copied" notice once it is on the clipboard. */
+    fun pageLink(pageId: String): String? = null
+    fun linkCopied() {}
 
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}
@@ -307,6 +314,24 @@ object TreeRules {
             for (s in index.sections(nb)) walk(nb, s, 1)
         }
         return out
+    }
+
+    /** What the Move picker's filter looks in: "Notebook › Section › Sub" for a section, the notebook's name for its own row (sectionPathLabel). */
+    fun targetPath(index: TreeIndex, t: Target): String {
+        val names = mutableListOf<String>()
+        var s = t.sectionId?.let { index.section(it) }
+        var n = 0
+        while (s != null && n++ < 10) {
+            names.add(0, s.name)
+            s = index.parentOf(s)
+        }
+        return (listOfNotNull(index.notebook(t.notebookId)?.name) + names).joinToString(" › ")
+    }
+
+    /** The destinations the picker's "Filter" box leaves: those whose path holds [query], in any case; all of them while it is empty (MoveDialog.tsx). */
+    fun filterTargets(index: TreeIndex, targets: List<Target>, query: String): List<Target> {
+        val needle = query.trim().lowercase()
+        return if (needle.isEmpty()) targets else targets.filter { targetPath(index, it).lowercase().contains(needle) }
     }
 
     /** Levels a section brings with it: 0 for a leaf. */

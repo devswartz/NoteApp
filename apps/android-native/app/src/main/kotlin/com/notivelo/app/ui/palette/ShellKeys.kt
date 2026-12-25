@@ -9,13 +9,14 @@ import com.notivelo.app.data.Phase
 import com.notivelo.app.data.ShellActions
 
 /** What a hardware chord asks of the shell. */
-enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion, FindInPage, FindNext, FindPrevious, Undo, Redo }
+enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion, FindInPage, FindNext, FindPrevious, Print, Undo, Redo }
 
 /**
  * The shell's hardware-keyboard shortcuts (tablets, phones with a keyboard, ChromeOS), the web's global ones: Ctrl+K opens the palette (Ctrl+Shift+F
  * too; Ctrl+F as well when no page is open; with a page open Ctrl+F finds in it, Ctrl+G / F3 and Shift with them step through the matches, as the Mac),
  * Ctrl+Z and Ctrl+Shift+Z / Ctrl+Y undo and redo on the view in hand when no box is being edited (the box has its own: the page's steps, or on the
  * Tasks views the last batch task change),
+ * Ctrl+P prints the open page (Page options › Print, the web's browser print),
  * Ctrl+/ (Ctrl+?) the shortcuts overlay, Ctrl+\ hides the sidebar, Ctrl+F1 collapses the ribbon, F6 and Shift+F6 cycle the regions. Meta counts as Ctrl.
  * The plain keys (`?`, `q`, `n`, `g t` ..) are [PlainKeys]: only when nothing is being typed into and no overlay is open.
  */
@@ -33,6 +34,7 @@ object ShellKeys {
             KeyEvent.KEYCODE_K -> if (editing || shift) null else ShellKey.Palette
             KeyEvent.KEYCODE_F -> if (shift || !pageOpen) ShellKey.Palette else ShellKey.FindInPage
             KeyEvent.KEYCODE_G -> if (!pageOpen) null else if (shift) ShellKey.FindPrevious else ShellKey.FindNext
+            KeyEvent.KEYCODE_P -> if (shift || !pageOpen) null else ShellKey.Print
             KeyEvent.KEYCODE_Z -> if (editing) null else if (shift) ShellKey.Redo else ShellKey.Undo
             KeyEvent.KEYCODE_Y -> if (editing || shift) null else ShellKey.Redo
             KeyEvent.KEYCODE_SLASH -> ShellKey.Shortcuts
@@ -154,6 +156,7 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
                 ShellKey.NextRegion -> ui.regions.cycle(1)
                 ShellKey.PreviousRegion -> ui.regions.cycle(-1)
                 ShellKey.FindInPage -> com.notivelo.app.ui.page.PageFind.show()
+                ShellKey.Print -> s.pageId?.let { actions.pages.printNode(com.notivelo.app.ui.pages.NodeKind.Page, it, true) }
                 ShellKey.FindNext -> com.notivelo.app.ui.page.PageFind.step(1)
                 ShellKey.FindPrevious -> com.notivelo.app.ui.page.PageFind.step(-1)
             }
