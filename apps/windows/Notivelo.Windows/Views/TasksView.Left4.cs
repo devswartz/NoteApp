@@ -209,7 +209,7 @@ internal sealed partial class TasksView
             e.Handled = true;
             return;
         }
-        var key = e.Key switch { VirtualKey.J => VirtualKey.Down, VirtualKey.K => VirtualKey.Up, VirtualKey.X or VirtualKey.S => VirtualKey.Space, VirtualKey.F2 => VirtualKey.R, _ => e.Key };
+        var key = e.Key switch { VirtualKey.J => VirtualKey.Down, VirtualKey.K => VirtualKey.Up, VirtualKey.S => VirtualKey.Space, VirtualKey.X => VirtualKey.Space, VirtualKey.F2 => VirtualKey.R, _ => e.Key };
         if (ctrl && key != VirtualKey.A) return;
         var starts = key is VirtualKey.Down or VirtualKey.Up or VirtualKey.Space && !ctrl;
         if (!_sel.Active && !starts) return;
@@ -223,8 +223,14 @@ internal sealed partial class TasksView
                 _sel.Step(_order, key == VirtualKey.Down ? 1 : -1, shift);
                 _reveal = true; Redraw(); e.Handled = true; break;
             case VirtualKey.Space:
+                // the web's keys: X and Space complete the keyboard's row, S picks it
                 if (_sel.Cursor is null) _sel.Step(_order, 1, false);
-                if (_sel.Cursor is { } c) _sel.Toggle(c);
+                else if (e.Key != VirtualKey.S)
+                {
+                    if (_byId.TryGetValue(_sel.Cursor, out var ticking) && ticking.Editable) ToggleDone(ticking);
+                    e.Handled = true; break;
+                }
+                if (e.Key == VirtualKey.S && _sel.Cursor is { } c) _sel.Toggle(c);
                 _reveal = true; Redraw(); e.Handled = true; break;
             case VirtualKey.Enter:
                 if (_sel.Cursor is { } open) { Host?.OpenTask(open); e.Handled = true; }
