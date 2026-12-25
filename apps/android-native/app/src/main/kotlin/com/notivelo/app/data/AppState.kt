@@ -370,6 +370,9 @@ interface ShellActions {
 
     /** Task edits (task detail and lists). */
     fun updateTask(id: String, changes: TaskChanges) {}
+
+    /** The row's swipe "Tomorrow": due [day], with a "Moved to tomorrow" toast whose Undo puts the old date back (the web's `moveToTomorrow`). */
+    fun moveToTomorrow(id: String, day: String) {}
     fun deleteTask(id: String) {}
     fun addSubtask(parentId: String, title: String) {}
 
