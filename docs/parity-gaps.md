@@ -96,7 +96,7 @@ How to read it:
 
 ## P4: cosmetic
 
-- "New subsection" is offered at the third level, where it cannot work: `W/Views/ShellHost.cs:206`, `A/Shared/Shell/Menus.swift:603`.
+- "New subsection" is offered at the third level, where it cannot work: `W/Views/ShellHost.cs:206`, `A/Shared/Shell/Menus.swift:603`. **Fixed: #599.**
 - Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75.
 - No "Section duplicated" toast: `W/Data/CoreNotesSource.cs:1127`, `K/ui/pages/PagesController.kt:171`.
 - Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
