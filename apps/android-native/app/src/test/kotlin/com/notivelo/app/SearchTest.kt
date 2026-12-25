@@ -151,9 +151,76 @@ class SearchTest {
         assertEquals(1, backend.asked.size)
     }
 
+    private fun localTask(id: String, title: String, done: Boolean = false, locked: Boolean = false) = Task(
+        id = id, workspaceId = "w1", title = title, description = "", done = done, priority = 4.toUByte(), dueDate = null, dueTime = null,
+        assigneeId = "u1", pageId = null, parentId = null, tagIds = emptyList(), checklistDone = null, checklistTotal = null,
+        completedAt = null, createdAt = "", updatedAt = "", locked = locked,
+    )
+
+    @Test
+    fun titleMatchesShowAtOnceBeforeTheCoreIsAsked() {
+        fake.tasks = listOf(localTask("t1", "Renew passport"), localTask("t2", "New shoes", done = true), localTask("t3", "New secret", locked = true))
+        val vm = model()
+        vm.openSearch()
+        vm.setSearchQuery("NEW")
+        assertTrue(backend.asked.isEmpty())
+        val groups = SearchView.groups(vm.state.value)
+        assertEquals(listOf("Pages", "Tasks", ""), groups.map { it.title })
+        assertEquals(listOf("new"), groups[0].rows.map { it.id })
+        assertEquals("Product › Roadmap › Q4", groups[0].rows[0].path)
+        // Open before done; a locked task's title is not searched.
+        assertEquals(listOf("t1", "t2"), groups[1].rows.map { it.id })
+        assertFalse(SearchView.empty(vm.state.value))
+    }
+
+    @Test
+    fun titleMatchesStayWhenTheCoreAnswersAndItsOtherHitsFollow() {
+        fake.tasks = listOf(localTask("t1", "New shoes", done = true))
+        backend.answer = {
+            SearchResults(
+                pages = listOf(hit("new", "New"), hit("body", "Budget")),
+                tasks = listOf(task("t1", "New shoes", false), task("t9", "Call about the new car", false)),
+            )
+        }
+        val vm = model()
+        vm.openSearch()
+        vm.setSearchQuery("new")
+        elapse(SEARCH_DEBOUNCE_MS)
+        val groups = SearchView.groups(vm.state.value)
+        // The title match once, first, with the tree's path; then the page whose text matched.
+        assertEquals(listOf("new", "body"), groups[0].rows.map { it.id })
+        assertEquals("Product › Roadmap › Q4", groups[0].rows[0].path)
+        // Each task once; the device's copy (ticked) wins over the server's.
+        assertEquals(listOf("t9", "t1"), groups[1].rows.map { it.id })
+        assertTrue(groups[1].rows[1].done)
+    }
+
+    @Test
+    fun withoutAConnectionTheTitleMatchesStayAndNothingIsSaid() {
+        backend.fail = BackendError.Offline("no network")
+        val vm = model()
+        vm.openSearch()
+        vm.setSearchQuery("old")
+        elapse(SEARCH_DEBOUNCE_MS)
+        assertNull(vm.state.value.notice)
+        assertFalse(vm.state.value.search!!.busy)
+        assertEquals(listOf("old"), SearchView.groups(vm.state.value)[0].rows.map { it.id })
+        assertFalse(SearchView.empty(vm.state.value))
+    }
+
+    @Test
+    fun atMostEightTitleMatchesAreListed() {
+        val many = Tree(tree.notebooks, tree.sections, (1..12).map { page("p$it", "s1", "Plan $it") })
+        fake.trees = mapOf("w1" to many)
+        val vm = model()
+        vm.openSearch()
+        vm.setSearchQuery("plan")
+        assertEquals(SearchView.MAX_TITLES, SearchView.groups(vm.state.value)[0].rows.size)
+    }
+
     @Test
     fun aFailedSearchSaysSoAndStopsLoading() {
-        backend.fail = BackendError.Offline("no network")
+        backend.fail = BackendError.Other("broken")
         val vm = model()
         vm.openSearch()
         vm.setSearchQuery("x")

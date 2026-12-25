@@ -1463,7 +1463,9 @@ class AppViewModel(
             } catch (e: BackendError.SignedOut) {
                 expire()
             } catch (e: BackendError) {
-                _state.update { s -> s.copy(search = s.search?.takeIf { it.query.trim() == q }?.copy(busy = false) ?: s.search, notice = "Could not search.") }
+                // Without a connection the title matches found on the device stay listed, and nothing is said (the web is silent too).
+                val notice = if (e is BackendError.Offline) null else "Could not search."
+                _state.update { s -> s.copy(search = s.search?.takeIf { it.query.trim() == q }?.copy(busy = false) ?: s.search, notice = notice ?: s.notice) }
             }
         }
     }
