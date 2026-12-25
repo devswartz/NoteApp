@@ -17,7 +17,8 @@ import { selectionEditor, useBoxSelection } from './boxSelection.ts';
 import { linePicks } from './linePicks.ts';
 import { selectionBlocks } from '../print/selectionContent.ts';
 import { blocksText } from './boxClipboard.ts';
-import { taskLine, writeBlocks } from './clipboardOut.ts';
+import { taskLine, writeBlocks, writeClip } from './clipboardOut.ts';
+import { inlineCopySlice } from './copySlice.ts';
 import { pageSchema } from './canvasDoc.ts';
 import type { JSONContent } from '@tiptap/core';
 
@@ -31,11 +32,29 @@ function selectionContent(pageId: string): JSONContent[] {
   return ed && !ed.isDestroyed ? selectionBlocks(ed.state.selection) : [];
 }
 
+/**
+ * Part of one line selected (no picked lines or boxes): what Ctrl+C would put on the clipboard, the words as an open
+ * slice, so they paste inside a line instead of as a paragraph or bullet of their own (copySlice.ts). Null otherwise.
+ */
+function inlineCopy(pageId: string): { html: string; text: string } | null {
+  if (linePicks.orderedBlocks(pageId).length) return null;
+  const picked = useBoxSelection.getState();
+  if (picked.pageId === pageId && picked.ids.length) return null;
+  const ed = selectionEditor(pageId);
+  const slice = ed && !ed.isDestroyed ? inlineCopySlice(ed.state.selection) : null;
+  if (!ed || !slice) return null;
+  const { dom, text } = ed.view.serializeForClipboard(slice);
+  return { html: dom.innerHTML, text };
+}
+
 /** Copy the selection to the clipboard as HTML and text; says so. */
 function copySelection(pageId: string) {
+  const said = [() => toast('Copied'), () => toast('Couldn’t copy')] as const;
+  const inline = inlineCopy(pageId);
+  if (inline) return void writeClip(inline.html, inline.text).then(...said);
   const blocks = selectionContent(pageId);
   if (!blocks.length) return;
-  void writeBlocks(blocks, pageSchema(pageId), blocksText(blocks, taskLine)).then(() => toast('Copied'), () => toast('Couldn’t copy'));
+  void writeBlocks(blocks, pageSchema(pageId), blocksText(blocks, taskLine)).then(...said);
 }
 
 /** Did this right-click land on something that "Print selection" would print? */
