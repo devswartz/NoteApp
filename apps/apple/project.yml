@@ -220,6 +220,7 @@ targets:
       - path: Sources/Shared/TokenWriter.swift
       - path: Sources/Shared/LegacySignIn.swift
       - path: Sources/Shared/Editor/CaretFollow.swift
+      - path: Sources/Shared/Shell/DropZones.swift
       - path: Sources/Shared/WelcomeGate.swift
       - path: Sources/Shared/SignOutStep.swift
       - path: Sources/Shared/LegacyIDB.swift
@@ -233,6 +234,7 @@ targets:
       - path: Sources/Shared/Shell/NotesPlace.swift
       - path: Sources/Shared/Shell/MoveSelection.swift
       - path: Sources/Shared/Shell/DeletePageRules.swift
+      - path: Sources/Shared/Shell/NotebookReorder.swift
       # The task-view cases every app runs (tests/contracts/README.md).
       - path: ../../tests/contracts/task-views.json
         buildPhase: resources

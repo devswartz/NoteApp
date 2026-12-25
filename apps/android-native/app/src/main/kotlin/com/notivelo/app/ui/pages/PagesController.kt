@@ -37,6 +37,8 @@ class PagesController(
     private val onNotebookCreated: (String) -> Unit = {},
     /** A notebook went to another workspace (its id, the workspace): the focus follows it and its tasks are read again. */
     private val onNotebookMoved: (String, String) -> Unit = { _, _ -> },
+    /** Something came back from the Trash with its tasks: the task lists are read again. */
+    private val onTasksChanged: () -> Unit = {},
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
     override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
@@ -66,6 +68,17 @@ class PagesController(
         val ws = state.value.workspaceId ?: return
         val all = state.value.pages.favourites
         val next = all + (ws to Favourites.toggle(all[ws].orEmpty(), pageId))
+        store.favourites = Favourites.write(next)
+        pages { it.copy(favourites = next) }
+    }
+
+    override fun moveFavourite(pageId: String, targetId: String, after: Boolean) {
+        val ws = state.value.workspaceId ?: return
+        val all = state.value.pages.favourites
+        val ids = all[ws].orEmpty()
+        val moved = Favourites.move(ids, pageId, targetId, after)
+        if (moved == ids) return
+        val next = all + (ws to moved)
         store.favourites = Favourites.write(next)
         pages { it.copy(favourites = next) }
     }
@@ -145,7 +158,7 @@ class PagesController(
     }
 
     override fun rename(kind: NodeKind, id: String, name: String) {
-        if (!TreeRules.nameOk(kind, name)) return
+        if (!TreeRules.renameOk(kind, name)) return
         val title = name.trim()
         write(
             "Could not rename it.",
@@ -161,17 +174,57 @@ class PagesController(
 
     override fun delete(kind: NodeKind, id: String, keptNotice: String?) {
         val name = index()?.let { TreeRules.nameOf(it, kind, id) } ?: "It"
+        val s = state.value
+        val trashKind = when (kind) {
+            NodeKind.Notebook -> com.notivelo.core.TrashKind.NOTEBOOK
+            NodeKind.Section -> com.notivelo.core.TrashKind.SECTION
+            NodeKind.Page -> com.notivelo.core.TrashKind.PAGE
+        }
+        val home = when (kind) {
+            NodeKind.Notebook -> s.workspaceOfNotebook(id)
+            NodeKind.Section -> s.workspaceOfSection(id)
+            NodeKind.Page -> s.workspaceOfPage(id)
+        } ?: s.workspaceId
+        // Sent at once when the server is reachable (then Undo restores it from the Trash, as the web's toast does); else queued.
+        var inTrash = false
         write(
             "Could not delete it.",
             {
-                when (kind) {
-                    NodeKind.Notebook -> backend.deleteNotebook(id)
-                    NodeKind.Section -> backend.deleteSection(id)
-                    NodeKind.Page -> backend.deletePage(id, keptNotice != null)
+                inTrash = backend.deleteNow(trashKind, id, keptNotice != null)
+                if (!inTrash) {
+                    when (kind) {
+                        NodeKind.Notebook -> backend.deleteNotebook(id)
+                        NodeKind.Section -> backend.deleteSection(id)
+                        NodeKind.Page -> backend.deletePage(id, keptNotice != null)
+                    }
                 }
             },
         ) {
-            state.update { it.copy(notice = keptNotice?.takeIf { kind == NodeKind.Page } ?: "$name moved to the Trash") }
+            val text = keptNotice?.takeIf { kind == NodeKind.Page } ?: "$name moved to the Trash"
+            val undo = if (inTrash && home != null) DeleteUndo(text, trashKind, id, home) else null
+            state.update { it.copy(notice = text, pages = it.pages.copy(deleteUndo = undo)) }
+            // Its tasks went to the Trash with it.
+            if (inTrash) onTasksChanged()
+        }
+    }
+
+    override fun askDelete(kind: NodeKind, id: String) {
+        val open = if (kind == NodeKind.Page) TreeRules.openTasksOnPage(state.value.tasks, id) else 0
+        if (TreeRules.deleteAsks(kind, open)) return open(TreeDialog.Delete(kind, id))
+        if (state.value.pages.busy) return
+        // The menu it was picked from closes.
+        pages { it.cleared() }
+        delete(kind, id)
+    }
+
+    override fun undoDelete() {
+        val undo = state.value.pages.deleteUndo ?: return
+        if (state.value.pages.busy) return
+        state.update { it.copy(notice = null, pages = it.pages.copy(deleteUndo = null)) }
+        var movedTo: String? = null
+        write("Could not restore it.", { movedTo = backend.restoreFromTrash(undo.workspaceId, undo.kind, undo.id) }, undo.workspaceId) {
+            state.update { it.copy(notice = TreeRules.restored(movedTo)) }
+            onTasksChanged()
         }
     }
 
@@ -328,6 +381,11 @@ class PagesController(
 
     override fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {
         write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, index) }) { state.update { it.copy(notice = "Section moved") } }
+    }
+
+    // No toast, as on the web: the list shows the new order.
+    override fun placeNotebook(id: String, index: Int?) {
+        write("Could not move the notebook.", { backend.moveNotebook(id, index) }, state.value.workspaceOfNotebook(id))
     }
 
     override fun copyPage(id: String, sectionId: String) {

@@ -103,18 +103,20 @@ fun TabletShell(
                 val roomForSettings = state.settings != null && width < 1100.dp
                 // From 1200 dp the selected section's pages get their own panel (Settings > Appearance can turn it off).
                 val pagesPanel = sidebarOpen && !roomForSettings && index != null && PagesPanelRules.shows(state, width, shellUi.pagesPanel)
+                // One drag for the sidebar's tree and the pages panel next to it.
+                val treeDrag = remember { com.notivelo.app.ui.pages.TreeDragState() }
                 if (sidebarOpen && !roomForSettings) Box(Modifier.width(sidebarWidth.value.dp).fillMaxHeight().focusRequester(regions[2]).focusGroup()) {
                     if (state.tab == Tab.Tasks) {
                         Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             TasksPanel(state, actions, notYet)
                         }
                     } else {
-                        TabletSidebar(state, index, actions, notYet, pagesInTree = !pagesPanel)
+                        TabletSidebar(state, index, actions, notYet, pagesInTree = !pagesPanel, sharedDrag = treeDrag)
                     }
                     PanelResizer(sidebarWidth, stringResource(R.string.panel_resizeSidebar), "sidebar-resizer", Modifier.align(Alignment.CenterEnd))
                 }
                 if (pagesPanel && index != null) Box(Modifier.width(pagesWidth.value.dp).fillMaxHeight()) {
-                    PagesPanel(state, index, actions)
+                    PagesPanel(state, index, actions, treeDrag)
                     PanelResizer(pagesWidth, stringResource(R.string.panel_resizePages), "pages-resizer", Modifier.align(Alignment.CenterEnd))
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
@@ -132,7 +134,7 @@ fun TabletShell(
         }
         SearchPalette(state, actions, phone = false)
         com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
-        NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = com.notivelo.app.ui.tasks.noticeBottom(20.dp)))
+        NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = com.notivelo.app.ui.tasks.noticeBottom(20.dp)), onUndo = if (com.notivelo.app.ui.pages.TreeRules.undoShown(state.notice, state.pages.deleteUndo)) ({ actions.pages.undoDelete() }) else null)
     }
     }
 }

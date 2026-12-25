@@ -64,6 +64,9 @@ sealed interface TreeDialog {
     data class Import(val sectionId: String?) : TreeDialog
 }
 
+/** A page, section or notebook just moved to the Trash: what the toast's Undo restores (the web's `moveToTrash` toast, `trash.ts`). */
+data class DeleteUndo(val notice: String, val kind: com.notivelo.core.TrashKind, val id: String, val workspaceId: String)
+
 /** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
 @Immutable
 data class PagesState(
@@ -75,6 +78,8 @@ data class PagesState(
     /** The Share and Version history dialogs' lists (ui/share). */
     val share: com.notivelo.app.ui.share.ShareState = com.notivelo.app.ui.share.ShareState(),
     val history: com.notivelo.app.ui.share.HistoryState = com.notivelo.app.ui.share.HistoryState(),
+    /** The last delete that went to the Trash at once: the toast showing [DeleteUndo.notice] offers Undo ([PagesActions.undoDelete]). */
+    val deleteUndo: DeleteUndo? = null,
     /** A page exported as Markdown, waiting to be handed to the share sheet ([PagesActions.clearExport] when done). */
     val export: ExportedText? = null,
     /** The "Default template" picker: the workspace's templates and the section's current choice. */
@@ -129,6 +134,15 @@ interface PagesActions {
      */
     fun delete(kind: NodeKind, id: String, keptNotice: String? = null) {}
 
+    /**
+     * "Delete" in a menu: a page or section goes to the Trash at once (the toast's Undo brings it back); a notebook asks first, and so
+     * does a page with open tasks (what happens to them), as the web (`notesRows.tsx`, `trash.ts`).
+     */
+    fun askDelete(kind: NodeKind, id: String) {}
+
+    /** The "moved to the Trash" toast's Undo: the item comes back from the Trash, with its tasks. */
+    fun undoDelete() {}
+
     /** Duplicate a page or section next to the original ("(copy)"). */
     fun duplicate(kind: NodeKind, id: String) {}
 
@@ -148,6 +162,8 @@ interface PagesActions {
     /** Drag to reorder: the same moves with the place among the new siblings (`index`, 0 first; null: last). */
     fun placePage(id: String, sectionId: String, index: Int?) {}
     fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {}
+    /** A notebook dragged in the notebook dropdown: its place among the other notebooks of its workspace. */
+    fun placeNotebook(id: String, index: Int?) {}
 
     /** A drag of several picked pages: [ids] (in order, kept together) into [sectionId] at [index] among its other pages (null: last). */
     fun placePages(ids: List<String>, sectionId: String, index: Int?) {}
@@ -211,6 +227,9 @@ interface PagesActions {
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}
 
+    /** A favourite dragged just before or after another one (device-local). */
+    fun moveFavourite(pageId: String, targetId: String, after: Boolean) {}
+
     /** The Share dialog's and Version history's calls (ui/share). */
     val share: com.notivelo.app.ui.share.ShareActions get() = com.notivelo.app.ui.share.NoShareActions
     val history: com.notivelo.app.ui.share.HistoryActions get() = com.notivelo.app.ui.share.NoHistoryActions
@@ -247,6 +266,9 @@ object TreeRules {
         }
     }
 
+    /** A rename needs a name: an emptied page title is not saved (the web's sidebar rename ignores an empty one). */
+    fun renameOk(kind: NodeKind, name: String) = nameOk(kind, name) && name.isNotBlank()
+
     /** What a visibility change says: "Notebook is now private to you" (with how many page shares by others ended) or shared again. */
     fun visibilityNotice(toPrivate: Boolean, endedShares: Int): String = when {
         !toPrivate -> "Notebook shared with the workspace"
@@ -280,6 +302,15 @@ object TreeRules {
     fun openTasksOnPage(tasks: List<com.notivelo.core.Task>, pageId: String): Int = tasks.count { it.pageId == pageId && it.parentId == null && !it.done }
 
     /** The delete confirmation's text. */
+    /** Whether a delete asks first: only a notebook, and a page with open tasks (the web's `moveToTrash`). */
+    fun deleteAsks(kind: NodeKind, openTasks: Int) = kind == NodeKind.Notebook || (kind == NodeKind.Page && openTasks > 0)
+
+    /** "Restored to Work / Plans" when its old place is gone, else "Restored" (the web's `restoreFromTrash`). */
+    fun restored(movedTo: String?) = if (movedTo.isNullOrBlank()) "Restored" else "Restored to $movedTo"
+
+    /** The Undo the shell's toast offers: only while it shows the sentence of that delete. */
+    fun undoShown(notice: String?, undo: DeleteUndo?) = notice != null && undo?.notice == notice
+
     fun deleteTitle(kind: NodeKind, name: String) = "Delete ${noun(kind)} \"$name\"?"
 
     fun deleteBody(kind: NodeKind) = when (kind) {
