@@ -30,9 +30,9 @@ How to read it:
 | # | Gap | Platforms | Evidence | Fix |
 |---|-----|-----------|----------|-----|
 | 7 | Page tasks do not use the core page-task store. Enter on a task copies no assignee, tags, team, priority or due date, and Tab nesting sends no parent to the server. | Windows | Windows implements `TaskCallbacks` itself (`W/Views/PageView.cs:700-721`); the core needs the store: `core/editor_session.rs:79-110`. Apple and Android open it: `A/Shared/PageSource.swift:173,186`, `K/data/Backend.kt:1075-1082`. Web: `web:src/editor/taskEnter.ts:10-25`. Fixed in #549: a live page opens the core store (`W/Views/PageView.cs:701-711`, `W/Data/CoreNotesSource.cs:709-714`); sample data and trashed pages keep the app's own callbacks | M |
-| 8 | A clicked task title is a plain text field. Tab, Shift+Tab and Backspace at the start do nothing, Enter only ends the edit, and an emptied title is thrown away. | Windows | `W/Controls/BoxTextView.TitleEdit.cs:124-128,170`; web `web:src/editor/TaskRef.tsx:521-582` | M |
+| 8 | A clicked task title is a plain text field. Tab, Shift+Tab and Backspace at the start do nothing, Enter only ends the edit, and an emptied title is thrown away. | Windows | `W/Controls/BoxTextView.TitleEdit.cs:124-128,170`; web `web:src/editor/TaskRef.tsx:521-582`. Fixed in #550: the keys run on the core's title focus (`W/Text/TitleKeyRules.cs`, `W/Controls/BoxTextView.TitleEdit.cs`), and an emptied title is saved. Still different: the arrow keys do not leave the title for the text above or below (web `web:src/editor/TaskRef.tsx:620-635`) | M |
 | 9 | X and Space on a task row pick it instead of completing it. | Windows | `W/Views/TasksView.Left4.cs:212,225-228`; web `web:src/pages/tasks/commands.tsx:91,95`. Fixed in #517 | S |
-| 10 | The task-details delete says "This can't be undone" and offers no Undo. The task is in fact only trashed. | Android | `K/ui/tasks/TaskDetail.kt:332-343`; web `web:src/store/tasks.ts:388-409` | S |
+| 10 | The task-details delete says "This can't be undone" and offers no Undo. The task is in fact only trashed. | Android | `K/ui/tasks/TaskDetail.kt:332-343`; web `web:src/store/tasks.ts:388-409`. Fixed in #551: it deletes at once and the toast ("Task moved to Trash") has Undo; only without the task model (an older server) does it still ask | S |
 | 11 | The editor is never told which completed tasks are hidden, so Tab and Backspace can nest under or act on a hidden task. | Android | **Fixed in #552**: the box being edited hides completed tasks too (`K/edit/HiddenLines.kt`) and calls `setHiddenTasks`. Before: No `setHiddenTasks` call; view-only hiding in `K/ui/page/HiddenTasks.kt:10-24`. Windows and Apple call it *(not re-read)*: `W/Controls/BoxTextView.cs:326-334`, `A/iOS/BoxTextView.swift:1180`. Web: `web:src/editor/taskChildren.ts:34` | S |
 | 12 | New task lines on a page are unassigned. Web assigns them to the person typing. | Core | `core/tasks.rs:1058-1071`, `W/Data/CoreNotesSource.cs:668`; web `web:src/editor/TaskRef.tsx:103` | S |
 | 13 | Enter on a task that shows notes makes a first subtask. Web makes a first note line. Needs a decision on which is right. | Core | `crates/nv-editor/src/tasks.rs:394-411`; web `web:src/editor/TaskRef.tsx:533-548` | S |
@@ -102,7 +102,7 @@ How to read it:
 - Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
 - Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked.
 - Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`.
-- Wording: "N tasks copied" for "Pasted N copies" (all native); Android says "N tasks deleted" (`K/data/TaskModelOps.kt:304-308`).
+- Wording: "N tasks copied" for "Pasted N copies" (all native). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
 - Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows.
 - Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`).
 - `web:docs/USER_GUIDE.md:166-217` lists "Completed G D", which has no command on web.
@@ -114,7 +114,7 @@ How to read it:
 - Workspaces: create, rename, delete, grants.
 - Tree: the three-level limit, colours, page icons, the iPhone drill-down, Undo after delete on Windows and Apple.
 - Editor keys: one shared keymap in `crates/nv-editor/src/keymap.rs` for marks, headings, lists, tasks and undo.
-- Tasks: Tab, Shift+Tab and Backspace on titles (Mac, iPad and Android with a keyboard), hidden completed tasks per page, Enter copying settings on Windows (since #549), Apple and Android, bulk edit with one Undo on Apple and Android, tag picker and filter, cut, copy and paste, Trash listing tasks on Windows and Apple.
+- Tasks: Tab, Shift+Tab and Backspace on titles (Windows since #550, Mac, iPad and Android with a keyboard), hidden completed tasks per page, Enter copying settings on Windows (since #549), Apple and Android, bulk edit with one Undo on Apple and Android, tag picker and filter, cut, copy and paste, Trash listing tasks on Windows and Apple.
 - Global keys: `?`, Q, N, the G sequences (except Activity on Apple), Ctrl/Cmd+K.
 
 ## Not checked
