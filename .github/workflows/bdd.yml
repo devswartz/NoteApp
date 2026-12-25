@@ -71,6 +71,9 @@ on:
       runner:
         type: string
         default: self # ignored: the Apple job always runs on the self-hosted test Mac (kept so callers that pass it still work)
+      apple_targets:
+        type: string
+        default: both # both, mac or ipad (as the manual input)
 
 permissions:
   contents: read
@@ -85,7 +88,7 @@ env:
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
   FEATURES_REF: ${{ inputs.features_ref || inputs.native_ref || github.sha }}
   UI_SUITES: ${{ inputs.ui_suites && 'true' || 'false' }}
-  # Apple job only: both (default), mac or ipad. Empty on any other event (workflow_call has no such input) = both.
+  # Apple jobs only: both (default), mac or ipad. Empty on any other event = both.
   APPLE_TARGETS: ${{ inputs.apple_targets || 'both' }}
   BDD_OUT: ${{ github.workspace }}/bdd-out
   NV_XCODE_VERSION: '26.3'
@@ -315,26 +318,30 @@ jobs:
         if: always()
         run: bash scripts/ci/self-hosted-env.sh save
 
-  apple:
-    name: apple (mac + ipad)
+  # Apple = two jobs on the one test Mac (docs/ci/mac-runner.md), the Mac first: `apple-mac`, then `apple-ipad`. Each has its
+  # own limits and its own artifact (bdd-mac, bdd-ipad), so one cannot take the other's time or results. Before, one job ran
+  # the iPad first: its test runner never started on the Intel Mac and used the whole 85-minute scenario limit, then the
+  # job's 120 minutes cut the Mac scenarios off, in every run (51666927138, 51633735975, 51428106651: no Mac result at all).
+  apple-mac:
+    name: apple (mac)
     # Only for this repo and never for a pull request.
-    if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.apple_targets || 'both') != 'ipad' && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # Always the dedicated test Mac (docs/ci/mac-runner.md); the hosted xcode-27 fallback is gone (inputs.runner is ignored).
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
-    timeout-minutes: 120 # healthy runs take about 40 min; a stuck iPad simulator must not hold the one Mac for hours
+    timeout-minutes: 75 # a healthy run takes about 10 min (build 4, scenarios 3); the scenarios stop themselves after BDD_LIMIT
     # All runs share ONE group (there is one Mac), so runs queue and never overlap (a newer waiting run replaces an
-    # older waiting one; the running one is never cancelled).
-    # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
-    # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
-    # dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for itself here: deadlock. Callers
-    # keep one Apple job at a time with `needs:` (bdd after checks); for a manual run, don't start it while apple-native runs.
+    # older waiting one; the running one is never cancelled). mac-runner.yml's cleanup is in the same group.
+    # Its own group name on purpose: it must NOT be apple-native.yml's group `apple-native-<ref>`. A workflow that holds that
+    # group and calls bdd.yml (a dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for
+    # itself here: deadlock. Callers keep one Apple job at a time with `needs:` (bdd after checks).
     concurrency:
       group: apple-bdd-self-hosted-mac
       cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
-      BDD_LIMIT: 5100
+      BDD_LIMIT: 2700 # seconds of scenarios; then the run is stopped and what ran is reported
+      BDD_START_LIMIT: 600 # seconds until the first test must have started
     steps:
       - uses: actions/checkout@v4
         with:
@@ -377,7 +384,175 @@ jobs:
         run: bash crates/nv-core/build-xcframework.sh
 
       # Generated before xcodegen, which lists the files: the scenarios (BddTests/Generated/) and the sample data with its page
-      # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only this job fills it, other builds bundle the empty folder).
+      # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only these jobs fill it, other builds bundle the empty folder).
+      - name: Generate the scenarios (mac + ipad)
+        run: node .bdd/scripts/bdd/gen.mjs --platform apple --out apps/apple/BddTests/Generated --features .bdd/features --tags "$BDD_TAGS"
+      - name: Sample data for BDD mode
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
+      - name: XcodeGen
+        run: cd apps/apple && xcodegen generate
+
+      # Mac: the scenarios against NotiveloMac. The test runner needs the runner's permission for UI automation; without
+      # it xcodebuild says "not authorized for UI automation" and the Mac column reports setup failed (never app failures).
+      - name: Mac build (app + BDD tests)
+        working-directory: apps/apple
+        run: |
+          xcrun simctl shutdown all || true
+          mkdir -p "$BDD_OUT"
+          xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloMacBdd -destination platform=macOS \
+            -derivedDataPath "$DD-mac" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/bdd-mac-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-mac-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
+      - name: Mac scenarios
+        timeout-minutes: 60
+        working-directory: apps/apple
+        run: |
+          mkdir -p "$BDD_OUT/mac"
+          TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloMacBdd \
+            -destination platform=macOS -derivedDataPath "$DD-mac" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+            -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 &
+          rc=0
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! "$BDD_LIMIT" "$RUNNER_TEMP/bdd-mac-test.log" mac "$BDD_START_LIMIT" || rc=$?
+          grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 80 || true
+          tail -n 15 "$RUNNER_TEMP/bdd-mac-test.log"
+          if grep -qiE "not authorized for UI automation|Failed to initialize for UI testing|Timed out while enabling automation mode|automation mode" "$RUNNER_TEMP/bdd-mac-test.log"; then
+            echo "::error::Mac UI automation is not authorised on this runner: the Mac column reports setup failed"
+            grep -iE "authoriz|automation mode" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 5 > "$BDD_OUT/mac/setup-failed.txt"
+            exit 1
+          fi
+          if [ "$rc" = 3 ]; then
+            echo "::error::no Mac test started within $((BDD_START_LIMIT / 60)) minutes: the Mac column reports setup failed"
+            echo "no Mac test started within $((BDD_START_LIMIT / 60)) minutes (see bdd-mac-test.log in the bdd-mac artifact)" > "$BDD_OUT/mac/setup-failed.txt"
+            exit 1
+          fi
+          [ -d "$BDD_OUT/mac.xcresult" ] || { echo "::error::no Mac result bundle"; exit 1; }
+          node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/mac.xcresult" --out "$BDD_OUT/mac/junit.xml"
+      - name: Note a Mac setup failure
+        if: ${{ failure() }}
+        run: |
+          [ -f "$BDD_OUT/mac/setup-failed.txt" ] || bash .bdd/scripts/bdd/ci-setup-failed.sh mac || true
+      - name: Logs
+        if: always()
+        run: |
+          mkdir -p "$BDD_OUT/logs"
+          cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
+      # The Mac keeps its disk between runs. DerivedData is under the job's temp dir, which the runner empties.
+      - name: Clean up the Mac
+        if: always()
+        run: rm -rf "${DD:-/nonexistent}-mac" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bdd-mac
+          path: bdd-out/
+          if-no-files-found: ignore
+          retention-days: 5
+      # The scenario step above exits 0 on purpose (a failed scenario must not hide the others' results from the artifact and
+      # the summary), so without this the job showed green with a failure in it. Last step: a failed scenario, a missing
+      # result or a setup failure fails this job too. Pending and known gaps never do. Same rule as the summary job
+      # (scripts/bdd/summary.mjs), which stays the one report.
+      - name: Fail the job on a failed scenario
+        if: ${{ !cancelled() }}
+        run: node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms mac --features .bdd/features --tags "$BDD_TAGS" --check=1
+      # Self-hosted: leave nothing of this run behind in the workspace (checkouts, results, generated files). Last, whatever happened.
+      - name: Clean the workspace
+        if: always()
+        run: |
+          cd "$GITHUB_WORKSPACE" && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
+
+  apple-ipad:
+    name: apple (ipad)
+    # After the Mac job, whatever its result (also when it was skipped: apple_targets=ipad), so the iPad can never take the
+    # Mac's turn. Only for this repo and never for a pull request.
+    needs: apple-mac
+    if: ${{ !cancelled() && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.apple_targets || 'both') != 'mac' && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    # Today on the Intel Mac: about 5 min (the probe names the known fault before the build). With a simulator that works:
+    # boot + build 15 + scenarios up to BDD_LIMIT.
+    timeout-minutes: 100
+    # Its own group, not apple-bdd-self-hosted-mac: a group keeps one waiting job, so this job waiting there would cancel
+    # (or be cancelled by) the next run's waiting Mac job. The one Mac UI runner runs one job at a time anyway.
+    concurrency:
+      group: apple-bdd-self-hosted-mac-ipad
+      cancel-in-progress: false
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    env:
+      BDD_LIMIT: 2400 # seconds of scenarios; then the run is stopped and what ran is reported
+      BDD_START_LIMIT: 600 # seconds until the first test must have started (it never did here: 85 minutes of nothing per run)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.NATIVE_REF }}
+      - name: Scenarios and BDD kit (features_ref) into .bdd/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FEATURES_REF }}
+          persist-credentials: false
+          path: .bdd
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            features/
+            scripts/bdd/
+            package-lock.json
+      - id: ref
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Xcode and tools
+        run: |
+          bash scripts/ci/apple-xcode.sh
+          echo "DD=$RUNNER_TEMP/dd-bdd" >> "$GITHUB_ENV"
+      - name: BDD kit packages
+        run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+
+      # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
+      # First of all, before the core and the 15-minute build: the probe decides in a few minutes whether this Mac can run
+      # an iPad app at all.
+      - name: iPad simulator
+        id: ipad
+        run: |
+          # A new simulator for this run (unique name nv-<run>-<attempt>-<n>, deleted at the end): the newest iPad Air 11-inch
+          # that Xcode 26.3 has (as scripts/scroll-test.sh picks), else the next one.
+          udid=""
+          # The Mac UI runner (Xcode 26.3, iOS 26.3) has the iPad Air 11-inch (M4) but no (M3); the last entry is any iPad type.
+          for n in "iPad Air 11-inch (M4)" "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"                    "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPad")] | last | .name // empty')"; do
+            [ -n "$n" ] || continue
+            udid="$(bash scripts/ci/apple-sim.sh create "$n" 2>/dev/null)" && { echo "iPad: $n"; break; }
+          done
+          [ -n "$udid" ] || { echo "::error::no iPad simulator could be created"; exit 1; }
+          xcrun simctl shutdown all || true
+          touch "$RUNNER_TEMP/bdd-ipad.stamp" # the probe counts the shader compiler crash reports written from here on
+          xcrun simctl boot "$udid" || true
+          # A first boot on the Intel Mac takes about 26 min: wait up to 40.
+          for _ in $(seq 1 800); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::error::the iPad simulator did not boot ($state)"; exit 1; }
+          xcrun simctl ui "$udid" appearance light || true
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Can the simulator launch an app? (probe)
+        timeout-minutes: 10
+        run: bash apps/apple/scripts/bdd-ipad-probe.sh "${{ steps.ipad.outputs.udid }}" "$RUNNER_TEMP/bdd-ipad.stamp" 2>&1 | tee "$RUNNER_TEMP/bdd-ios-probe.log"
+
+      # The core: prebuilt (apple-core.yml, docs/ci/apple-core-prebuilt.md) if published, else built as apple-native.yml does.
+      - name: Prebuilt core
+        id: prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Rust toolchain (per user) and target dir
+        if: steps.prebuilt.outputs.ok != 'true'
+        run: bash scripts/ci/apple-rust.sh apple-bdd
+      - name: Build the core
+        if: steps.prebuilt.outputs.ok != 'true'
+        run: bash crates/nv-core/build-xcframework.sh
+
       - name: Generate the scenarios (mac + ipad)
         run: node .bdd/scripts/bdd/gen.mjs --platform apple --out apps/apple/BddTests/Generated --features .bdd/features --tags "$BDD_TAGS"
       - name: Sample data for BDD mode
@@ -394,34 +569,7 @@ jobs:
             ! grep -n 'EXCLUDED_ARCHS\[sdk=iphonesimulator' apps/apple/project.yml || { echo "::error::the simulator exclusion is still in project.yml"; exit 1; }
           fi
           cd apps/apple && xcodegen generate
-
-      # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
-      - name: iPad simulator
-        if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
-        id: ipad
-        run: |
-          # A new simulator for this run (unique name nv-<run>-<attempt>-<n>, deleted at the end): the newest iPad Air 11-inch
-          # that Xcode 26.3 has (as scripts/scroll-test.sh picks), else the next one.
-          udid=""
-          # The Mac UI runner (Xcode 26.3, iOS 26.3) has the iPad Air 11-inch (M4) but no (M3); the last entry is any iPad type.
-          for n in "iPad Air 11-inch (M4)" "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"                    "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPad")] | last | .name // empty')"; do
-            [ -n "$n" ] || continue
-            udid="$(bash scripts/ci/apple-sim.sh create "$n" 2>/dev/null)" && { echo "iPad: $n"; break; }
-          done
-          [ -n "$udid" ] || { echo "::error::no iPad simulator could be created"; exit 1; }
-          xcrun simctl shutdown all || true
-          xcrun simctl boot "$udid" || true
-          # A first boot on the Intel Mac takes about 26 min: wait up to 40.
-          for _ in $(seq 1 800); do
-            state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
-            [ "$state" = Booted ] && break
-            sleep 3
-          done
-          [ "$state" = Booted ] || { echo "::error::the iPad simulator did not boot ($state)"; exit 1; }
-          xcrun simctl ui "$udid" appearance light || true
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: iPad build (app + BDD tests)
-        if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
         working-directory: apps/apple
         run: |
           # An Intel Mac (the build Mac) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
@@ -439,74 +587,38 @@ jobs:
                  fi; exit 1; }
           tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
       - name: iPad scenarios
-        if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
-        timeout-minutes: 90
+        timeout-minutes: 60
         working-directory: apps/apple
         run: |
           mkdir -p "$BDD_OUT/ipad"
-          # An Intel Mac (the build Mac) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
-          # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
-          # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
-          # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
           SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS=)
           TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloBdd \
             ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
             -resultBundlePath "$BDD_OUT/ipad.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-test.log" 2>&1 &
-          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! "${BDD_LIMIT:-1380}" "$RUNNER_TEMP/bdd-ios-test.log" ipad
+          rc=0
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! "$BDD_LIMIT" "$RUNNER_TEMP/bdd-ios-test.log" ipad "$BDD_START_LIMIT" || rc=$?
           grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-ios-test.log" | head -n 80 || true
           tail -n 15 "$RUNNER_TEMP/bdd-ios-test.log"
+          if [ "$rc" = 3 ]; then
+            n="$(find "$HOME/Library/Logs/DiagnosticReports" -name '*MTLCompilerService*.ips' -newer "$RUNNER_TEMP/bdd-ipad.stamp" 2>/dev/null | wc -l | tr -d ' ')"
+            msg="the iPad scenarios did NOT run: no test started within $((BDD_START_LIMIT / 60)) minutes ($n new shader compiler crash reports on this Mac; see bdd-ios-test.log in the bdd-ipad artifact). Not a pass."
+            echo "::error title=iPad BDD scenarios did NOT run::$msg"
+            echo "$msg" > "$BDD_OUT/ipad/setup-failed.txt"
+            exit 1
+          fi
           [ -d "$BDD_OUT/ipad.xcresult" ] || { echo "::error::no iPad result bundle"; exit 1; }
           node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/ipad.xcresult" --out "$BDD_OUT/ipad/junit.xml"
       - name: Note an iPad setup failure
-        if: ${{ failure() && env.APPLE_TARGETS != 'mac' }}
+        if: ${{ failure() }}
         run: |
-          bash .bdd/scripts/bdd/ci-setup-failed.sh ipad || true
-          xcrun simctl shutdown all || true
-
-      # Mac: the same scenarios against NotiveloMac. The test runner needs the runner's permission for UI automation; without
-      # it xcodebuild says "not authorized for UI automation" and the Mac column reports setup failed (never app failures).
-      - name: Mac build (app + BDD tests)
-        if: ${{ !cancelled() && env.APPLE_TARGETS != 'ipad' }}
-        working-directory: apps/apple
-        run: |
-          xcrun simctl shutdown all || true
-          xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloMacBdd -destination platform=macOS \
-            -derivedDataPath "$DD-mac" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-build.log" 2>&1 \
-            || { grep -E "error:" "$RUNNER_TEMP/bdd-mac-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-mac-build.log"; \
-                 echo "the Mac BDD build failed (see the apple job log)" > "$BDD_OUT/mac-build-failed"; exit 1; }
-          tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
-      - name: Mac scenarios
-        if: ${{ !cancelled() && env.APPLE_TARGETS != 'ipad' }}
-        timeout-minutes: 90
-        working-directory: apps/apple
-        run: |
-          mkdir -p "$BDD_OUT/mac"
-          if [ -f "$BDD_OUT/mac-build-failed" ]; then cp "$BDD_OUT/mac-build-failed" "$BDD_OUT/mac/setup-failed.txt"; exit 1; fi
-          TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloMacBdd \
-            -destination platform=macOS -derivedDataPath "$DD-mac" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-            -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 &
-          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! "${BDD_LIMIT:-1380}" "$RUNNER_TEMP/bdd-mac-test.log" mac
-          grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 80 || true
-          tail -n 15 "$RUNNER_TEMP/bdd-mac-test.log"
-          if grep -qiE "not authorized for UI automation|Failed to initialize for UI testing|Timed out while enabling automation mode|automation mode" "$RUNNER_TEMP/bdd-mac-test.log"; then
-            echo "::error::Mac UI automation is not authorised on this runner: the Mac column reports setup failed"
-            grep -iE "authoriz|automation mode" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 5 > "$BDD_OUT/mac/setup-failed.txt"
-            exit 1
-          fi
-          [ -d "$BDD_OUT/mac.xcresult" ] || { echo "::error::no Mac result bundle"; exit 1; }
-          node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/mac.xcresult" --out "$BDD_OUT/mac/junit.xml"
-      - name: Note a Mac setup failure
-        if: ${{ failure() && env.APPLE_TARGETS != 'ipad' }}
-        run: bash .bdd/scripts/bdd/ci-setup-failed.sh mac || true
+          [ -f "$BDD_OUT/ipad/setup-failed.txt" ] || bash .bdd/scripts/bdd/ci-setup-failed.sh ipad || true
       - name: Logs
         if: always()
         run: |
           mkdir -p "$BDD_OUT/logs"
           cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
-          rm -f "$BDD_OUT/mac-build-failed"
       # The Mac keeps its disk between runs: stop the simulators and delete this run's (and leftover nv-*) devices. DerivedData
       # is under the job's temp dir, which the runner empties.
       - name: Clean up the Mac
@@ -514,24 +626,18 @@ jobs:
         run: |
           xcrun simctl shutdown all || true
           bash scripts/ci/apple-sim.sh cleanup || true
-          rm -rf "${DD:-/nonexistent}-ios" "${DD:-/nonexistent}-mac" || true
+          rm -rf "${DD:-/nonexistent}-ios" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bdd-apple
+          name: bdd-ipad
           path: bdd-out/
           if-no-files-found: ignore
           retention-days: 5
-      # The scenario steps above exit 0 on purpose (a failed scenario must not hide the others' results from the artifact and
-      # the summary), so without this the job showed green with an iPad failure in it. Last step: a failed scenario on iPad
-      # or Mac, a missing result or a setup failure fails this job too. Pending and known gaps never do. Same rule as the
-      # summary job (scripts/bdd/summary.mjs), which stays the one report.
+      # As in the Mac job: a failed scenario, a missing result or a setup failure fails this job.
       - name: Fail the job on a failed scenario
         if: ${{ !cancelled() }}
-        run: |
-          # A skipped target (apple_targets mac or ipad) is not expected, so it is not counted as missing.
-          case "$APPLE_TARGETS" in mac) AP=mac;; ipad) AP=ipad;; *) AP=apple;; esac
-          node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms "$AP" --features .bdd/features --tags "$BDD_TAGS" --check=1
+        run: node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms ipad --features .bdd/features --tags "$BDD_TAGS" --check=1
       # Self-hosted: leave nothing of this run behind in the workspace (checkouts, results, generated files). Last, whatever happened.
       - name: Clean the workspace
         if: always()
@@ -736,7 +842,7 @@ jobs:
 
   summary:
     name: summary
-    needs: [web, windows, apple, android]
+    needs: [web, windows, apple-mac, apple-ipad, android]
     if: ${{ always() }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
@@ -764,10 +870,10 @@ jobs:
       - name: Summary
         env:
           WEB_SHA: ${{ needs.web.outputs.sha }}
-          NATIVE_SHA: ${{ needs.windows.outputs.sha || needs.apple.outputs.sha || needs.android.outputs.sha }}
+          NATIVE_SHA: ${{ needs.windows.outputs.sha || needs.apple-mac.outputs.sha || needs.apple-ipad.outputs.sha || needs.android.outputs.sha }}
           LABEL: ${{ github.event_name == 'workflow_dispatch' && format('on demand, {0} suite', inputs.suite) || format('{0} on {1}', github.event_name, github.ref_name) }}
         run: |
-          # apple_targets mac or ipad: the skipped Apple target is not expected (same rule as the apple job's last step).
+          # apple_targets mac or ipad: the skipped Apple target is not expected (same rule as the Apple jobs' last step).
           case "$APPLE_TARGETS" in mac|ipad) PLATFORMS="$(echo "$PLATFORMS" | sed "s/apple/$APPLE_TARGETS/")";; esac
           node .bdd/scripts/bdd/summary.mjs bdd-out --platforms "$PLATFORMS" --features .bdd/features --tags "$BDD_TAGS" \
             --label "$LABEL" --web-sha "$WEB_SHA" --native-sha "$NATIVE_SHA"
