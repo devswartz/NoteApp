@@ -533,6 +533,8 @@ interface Backend {
     fun taskModelSupported(): Boolean = false
     fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** Subtasks become tasks of their own, each after its parent's line (off any page when the parent has none); one Undo for all. */
+    fun promoteTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun undoTasks(undo: com.notivelo.core.TaskUndo): Unit = throw BackendError.Other(NO_TASK_MODEL)
@@ -804,6 +806,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun taskModelSupported(): Boolean = try { core?.taskModelSupported() == true } catch (e: Exception) { false }
     override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
     override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
+    override fun promoteTasks(ids: List<String>) = call { current().promoteTasks(ids) }
     override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
     override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }
     override fun undoTasks(undo: com.notivelo.core.TaskUndo) = call { current().undoTasks(undo) }

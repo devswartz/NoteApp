@@ -480,3 +480,74 @@ fn page_tasks_answers_at_once_and_writes_in_order_behind() {
         cb.title(B.into()).as_deref() == Some("Existing")
     });
 }
+
+/// "Promote" on several picked tasks (the web's `promoteTasks`): every subtask goes, each after
+/// its own parent's line (off any page when the parent has none), not only the first parent's.
+#[test]
+fn promote_lifts_the_subtasks_of_every_parent_with_one_undo() {
+    let dir = TempDir::new("promote");
+    let s = Script::default();
+    let t = |id: &str, page: Option<&str>, parent: Option<&str>| {
+        let mut v = task(id, id, "open", parent);
+        v["pageId"] = json!(page);
+        v["boxId"] = json!(page.map(|_| "b1"));
+        v
+    };
+    let core = core(
+        &s,
+        &dir,
+        json!([
+            t("pa", Some("p1"), None),
+            t("a1", Some("p1"), Some("pa")),
+            t("a2", Some("p1"), Some("pa")),
+            t("pb", None, None),
+            t("b1", None, Some("pb")),
+            t("top", None, None),
+        ]),
+    );
+
+    s.reply(200, json!({ "ok": true, "features": ["tasks2"] }));
+    let refused = core.promote_tasks(vec!["top".into(), "pa".into()]);
+    assert!(
+        matches!(refused, Err(CoreError::Server { status: 400, .. })),
+        "nothing picked is a subtask"
+    );
+    assert_eq!(s.take(), ["GET /api/health"]);
+
+    s.reply(
+        200,
+        json!({ "tasks": [t("a1", Some("p1"), None), t("a2", Some("p1"), None)] }),
+    )
+    .reply(200, json!({ "tasks": [t("b1", None, None)] }));
+    let r = core
+        .promote_tasks(vec!["a1".into(), "b1".into(), "top".into(), "a2".into()])
+        .unwrap();
+    let bodies = s.bodies();
+    assert_eq!(s.take(), ["POST /api/tasks/move", "POST /api/tasks/detach"]);
+    assert_eq!(
+        bodies[0],
+        Some(json!({ "ids": ["a1", "a2"],
+                     "to": { "pageId": "p1", "boxId": "b1", "afterTaskId": "pa" } }))
+    );
+    assert_eq!(bodies[1], Some(json!({ "ids": ["b1"] })));
+    let ids: Vec<&str> = r.tasks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["a1", "a2", "b1"]);
+    assert!(!r.queued);
+    let TaskUndo::Places { tasks } = r.undo else {
+        panic!("a places undo");
+    };
+    let was: Vec<(&str, Option<&str>)> = tasks
+        .iter()
+        .map(|w| {
+            (
+                w.task_id.as_str(),
+                w.place.as_ref().and_then(|p| p.parent_task_id.as_deref()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        was,
+        [("a1", Some("pa")), ("a2", Some("pa")), ("b1", Some("pb"))],
+        "one undo puts all of them back under their parents"
+    );
+}

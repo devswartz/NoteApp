@@ -929,6 +929,61 @@ impl Core {
         })
     }
 
+    /// "Promote": the subtasks among `task_ids` become tasks of their own, each right after its
+    /// parent's line (off any page when the parent has none), as the web's `promoteTasks`. One
+    /// change per parent; the undo puts every one of them back. Tasks that are not subtasks are
+    /// left alone; with no subtask at all it is refused (400). Queued offline.
+    pub fn promote_tasks(&self, task_ids: Vec<String>) -> Result<TaskChangeResult, CoreError> {
+        self.need_tasks2()?;
+        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        for t in task_ids.iter().filter_map(|id| stored(self, id)) {
+            let Some(parent) = t.parent_id else {
+                continue;
+            };
+            match groups.iter_mut().find(|(p, _)| *p == parent) {
+                Some((_, kids)) if kids.contains(&t.id) => {}
+                Some((_, kids)) => kids.push(t.id),
+                None => groups.push((parent, vec![t.id])),
+            }
+        }
+        if groups.is_empty() {
+            return Err(CoreError::Server {
+                status: 400,
+                message: "Only subtasks can be promoted".into(),
+                code: None,
+            });
+        }
+        let all: Vec<String> = groups.iter().flat_map(|(_, k)| k.clone()).collect();
+        let undo = self.places_undo(&all);
+        let (mut tasks, mut queued) = (Vec::new(), false);
+        for (parent, ids) in groups {
+            let page = stored(self, &parent).and_then(|p| Some((p.page_id.clone()?, p.box_id)));
+            let op = match page {
+                Some((page_id, box_id)) => TaskOp::Move {
+                    ids: ids.clone(),
+                    to: PlaceTo {
+                        page_id: Some(page_id),
+                        box_id,
+                        index: None,
+                        after_task_id: Some(parent),
+                        parent_task_id: None,
+                    },
+                    attach: false,
+                },
+                None => TaskOp::Detach { ids: ids.clone() },
+            };
+            let (sent, q) = self.placement_write(op)?;
+            queued |= q;
+            tasks.extend(self.now_tasks(&sent, &ids));
+        }
+        Ok(TaskChangeResult {
+            tasks,
+            changes: vec![],
+            queued,
+            undo,
+        })
+    }
+
     /// Copy then paste: new tasks with the same fields, open, notes and (with `subtasks`)
     /// subtasks copied; at `to`, or right after each original. Offline the copies are made under
     /// local ids at once and renamed when the server has them.
