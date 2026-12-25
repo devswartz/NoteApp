@@ -20,11 +20,6 @@ enum DropTarget: Equatable {
     case favourite(String)
 }
 
-/// Where on a row a drop lands (treeDnd.ts `where`).
-enum DropPlace: Equatable {
-    case before, inside, after
-}
-
 extension Shell {
     func dropped(_ items: [String], on target: DropTarget, place: DropPlace = .inside, _ session: SessionModel) -> Bool {
         guard let item = items.first else { return false }
@@ -150,21 +145,6 @@ extension Shell {
     }
 }
 
-/// How a row splits a drop (treeDnd.ts): a section row has before / inside / after (top quarter, middle, bottom quarter), a
-/// page row before / after (top and bottom half). Other targets take the whole drop as "inside".
-enum DropZones {
-    case whole, sectionRow, pageRow
-
-    func place(_ y: CGFloat, height: CGFloat) -> DropPlace {
-        guard height > 0 else { return .inside }
-        switch self {
-        case .whole: return .inside
-        case .pageRow: return y < height / 2 ? .before : .after
-        case .sectionRow: return y < height * 0.25 ? .before : (y > height * 0.75 ? .after : .inside)
-        }
-    }
-}
-
 /// Makes a sidebar row draggable (Mac) and a place to drop (`drag` nil: a drop target only).
 struct TreeDnD: ViewModifier {
     let drag: String?
@@ -283,12 +263,15 @@ extension View {
 
 /// The tree drag on the iPad (the Mac has `draggable`): press and hold, then move to drag a row; press, hold and let go opens
 /// the row's menu (as the long press did before). Targets come from the rows' frames (`Shell.frames`), the drops are the
-/// Mac's (`Shell.dropped`). The iPhone drags the same way, and keeps "Move to…".
+/// Mac's (`Shell.dropped`), and so is where on the row a drop lands (`DropZones`: before, inside or after). The iPhone drags
+/// the same way, and keeps "Move to…".
 struct TreeDragState: Equatable {
     var payload: String
     var label: String
     var point: CGPoint
     var over: DropTarget?
+    /// Where on the `over` row the finger is (a page row: before / after; a section row under a section: before / inside / after).
+    var place: DropPlace = .inside
 }
 
 /// Long press on a tree row: the row's menu, and on the iPad and iPhone also the drag (`drag`: "page:<id>" or "section:<id>").
@@ -350,34 +333,40 @@ struct TouchTreeDrag: ViewModifier {
                         moved = true
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     }
-                    if moved { shell.treeDrag = TreeDragState(payload: drag, label: label, point: d.location, over: target(at: d.location)) }
+                    if moved {
+                        let hit = target(at: d.location)
+                        shell.treeDrag = TreeDragState(payload: drag, label: label, point: d.location, over: hit?.target, place: hit?.place ?? .inside)
+                    }
                 }
                 .onEnded { _ in
                     let wasDrag = moved
                     let over = shell.treeDrag?.over
+                    let place = shell.treeDrag?.place ?? .inside
                     start = nil
                     moved = false
                     shell.treeDrag = nil
-                    if !wasDrag { menu() } else if let over { _ = shell.dropped([drag], on: over, session) }
+                    if !wasDrag { menu() } else if let over { _ = shell.dropped([drag], on: over, place: place, session) }
                 }
         )
     }
 
-    /// The row under the finger that takes this drag.
-    private func target(at p: CGPoint) -> DropTarget? {
+    /// The row under the finger that takes this drag, and where on it the finger is (the Mac's zones, `DropZones`).
+    private func target(at p: CGPoint) -> (target: DropTarget, place: DropPlace)? {
         // A favourite row moves nothing in the tree.
         if FavouriteDrag.isFavourite(drag) { return nil }
         let isPage = drag.hasPrefix("page:") || drag.hasPrefix("pages:")
         let dragged = Set(drag.split(separator: ":", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? [])
         // The whole FAVOURITES group pins: its rows share their frame keys with the tree's, so it is asked first.
-        if isPage, shell.frames["favourites"]?.contains(p) == true { return .favourites }
+        if isPage, shell.frames["favourites"]?.contains(p) == true { return (.favourites, .inside) }
         for (id, f) in shell.frames where f.contains(p) {
-            if id.hasPrefix("section:") { return .section(String(id.dropFirst("section:".count))) }
+            if id.hasPrefix("section:") {
+                return (.section(String(id.dropFirst("section:".count))), DropZones.touch(draggingPage: isPage, overPageRow: false).place(at: p, in: f))
+            }
             if id.hasPrefix("page:"), isPage {
                 let over = String(id.dropFirst("page:".count))
-                if !dragged.contains(over) { return .page(over) }
+                if !dragged.contains(over) { return (.page(over), DropZones.touch(draggingPage: true, overPageRow: true).place(at: p, in: f)) }
             }
-            if id == "notebook-picker", !isPage, let nb = currentNotebook(session.shownTree, shell) { return .notebook(nb.id) }
+            if id == "notebook-picker", !isPage, let nb = currentNotebook(session.shownTree, shell) { return (.notebook(nb.id), .inside) }
         }
         return nil
     }
@@ -419,11 +408,18 @@ extension View {
         modifier(TreeRowPress(drag: drag, label: label, menu: menu))
     }
 
-    /// A ring around the row a drag would drop on.
+    /// Where a touch drag would drop on this row: a ring for "inside", a line at the top or bottom for before / after (as the Mac's).
     func dropRing(_ target: DropTarget, _ shell: Shell) -> some View {
-        overlay {
-            if shell.treeDrag?.over == target {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Theme.shared.chrome.accent.color, lineWidth: 2)
+        let place = shell.treeDrag?.over == target ? shell.treeDrag?.place : nil
+        return overlay(alignment: place == .after ? .bottom : .top) {
+            let accent = Theme.shared.chrome.accent.color
+            switch place {
+            case .inside?:
+                RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(accent, lineWidth: 2).allowsHitTesting(false)
+            case .before?, .after?:
+                Rectangle().fill(accent).frame(height: 2).allowsHitTesting(false)
+            case nil:
+                EmptyView()
             }
         }
     }

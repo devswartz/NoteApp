@@ -14,7 +14,7 @@ sealed interface TreeMove {
 /**
  * Drag to reorder in the sections tree (the web's `treeDnd.ts`): the zone under the finger, and the move a drop makes. Pure, for the JVM tests.
  * A page can go before or after another page, or onto a section (its end). A section goes before or after another section, or onto one (inside it, last);
- * onto a page it goes inside that page's section. Moves the server would refuse (into itself, past three levels) and moves that change nothing give null.
+ * a page row does not take a section (treeDnd.ts `accepts`: a page takes only pages). Moves the server would refuse (into itself, past three levels) and moves that change nothing give null.
  */
 object TreeDrop {
     /** Sections take three bands (top quarter, middle, bottom quarter); pages two halves. */
@@ -65,13 +65,13 @@ object TreeDrop {
         val moving = index.section(id) ?: return null
         val targetSection = when (targetKind) {
             NodeKind.Section -> index.section(targetId)
-            NodeKind.Page -> index.section(index.page(targetId)?.sectionId)
-            NodeKind.Notebook -> null
+            // A page row takes only pages (the web's `accepts`): a section let go over one stays where it was.
+            NodeKind.Page, NodeKind.Notebook -> null
         } ?: return null
         if (targetSection.id == id || TreeRules.isInside(index, targetSection, moving)) return null
         val height = TreeRules.subtreeHeight(index, moving)
-        // Into a section (or onto a page of it): last among its subsections, one level down.
-        if (targetKind == NodeKind.Page || zone == DropZone.Into) {
+        // Into a section: last among its subsections, one level down.
+        if (zone == DropZone.Into) {
             if (TreeRules.sectionDepth(index, targetSection) + 1 + height > TreeRules.MAX_SECTION_DEPTH) return null
             if (moving.parentId == targetSection.id && index.sections(targetSection).lastOrNull()?.id == id) return null
             return TreeMove.Section(id, targetSection.notebookId, targetSection.id, null)

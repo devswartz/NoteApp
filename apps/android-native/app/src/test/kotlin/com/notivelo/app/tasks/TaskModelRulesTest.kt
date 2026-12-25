@@ -18,6 +18,24 @@ class TaskModelRulesTest {
 
     private fun sub(id: String, parent: String, due: Int? = null) = TaskFixtures.task(id, due = due).copy(parentId = parent)
 
+    /** Tab on the list: under the nearest row above that is a task of its own, never a row's unlisted (finished) parent. */
+    @Test
+    fun tabGoesUnderTheNearestListedTaskAbove() {
+        val tasks = listOf(
+            TaskFixtures.task("a"), TaskFixtures.task("gone", done = true), sub("s", "gone", due = 0), TaskFixtures.task("b"), TaskFixtures.task("c"),
+        )
+        // "gone" is finished and not listed; its dated subtask "s" has a row of its own, right above "b".
+        val rows = listOf("a", "s", "b", "c")
+        assertEquals("a", TaskModelRules.parentAbove(rows, tasks, listOf("b")))
+        assertEquals("a", TaskModelRules.parentAbove(rows, tasks, listOf("b", "c")))
+        assertEquals("b", TaskModelRules.parentAbove(rows, tasks, listOf("c")))
+        assertEquals("a", TaskModelRules.parentAbove(rows, tasks, listOf("s")))
+        assertEquals(null, TaskModelRules.parentAbove(rows, tasks, listOf("a")))
+        assertEquals(null, TaskModelRules.parentAbove(rows, tasks, listOf("nowhere")))
+        assertEquals("Now a subtask of “Plan”", TaskModelRules.nowSubtasks(1, "Plan"))
+        assertEquals("2 subtasks of “a task”", TaskModelRules.nowSubtasks(2, ""))
+    }
+
     @Test
     fun undatedSubtasksFoldUnderAListedParent() {
         val parent = TaskFixtures.task("p", due = 0)
