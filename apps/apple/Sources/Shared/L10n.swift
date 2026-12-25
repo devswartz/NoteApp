@@ -298,6 +298,7 @@ enum L10n {
     static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move to…", comment: "") }
     static var pageMenuPrintPageColour: String { NSLocalizedString("pageMenu.printPageColour", value: "Print page colour", comment: "") }
     static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lock…", comment: "") }
+    static var paletteGoToActivity: String { NSLocalizedString("palette.goToActivity", value: "Go to Activity", comment: "") }
     static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
     static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }
     static var palettePrintView: String { NSLocalizedString("palette.printView", value: "Print this view…", comment: "") }
@@ -347,6 +348,7 @@ enum L10n {
     static var shortcutsCodeBlock: String { NSLocalizedString("shortcuts.codeBlock", value: "Code block", comment: "") }
     static var shortcutsCompleteFocusedTask: String { NSLocalizedString("shortcuts.completeFocusedTask", value: "Complete focused task", comment: "") }
     static var shortcutsFilter: String { NSLocalizedString("shortcuts.filter", value: "Filter…", comment: "") }
+    static var shortcutsGoToActivity: String { NSLocalizedString("shortcuts.goToActivity", value: "Go to Activity", comment: "") }
     static var shortcutsGoToAllTasks: String { NSLocalizedString("shortcuts.goToAllTasks", value: "Go to All tasks", comment: "") }
     static var shortcutsGoToCalendar: String { NSLocalizedString("shortcuts.goToCalendar", value: "Go to Calendar", comment: "") }
     static var shortcutsGoToMyTasks: String { NSLocalizedString("shortcuts.goToMyTasks", value: "Go to My Tasks", comment: "") }

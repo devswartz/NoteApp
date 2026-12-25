@@ -626,6 +626,7 @@ struct ShortcutsSection: View {
             Item(title: L10n.shortcutsGoToAllTasks, keys: ["G", "then", "A"]),
             Item(title: L10n.appleTasksPresentationCommand, keys: ["G", "then", "C"]),
             Item(title: L10n.shortcutsGoToNotes, keys: ["G", "then", "N"]),
+            Item(title: L10n.shortcutsGoToActivity, keys: ["G", "then", "V"]),
             Item(title: L10n.shortcutsGoToTrash, keys: ["G", "then", "R"]),
             Item(title: L10n.shortcutsGoToSettings, keys: ["G", "then", "S"]),
         ]

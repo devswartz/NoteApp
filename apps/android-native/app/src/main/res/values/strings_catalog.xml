@@ -214,6 +214,7 @@
     <string name="pageMenu_moveTo" formatted="false">Move to…</string>
     <string name="pageMenu_printPageColour" formatted="false">Print page colour</string>
     <string name="pageMenu_removeLock" formatted="false">Remove lock…</string>
+    <string name="palette_goToActivity" formatted="false">Go to Activity</string>
     <string name="palette_goToTrash" formatted="false">Go to Trash</string>
     <string name="palette_printPage" formatted="false">Print page…</string>
     <string name="palette_printView" formatted="false">Print this view…</string>
@@ -257,6 +258,7 @@
     <string name="shortcuts_codeBlock" formatted="false">Code block</string>
     <string name="shortcuts_completeFocusedTask" formatted="false">Complete focused task</string>
     <string name="shortcuts_filter" formatted="false">Filter…</string>
+    <string name="shortcuts_goToActivity" formatted="false">Go to Activity</string>
     <string name="shortcuts_goToAllTasks" formatted="false">Go to All tasks</string>
     <string name="shortcuts_goToCalendar" formatted="false">Go to Calendar</string>
     <string name="shortcuts_goToMyTasks" formatted="false">Go to My Tasks</string>
