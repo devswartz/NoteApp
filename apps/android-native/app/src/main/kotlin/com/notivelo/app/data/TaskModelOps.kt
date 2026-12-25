@@ -64,6 +64,9 @@ interface TaskModelActions {
 
     fun detach(ids: List<String>) {}
     fun promote(ids: List<String>) {}
+
+    /** The tasks become subtasks of [parentId]: one change, with Undo (the toast's, then the view's own). Null: there is no task to put them under, which is said. */
+    fun makeSubtasks(ids: List<String>, parentId: String?) {}
     fun moveToPage(ids: List<String>, pageId: String) {}
 
     /** Complete or Reopen: one request, one Undo. */
@@ -142,6 +145,25 @@ object TaskModelRules {
      * one keeps its own row (with "↳ Parent").
      */
     fun visible(rows: List<Task>, shown: Set<String>): List<Task> = rows.filter { t -> !(t.dueDate == null && t.parentId != null && t.parentId in shown) }
+
+    /**
+     * Tab on the task list (the web's `indentUnderAbove`): the task the [picked] rows go under is the row right above the first of
+     * them that is a task of its own and not one of them. [rows] are the rows on screen, top to bottom, so it is never a task the
+     * list hides (a finished one, or a subtask row's parent that is not listed). Null: there is none above.
+     */
+    fun parentAbove(rows: List<String>, tasks: List<Task>, picked: Collection<String>): String? {
+        val set = picked.toSet()
+        val first = rows.indexOfFirst { it in set }
+        for (i in first - 1 downTo 0) {
+            val t = tasks.firstOrNull { it.id == rows[i] } ?: continue
+            if (t.id !in set && t.parentId == null) return t.id
+        }
+        return null
+    }
+
+    /** What the toast says when tasks were made subtasks of [parent] (the web's words). */
+    fun nowSubtasks(n: Int, parent: String?): String =
+        "${if (n == 1) "Now a subtask" else "$n subtasks"} of “${parent?.takeIf { it.isNotEmpty() } ?: "a task"}”"
 
     /**
      * A parent's subtasks for "▸ N subtasks" (the web's `subtasksUnder`): finished ones too, dated first (by date), then undated,
@@ -270,6 +292,18 @@ class TaskModelController(
         change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") {
             if (to != null) backend.moveTasks(list, to) else backend.detachTasks(list)
         }
+    }
+
+    override fun makeSubtasks(ids: List<String>, parentId: String?) {
+        if (parentId == null) {
+            say("No task above to put it under", null, null)
+            return
+        }
+        val tasks = state.value.tasks
+        val own = ids.filter { id -> id != parentId && tasks.firstOrNull { it.id == id }?.parentId != parentId }
+        if (own.isEmpty()) return
+        val parent = tasks.firstOrNull { it.id == parentId }
+        change(TaskModelRules.nowSubtasks(own.size, parent?.title)) { backend.moveTasks(own, TaskPlace(parentTaskId = parentId)) }
     }
 
     override fun moveToPage(ids: List<String>, pageId: String) {
