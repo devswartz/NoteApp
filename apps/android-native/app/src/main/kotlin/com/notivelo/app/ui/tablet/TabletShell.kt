@@ -132,7 +132,7 @@ fun TabletShell(
         }
         SearchPalette(state, actions, phone = false)
         com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
-        NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
+        NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = com.notivelo.app.ui.tasks.noticeBottom(20.dp)))
     }
     }
 }

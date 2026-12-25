@@ -146,8 +146,8 @@ internal static class TaskBulkBar
 
         // one change on every picked task of any workspace (tasks across workspaces): the ones the user can't change are left alone and the toast says how many
         // ("2 not changed: view only"); Undo takes back what changed; then the picks are let go (the mode stays)
-        async void Patch(TaskPatch patch, string said) => Report(host, src, await src.BulkPatchAcross(ids, patch), said, s.After);
-        async void Done(bool done) => Report(host, src, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
+        void Patch(TaskPatch patch, string said) => Report(host, src, src.BulkPatchAcross(ids, patch), said, s.After);
+        void Done(bool done) => Report(host, src, src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
 
         if (s.CanEdit)
         {
@@ -194,8 +194,12 @@ internal static class TaskBulkBar
 
     /// <summary>The toast after a bulk change across workspaces: what changed, then what was left alone (view only; no tag or team of that name in the task's
     /// workspace; anything else), with Undo for what changed.</summary>
-    internal static void Report(ShellHost? host, INotesSource src, BulkReport r, string said, Action after, string? missingName = null, bool team = false)
+    /// <remarks>The change goes on the Undo of the view it was made on: that view is read here, before the server answers (by then another page may be open,
+    /// and the step would be on its Undo instead).</remarks>
+    internal static async void Report(ShellHost? host, INotesSource src, System.Threading.Tasks.Task<BulkReport> work, string said, Action after, string? missingName = null, bool team = false)
     {
+        var page = TaskActions.ShownPage?.Invoke();
+        var r = await work;
         if (!r.Ok) { host?.Toast(r.Error!, true); after(); return; }
         var text = BulkRules.Said(said, r.Changed);
         if (r.ViewOnly > 0) text += " · " + L10n.TasksBulkSkippedViewOnly(r.ViewOnly);
@@ -203,7 +207,7 @@ internal static class TaskBulkBar
         if (r.Other > 0) text += " · " + L10n.WindowsTasksSkipped(r.Other);
         Action? back = null;
         if (r.Undo is { } undo && r.Again is { } again)
-            back = TaskActions.Keep(host, src, () => undo(), async () =>
+            back = TaskActions.Keep(host, src, page, () => undo(), async () =>
             {
                 var next = await again();
                 if (!next.Ok) return next.Error;
@@ -225,7 +229,7 @@ internal static class TaskBulkBar
         foreach (var (tag, all) in TasksAcrossRules.BulkTagRows(names, own))
         {
             var name = tag.Name; var add = !all;
-            items.Add(new MenuEntry(name, "tag", async () => Report(host, src, await src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
+            items.Add(new MenuEntry(name, "tag", () => Report(host, src, src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
                 Id: "pick-tag-" + tag.Ids[0]));
         }
         PopupMenu.Show(o, items, anchor, id: "menu-bulk-tags", width: 240, above: above);

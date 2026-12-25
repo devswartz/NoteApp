@@ -21,6 +21,8 @@ internal sealed partial class TasksView
 {
     /// <summary>The rows of each group (by task id), for moves within a group.</summary>
     private readonly Dictionary<string, List<string>> _groupOf = new();
+    /// <summary>The rows of the group each row is shown in (the web's .task-group).</summary>
+    private readonly Dictionary<string, List<string>> _groupRows = new();
     /// <summary>The order sent to a saved view and not answered yet (the list shows it meanwhile).</summary>
     private readonly Dictionary<string, List<string>> _pendingViewOrder = new();
     private Canvas? _dragLayer;
@@ -79,8 +81,9 @@ internal sealed partial class TasksView
     /// <summary>Called by GroupBlock: the rows of a group, before its rows are built.</summary>
     private void NoteGroup(IEnumerable<string> ids)
     {
-        if (!CanOrder) return;
         var list = ids.Distinct().ToList();
+        foreach (var id in list) _groupRows.TryAdd(id, list);   // Shift+G picks the row's group, in any order of the list
+        if (!CanOrder) return;
         foreach (var id in list) _groupOf.TryAdd(id, list);
     }
 
