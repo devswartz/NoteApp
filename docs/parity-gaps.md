@@ -53,7 +53,7 @@ How to read it:
 | 23 | Favourites are kept per workspace. Web keeps one list per device. | All native | `W/Views/ShellHost.cs:41-46`, `A/Shared/Shell/PageLinks.swift:10-13`, `K/ui/pages/PagesController.kt:55-61`; web `web:src/lib/sidebarState.ts:1-7,29-32` | S |
 | 24 | A section dropped on a page row becomes a subsection. | Android | Fixed in #585: a page row no longer takes a section (`TreeDrop.section` gives no move for a page target), as the web's `accepts` (`web:src/components/shell/treeDnd.ts`). Was: `K/ui/pages/TreeDrop.kt:66-78` | S |
 | 25 | A refused drop looks accepted until it is let go. | Android, Mac | `K/ui/pages/TreeDragUi.kt:82-86,125-133`, `A/Shared/Shell/TreeDrop.swift:197-202`; web `web:src/components/shell/treeDnd.ts:124-130` | S |
-| 26 | Touch drag ignores where in the row the drop lands (before, inside, after). | iPhone, iPad | `A/Shared/Shell/TreeDrop.swift:318,324-336` | M |
+| 26 | Touch drag ignores where in the row the drop lands (before, inside, after). | iPhone, iPad | `A/Shared/Shell/TreeDrop.swift:318,324-336`. Fixed in #579: the touch drag uses the Mac's zones (`A/Shared/Shell/DropZones.swift`): a page goes before or after the page row it is dropped on (top or bottom half), a section before, inside or after a section row (quarters), and the row shows a line or a ring for it | M |
 | 27 | Deleting the open page closes it. Web keeps it on screen, read-only, with Restore. | Android (Windows unchecked: `W/Data/CoreNotesSource.cs:1140`) | `K/data/AppViewModel.kt:485`; `web:CHANGELOG.md:887` | S |
 
 ### Search, keys, sign-out
