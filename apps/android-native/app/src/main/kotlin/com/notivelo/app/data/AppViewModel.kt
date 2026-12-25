@@ -92,7 +92,7 @@ class AppViewModel(
 
     override val unified = com.notivelo.app.ui.workspace.UnifiedController(backend, com.notivelo.app.ui.share.Calls(viewModelScope, io, ::expire), _state, ::focusWorkspace, ::reloadTree)
 
-    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) })
+    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) }, onNotebookMoved = ::notebookMoved)
 
     /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
     override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
@@ -487,6 +487,12 @@ class AppViewModel(
             sectionId = s.sectionId?.takeIf { index.section(it) != null },
             pageId = s.pageId?.takeIf { index.page(it) != null },
         )
+    }
+
+    /** A notebook went to workspace [to]: the focus follows it when it is the open one, then everything syncs (its tasks moved too). */
+    private fun notebookMoved(id: String, to: String) {
+        _state.update { s -> if (s.notebookId == id && s.workspaces.any { it.id == to }) s.copy(workspaceId = to) else s }
+        syncNow()
     }
 
     /** Focus a workspace (deep links, invites, Settings > Workspaces): no reload, every workspace already shows. */

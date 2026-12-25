@@ -35,6 +35,8 @@ class PagesController(
     private val reloadPage: suspend (String) -> Unit = {},
     /** A notebook was made online (its id): the notebook Share dialog opens on it. */
     private val onNotebookCreated: (String) -> Unit = {},
+    /** A notebook went to another workspace (its id, the workspace): the focus follows it and its tasks are read again. */
+    private val onNotebookMoved: (String, String) -> Unit = { _, _ -> },
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
     override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
@@ -276,6 +278,58 @@ class PagesController(
 
     override fun copyPage(id: String, sectionId: String) {
         write("Could not copy the page.", { backend.copyPage(id, sectionId) }) { openPage(it) }
+    }
+
+    private fun moveFailure(e: Exception): String = when (e) {
+        is BackendError.Offline -> "Can't reach the server. Check your connection."
+        is BackendError.Other -> NotebookMoveRules.message(e.status, e.code, e.message)
+        else -> "Could not move the notebook."
+    }
+
+    /** The dry run: what the move would do, for the confirm step. Nothing moves. */
+    override fun planNotebookMove(notebookId: String, workspaceId: String) {
+        if (state.value.pages.busy) return
+        pages { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val plan = withContext(io) { backend.moveNotebookToWorkspace(notebookId, workspaceId, true) }
+                pages { if (it.dialog == TreeDialog.MoveNotebook(notebookId)) it.copy(busy = false, notebookMove = NotebookMovePlan(workspaceId, plan)) else it.copy(busy = false) }
+            } catch (e: BackendError.SignedOut) {
+                pages { PagesState(favourites = it.favourites) }
+                onSignedOut()
+            } catch (e: Exception) {
+                pages { it.copy(busy = false, error = moveFailure(e)) }
+            }
+        }
+    }
+
+    override fun backFromNotebookMove() = pages { if (it.busy) it else it.copy(notebookMove = null, error = null) }
+
+    /** The move: both workspaces' trees are read again (the target first, so an open notebook stays open), then the app follows. */
+    override fun moveNotebookToWorkspace(notebookId: String, workspaceId: String) {
+        val s = state.value
+        if (s.pages.busy) return
+        val from = s.workspaceOfNotebook(notebookId)
+        val name = s.tree?.notebooks?.firstOrNull { it.id == notebookId }?.name.orEmpty()
+        val to = s.workspaceNamed(workspaceId)?.name.orEmpty()
+        pages { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val done = withContext(io) { backend.moveNotebookToWorkspace(notebookId, workspaceId, false) }
+                val trees = withContext(io) {
+                    listOfNotNull(workspaceId, from).distinct().mapNotNull { ws -> try { ws to backend.treeAfterWrite(ws) } catch (e: BackendError.SignedOut) { throw e } catch (e: BackendError) { null } }
+                }
+                for ((ws, tree) in trees) applyTree(ws, tree)
+                pages { PagesState(favourites = it.favourites) }
+                onNotebookMoved(notebookId, workspaceId)
+                state.update { it.copy(notice = NotebookMoveText.moved(name, to, done.removedAccess.size)) }
+            } catch (e: BackendError.SignedOut) {
+                pages { PagesState(favourites = it.favourites) }
+                onSignedOut()
+            } catch (e: Exception) {
+                pages { it.copy(busy = false, error = moveFailure(e)) }
+            }
+        }
     }
 
     override fun copySection(id: String, notebookId: String) {
