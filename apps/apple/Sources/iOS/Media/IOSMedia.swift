@@ -23,6 +23,11 @@ enum PlatformMedia {
         return p.hasItemConformingToTypeIdentifier(UTType.data.identifier) && !p.hasItemConformingToTypeIdentifier(UTType.text.identifier)
     }
 
+    /// A pasted item that is a picture or a file from Files, whatever text sits beside it (a copied link is neither).
+    static func isPictureOrFile(_ p: NSItemProvider) -> Bool {
+        p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) || p.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+    }
+
     /// Read what dropped or pasted items carry, in order.
     static func load(_ providers: [NSItemProvider], done: @escaping ([PickedFile]) -> Void) {
         var found = [PickedFile?](repeating: nil, count: providers.count)
