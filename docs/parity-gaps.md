@@ -87,7 +87,7 @@ How to read it:
 | 47 | No print (Ctrl+P). | Android | `K/ui/palette/ShellKeys.kt:26-37`. Fixed in #568: Page options > Print was already there; Ctrl+P now prints the open page (also from an edited box) and is in the shortcuts list | M |
 | 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796` | S |
 | 49 | Paste drops a picture when text is also on the clipboard. | iPhone, iPad | `A/iOS/BoxTextView.swift:1960-1976`; web `web:src/editor/NoteEditor.tsx:262-267` | S |
-| 50 | Server task hits that are not in the local list are dropped from search. | Mac, iPhone, iPad | `A/Shared/Shell/Search.swift:109-111` | S |
+| 50 | Server task hits that are not in the local list are dropped from search. | Mac, iPhone, iPad | `A/Shared/Shell/Search.swift:109-111`. Fixed in #565: a task only the server found is shown (each task once, the device's copy wins, open first, 8; `A/Shared/Shell/SearchTaskMerge.swift`), and opening or completing it adds it to the task list first (`A/Shared/SessionModel.swift` `searchedTask`) | S |
 | 51 | With a box selected, only Cmd+Z, Cmd+D and Delete work (web: Tab, Enter, arrows, Esc). | iPad (partly unchecked) | `A/iOS/PageCanvasView.swift:1766-1774`; web `web:src/editor/CanvasEditor.tsx:972-1003` | S |
 | 52 | Request access to a notebook is missing. | Core | `web:server/routes/accessRequests.ts:137-276`; `docs/rewrite/PARITY.md:315` | L |
 | 53 | Invites cannot add Teams or notebooks. | Core | `core/sharing.rs:302-316`; web `web:src/components/MembersPanel.tsx:118` | M |
