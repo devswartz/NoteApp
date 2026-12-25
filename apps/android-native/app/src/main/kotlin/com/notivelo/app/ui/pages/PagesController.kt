@@ -158,7 +158,7 @@ class PagesController(
     }
 
     override fun rename(kind: NodeKind, id: String, name: String) {
-        if (!TreeRules.nameOk(kind, name)) return
+        if (!TreeRules.renameOk(kind, name)) return
         val title = name.trim()
         write(
             "Could not rename it.",

@@ -161,6 +161,10 @@ class TreeEditsTest {
         assertFalse(TreeRules.nameOk(NodeKind.Notebook, "x".repeat(101)))
         assertTrue(TreeRules.nameOk(NodeKind.Page, ""))
         assertFalse(TreeRules.nameOk(NodeKind.Page, "x".repeat(301)))
+        // a rename never saves an empty page title (the web's sidebar rename ignores one)
+        assertFalse(TreeRules.renameOk(NodeKind.Page, " "))
+        assertTrue(TreeRules.renameOk(NodeKind.Page, "Plans"))
+        assertFalse(TreeRules.renameOk(NodeKind.Section, ""))
     }
 
     @Test

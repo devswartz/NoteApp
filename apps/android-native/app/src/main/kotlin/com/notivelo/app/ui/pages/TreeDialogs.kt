@@ -98,7 +98,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
                 NodeKind.Page -> index.page(dialog.id)?.title.orEmpty()
                 else -> TreeRules.nameOf(index, dialog.kind, dialog.id).orEmpty()
             },
-            confirm = "Rename", kind = dialog.kind, state = state.pages, pages = pages,
+            confirm = "Rename", kind = dialog.kind, state = state.pages, pages = pages, rename = true,
         ) { pages.rename(dialog.kind, dialog.id, it) }
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages, state.tasks)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
@@ -126,10 +126,11 @@ private fun NameDialog(
     kind: NodeKind,
     state: PagesState,
     pages: PagesActions,
+    rename: Boolean = false,
     onConfirm: (String) -> Unit,
 ) {
     var name by rememberSaveable(title, initial) { mutableStateOf(initial) }
-    val ok = TreeRules.nameOk(kind, name) && !state.busy
+    val ok = (if (rename) TreeRules.renameOk(kind, name) else TreeRules.nameOk(kind, name)) && !state.busy
     SettingsDialog(
         title = title,
         description = null,
