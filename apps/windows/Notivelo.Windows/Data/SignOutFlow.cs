@@ -4,7 +4,7 @@ namespace Notivelo.Windows.Data;
 /// The core keeps those for this account and sends them when it signs in again. With nothing unsent, signing out is immediate.</summary>
 /// <summary>What signing out would leave unsent: <paramref name="Count"/> changes; <paramref name="Locked"/> when some are edits on an unlocked
 /// locked page, which this device can't keep (signing out loses them).</summary>
-internal readonly record struct Unsent(int Count, bool Locked = false);
+public readonly record struct Unsent(int Count, bool Locked = false);
 
 internal static class SignOutFlow
 {
