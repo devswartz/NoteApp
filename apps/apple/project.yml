@@ -229,6 +229,7 @@ targets:
       - path: Sources/Shared/Shell/TaskViewRules.swift
       - path: Sources/Shared/Shell/PageRights.swift
       - path: Sources/Shared/Shell/ContinuePage.swift
+      - path: Sources/Shared/Shell/MoveSelection.swift
       # The task-view cases every app runs (tests/contracts/README.md).
       - path: ../../tests/contracts/task-views.json
         buildPhase: resources
