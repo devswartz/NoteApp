@@ -409,7 +409,7 @@ impl FeedServer for Fake {
                 }
                 Ok(SentNode::Done)
             }
-            TreeOp::Delete => {
+            TreeOp::Delete { .. } => {
                 drop(db);
                 self.remove(q.kind.as_str(), &q.node_id);
                 Ok(SentNode::Done)

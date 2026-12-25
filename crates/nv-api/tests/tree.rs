@@ -313,9 +313,19 @@ fn pages_create_patch_move_copy_and_delete() {
     assert_eq!(s.last().2, json!({ "sectionId": "s2", "title": "Copy" }));
 
     s.reply(200, json!({ "ok": true, "trashId": "p1", "tasks": 1 }));
-    let t = c.delete_page("p1").unwrap();
-    assert_eq!((t.trash_id.as_str(), t.tasks), ("p1", 1));
+    let t = c.delete_page("p1", false).unwrap();
+    assert_eq!((t.trash_id.as_str(), t.tasks, t.kept), ("p1", 1, 0));
     assert_eq!(s.last().1, "/pages/p1");
+
+    // "Keep the N open tasks": the open ones stay in the task list, the rest go to the Trash.
+    s.reply(
+        200,
+        json!({ "ok": true, "trashId": "p1", "tasks": 1, "kept": 2 }),
+    );
+    let t = c.delete_page("p1", true).unwrap();
+    assert_eq!((t.tasks, t.kept), (1, 2));
+    assert_eq!(s.last().0, "DELETE");
+    assert_eq!(s.last().1, "/pages/p1?keepOpenTasks=1");
 }
 
 #[test]

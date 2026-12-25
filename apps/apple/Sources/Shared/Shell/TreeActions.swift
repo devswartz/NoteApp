@@ -74,6 +74,8 @@ struct TreeDialog: Equatable {
     enum Body: Equatable {
         case prompt(title: String, label: String, placeholder: String, confirm: String)
         case confirm(title: String, message: String, confirm: String)
+        /// The web's `threeWayDialog` for a page with open tasks: "Cancel", `keep` (they stay in the task list) and the danger `confirm`.
+        case confirmKeep(title: String, message: String, keep: String, confirm: String, openTasks: Int)
         case move(TreeKind, String)
         case newNotebook
     }
@@ -222,11 +224,23 @@ extension Shell {
         dialog = TreeDialog(body: .move(.page, id), op: op)
     }
 
-    /// Pages and sections go to the Trash with no question (and an Undo in the toast); a notebook asks first.
+    /// Pages and sections go to the Trash with no question (and an Undo in the toast); a notebook asks first, and so does a
+    /// page with open tasks: they go to the Trash with it or stay in the task list without a page (the web's `moveToTrash`).
     func delete(_ kind: TreeKind, _ id: String, _ session: SessionModel) {
         menu = nil
         let op = TreeOp.delete(kind, id)
         guard available(op, session) else { return }
+        let open = kind == .page && !Bdd.on ? Int(session.local { $0.openTasksOnPage(pageId: id) } ?? 0) : 0
+        if open > 0 {
+            let title = session.shownTree?.pages.first { $0.id == id }?.title ?? ""
+            let count = DeletePageRules.count(open, one: L10n.deletePageOpenTaskOne) { L10n.deletePageOpenTasks(count: $0) }
+            dialog = TreeDialog(body: .confirmKeep(
+                title: L10n.deletePageTitle(name: title.isEmpty ? L10n.deletePageUntitled : title),
+                message: L10n.deletePageMessage(openTasks: count),
+                keep: L10n.deletePageKeep(openTasks: count),
+                confirm: L10n.deletePageMoveAll, openTasks: open), op: op)
+            return
+        }
         if kind == .notebook {
             let name = session.shownTree?.notebooks.first { $0.id == id }?.name ?? "notebook"
             dialog = TreeDialog(body: .confirm(
@@ -280,8 +294,17 @@ extension Shell {
         }
     }
 
+    /// The catalog's deletePage.* sentences for `DeletePageRules`.
+    static var deleteWords: DeletePageRules.Words {
+        .init(openTaskOne: L10n.deletePageOpenTaskOne, openTasks: { L10n.deletePageOpenTasks(count: $0) },
+              taskOne: L10n.deletePageTaskOne, tasks: { L10n.deletePageTasks(count: $0) },
+              moved: L10n.deletePageMoved, movedWith: { L10n.deletePageMovedWith(details: $0) },
+              withTasks: { L10n.deletePageWithTasks(tasks: $0) }, kept: { L10n.deletePageKept(openTasks: $0) })
+    }
+
     /// The dialog's confirm button.
-    func submit(_ dialog: TreeDialog, text: String = "", destination: String? = nil, _ session: SessionModel) {
+    /// `keepOpenTasks`: the "Keep the N open tasks" button of a page's delete question (how many it showed), else 0.
+    func submit(_ dialog: TreeDialog, text: String = "", destination: String? = nil, keepOpenTasks: Int = 0, _ session: SessionModel) {
         self.dialog = nil
         // Several picked pages go the way a drag of them onto that section does: in list order, one toast with Undo, and the
         // selection ends (`droppedPages`). Nothing happens when they are all there already.
@@ -289,7 +312,7 @@ extension Shell {
             _ = droppedPages(dialog.pages, on: .section(destination), place: .inside, session)
             return
         }
-        run(dialog.op, session, name: text, to: destination)
+        run(dialog.op, session, name: text, to: destination, keepOpenTasks: keepOpenTasks)
     }
 
     /// A page's icon (an emoji, nil clears it): core's `setPageIcon`; the tree comes back with it, so the sidebar row and the
@@ -343,7 +366,7 @@ extension Shell {
     }
 
     /// The one place the tree is changed: the core's calls, then the tree it stored.
-    func run(_ op: TreeOp, _ session: SessionModel, name: String? = nil, to: String? = nil) {
+    func run(_ op: TreeOp, _ session: SessionModel, name: String? = nil, to: String? = nil, keepOpenTasks: Int = 0) {
         if Bdd.on {
             BddStore.shared.run(op, name: name, shell: self)
             return
@@ -530,11 +553,13 @@ extension Shell {
         case let .delete(kind, id):
             // Online with nothing queued: the server's delete (it answers how many tasks stay, and Undo restores from the Trash).
             // Offline: `queueDelete*` (gone from the tree at once, moved to the Trash when sent; no Undo until then).
+            // `keep`: the page's open tasks stay in the task list without a page (the delete question's "Keep the N open tasks").
+            let keep = kind == .page && keepOpenTasks > 0
             session.changeTree({ core, _ -> Trashed? in
                 if SessionModel.canWriteDirect(core) {
                     do {
                         switch kind {
-                        case .page: return try core.deletePage(pageId: id)
+                        case .page: return try core.deletePage(pageId: id, keepOpenTasks: keep)
                         case .section: return try core.deleteSection(sectionId: id)
                         case .notebook: return try core.deleteNotebook(notebookId: id)
                         }
@@ -543,7 +568,7 @@ extension Shell {
                     }
                 }
                 switch kind {
-                case .page: try core.queueDeletePage(pageId: id)
+                case .page: try core.queueDeletePage(pageId: id, keepOpenTasks: keep)
                 case .section: try core.queueDeleteSection(sectionId: id)
                 case .notebook: try core.queueDeleteNotebook(notebookId: id)
                 }
@@ -555,7 +580,15 @@ extension Shell {
                     let noun = kind == .page ? "Page" : kind == .section ? "Section" : "Notebook"
                     var message = "\(noun) moved to Trash"
                     guard let trashed else {
+                        if keep, !session.isOffline { message = DeletePageRules.toast(tasks: 0, kept: keepOpenTasks, Shell.deleteWords) }
                         self.say(session.isOffline ? message + " when you’re back online." : message)
+                        session.scheduleTaskRefresh()
+                        return
+                    }
+                    if keep {
+                        // the web's toast after "Keep the N open tasks": what went with the page and what stayed
+                        self.say(DeletePageRules.toast(tasks: Int(trashed.tasks), kept: Int(trashed.kept), Shell.deleteWords),
+                                 undo: { self.restoreFromTrash(kind, id, session) })
                         session.scheduleTaskRefresh()
                         return
                     }

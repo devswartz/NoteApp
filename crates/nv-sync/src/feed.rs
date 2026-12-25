@@ -633,7 +633,7 @@ impl<S: FeedServer> FeedSync<S> {
             SentNode::Section(s) => self.store.put_section(ws, &s)?,
             SentNode::Page(p) => self.store.put_page_meta(ws, &p)?,
             SentNode::Done => {
-                if matches!(q.op, TreeOp::Delete) {
+                if matches!(q.op, TreeOp::Delete { .. }) {
                     self.store.remove_node(q.kind, &q.node_id)?;
                 }
             }

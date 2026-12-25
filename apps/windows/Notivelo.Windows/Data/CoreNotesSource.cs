@@ -1202,7 +1202,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return null;
     });
 
-    public Task<TreeResult> Delete(TreeKind kind, string id)
+    public async Task<int> OpenTasksOnPage(string pageId)
+    {
+        try { return (int)await _session.CallAsync(c => c.OpenTasksOnPage(pageId)); }
+        catch (Exception) { return 0; }   // not known: the page is deleted without the question, its tasks go to the Trash with it
+    }
+
+    public Task<TreeResult> Delete(TreeKind kind, string id, bool keepOpenTasks = false)
     {
         if (kind == TreeKind.Page && _openId == id) OpenPage(null);
         return Queue(c =>
@@ -1211,7 +1217,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             {
                 case TreeKind.Notebook: c.QueueDeleteNotebook(id); break;
                 case TreeKind.Section: c.QueueDeleteSection(id); break;
-                default: c.QueueDeletePage(id); break;
+                default: c.QueueDeletePage(id, keepOpenTasks); break;
             }
             return null;
         });

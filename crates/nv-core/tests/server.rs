@@ -1134,7 +1134,7 @@ fn tree_management_against_a_running_server() {
     assert!(t.sections.iter().any(|s| s.name == "Oct" && s.id != subsub));
 
     // Trash: a page, a section with its pages and subsections, a notebook.
-    let tr = core.delete_page(p2.clone()).unwrap();
+    let tr = core.delete_page(p2.clone(), false).unwrap();
     assert_eq!(tr.trash_id, p2);
     let t = cached();
     assert!(!t.pages.iter().any(|p| p.id == p2));
@@ -1186,7 +1186,7 @@ fn tree_management_against_a_running_server() {
         .unwrap();
     assert!(cached().notebooks.iter().any(|n| n.id == nb2.id));
     core.delete_notebook(nb2.id.clone()).unwrap();
-    core.delete_page(p3.clone()).unwrap();
+    core.delete_page(p3.clone(), false).unwrap();
     let removed = core.empty_trash(ws.clone()).unwrap();
     assert_eq!(removed, 2);
     assert!(core.trash(ws.clone()).unwrap().is_empty());

@@ -544,13 +544,28 @@ internal sealed partial class TreeActions
         // as the web: only a notebook asks first; a page or section goes to the Trash at once, and the toast's Undo brings it back
         if (kind != TreeKind.Notebook)
         {
-            async void Go() { if (await Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))) is { } err) _h.Toast(err, true); }
+            async void Go()
+            {
+                // a page with open tasks asks what happens to them (the web's moveToTrash): to the Trash with the page, or kept in the task list without a page
+                var open = kind == TreeKind.Page ? await S.OpenTasksOnPage(id) : 0;
+                if (open > 0)
+                {
+                    var count = DeletePageRules.Count(open, L10n.DeletePageOpenTaskOne, n => L10n.DeletePageOpenTasks(n));
+                    Dialogs.ConfirmOrKeep(O, L10n.DeletePageTitle(name.Length > 0 ? name : L10n.DeletePageUntitled), L10n.DeletePageMessage(count), L10n.DeletePageKeep(count), L10n.DeletePageMoveAll,
+                        keep => Run(S.Delete(kind, id, keep), _ => _h.Toast(keep ? DeletePageRules.Toast(0, open, DeleteWords) : "Moved to the Trash", false, () => UndoDelete(kind, id))));
+                    return;
+                }
+                if (await Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))) is { } err) _h.Toast(err, true);
+            }
             Go();
             return;
         }
         Dialogs.Confirm(O, $"Delete {what}?", $"“{name}” moves to the Trash. You can restore it from there for 60 days.", "Delete", true,
             () => Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))));
     }
+
+    private static DeletePageRules.Words DeleteWords => new(L10n.DeletePageOpenTaskOne, n => L10n.DeletePageOpenTasks(n), L10n.DeletePageTaskOne, n => L10n.DeletePageTasks(n),
+        L10n.DeletePageMoved, d => L10n.DeletePageMovedWith(d), t => L10n.DeletePageWithTasks(t), t => L10n.DeletePageKept(t));
 
     /// <summary>The Undo of the "Moved to the Trash" toast: the item is found in the Trash and restored (the web's and Apple's toast with Undo).</summary>
     private async void UndoDelete(TreeKind kind, string id)

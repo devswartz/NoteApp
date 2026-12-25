@@ -337,8 +337,18 @@ fn bodies_and_answers_of_every_call() {
     assert_eq!(sent(&s), ("POST /pages/p1/copy".into(), json!({})));
     s.reply(200, json!({ "ok": true, "trashId": "p1", "tasks": 0 }));
     after(&s);
-    core.delete_page("p1".into()).unwrap();
+    let t = core.delete_page("p1".into(), false).unwrap();
+    assert_eq!((t.tasks, t.kept), (0, 0));
     assert_eq!(sent(&s).0, "DELETE /pages/p1");
+    // Keeping the open tasks: they stay in the task list, and the answer counts them.
+    s.reply(
+        200,
+        json!({ "ok": true, "trashId": "p1", "tasks": 1, "kept": 2 }),
+    );
+    after(&s);
+    let t = core.delete_page("p1".into(), true).unwrap();
+    assert_eq!((t.tasks, t.kept), (1, 2));
+    assert_eq!(sent(&s).0, "DELETE /pages/p1?keepOpenTasks=1");
 }
 
 #[test]
@@ -382,7 +392,7 @@ fn trashing_keeps_the_stored_document_and_restoring_and_purging_follow() {
         200,
         tree(vec![], vec![json!({ "id": "p1", "title": "Page p1" })]),
     );
-    core.delete_page("p1".into()).unwrap();
+    core.delete_page("p1".into(), false).unwrap();
     assert!(core.cached_tree("w1".into()).unwrap().pages.is_empty());
     assert_eq!(
         core.cached_trashed_pages("w1".into()).unwrap(),
