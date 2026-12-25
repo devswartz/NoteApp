@@ -373,6 +373,7 @@
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
+  <data name="taskBulk_moveToWorkspace" xml:space="preserve"><value>Move to workspace</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
   <data name="taskDetail_addTag" xml:space="preserve"><value>Add tag</value></data>

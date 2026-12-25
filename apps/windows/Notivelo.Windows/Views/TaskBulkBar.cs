@@ -210,7 +210,7 @@ internal static class TaskBulkBar
         if (spaces.Count > 0)
         {
             menu.Add(MenuEntry.Sep());
-            menu.Add(MenuEntry.Label("Move to workspace"));
+            menu.Add(MenuEntry.Label(L10n.TaskBulkMoveToWorkspace));
             foreach (var w in spaces) menu.Add(new(w.Name, "folder-input", () => TaskActions.MoveToWorkspace(host, src, ids, w, s.After), Id: s.Prefix + "-to-workspace-" + w.Id));
         }
         return menu;

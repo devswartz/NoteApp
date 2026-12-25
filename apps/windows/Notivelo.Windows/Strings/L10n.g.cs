@@ -393,6 +393,7 @@ public static class L10n
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
+    public static string TaskBulkMoveToWorkspace => Get("taskBulk_moveToWorkspace", "Move to workspace");
     public static string TaskBulkPromote => Get("taskBulk_promote", "Promote");
     public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
     public static string TaskDetailAddTag => Get("taskDetail_addTag", "Add tag");

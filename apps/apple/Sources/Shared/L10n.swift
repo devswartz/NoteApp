@@ -481,6 +481,7 @@ enum L10n {
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
+    static var taskBulkMoveToWorkspace: String { NSLocalizedString("taskBulk.moveToWorkspace", value: "Move to workspace", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
     static var taskDetailAddTag: String { NSLocalizedString("taskDetail.addTag", value: "Add tag", comment: "") }

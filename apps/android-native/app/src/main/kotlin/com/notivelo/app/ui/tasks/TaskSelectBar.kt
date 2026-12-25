@@ -153,7 +153,7 @@ fun TaskSelectBar(
                             val spaces = TaskModelRules.moveWorkspaces(state.workspaces)
                             if (spaces.isNotEmpty()) {
                                 com.notivelo.app.ui.pages.MenuDivider()
-                                WText("Move to workspace", 12f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), weight = 600, lineHeight = 1.2f)
+                                WText(stringResource(R.string.taskBulk_moveToWorkspace), 12f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), weight = 600, lineHeight = 1.2f)
                                 for (w in spaces) MenuRow(w.name, false, icon = Ic.folderInput) { run { ops.toWorkspace(mine, w.id) } }
                             }
                         }
