@@ -67,8 +67,13 @@ class TreeDropTest {
 
     @Test fun `a section dropped on a section goes inside it, last`() {
         assertEquals(TreeMove.Section("s5", "nb", "s2", null), dropSection("s5", "s2", DropZone.Into))
-        assertEquals(TreeMove.Section("s5", "nb", "s2", null), dropSection("s5", "p4", DropZone.Into, NodeKind.Page))
         assertNull(dropSection("s3", "s1", DropZone.Into))
+    }
+
+    @Test fun `a page row does not take a section`() {
+        assertNull(dropSection("s5", "p4", DropZone.Before, NodeKind.Page))
+        assertNull(dropSection("s5", "p4", DropZone.After, NodeKind.Page))
+        assertNull(dropSection("s5", "p4", DropZone.Into, NodeKind.Page))
     }
 
     @Test fun `moves the server would refuse are not made`() {
