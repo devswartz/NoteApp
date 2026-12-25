@@ -964,7 +964,8 @@ impl Core {
     }
 
     /// The combined tree as stored on this device (local, instant), changes made offline
-    /// included; none until a workspace list was stored.
+    /// included; none until a workspace list was stored. The workspaces are in the user's own
+    /// order (`set_workspace_order`), as in `account_tree`.
     pub fn cached_account_tree(&self) -> Option<AccountTree> {
         let store = self.store.as_ref()?;
         let list = store.workspaces().ok()??;
@@ -978,14 +979,19 @@ impl Core {
                 extras.insert(w.id.clone(), e);
             }
         }
-        Some(assemble(&self.me_id(), &list, &trees, &extras))
+        let mut t = assemble(&self.me_id(), &list, &trees, &extras);
+        t.workspaces = self.in_workspace_order(t.workspaces, |w| w.id.as_str());
+        Some(t)
     }
 
     /// The combined tree from the server (`GET /tree`, or every workspace's tree), stored.
     /// Offline (`Network`): the stored copy when there is one.
     pub fn account_tree(&self) -> Result<AccountTree, CoreError> {
         match self.fetch_account_tree() {
-            Ok(Some(t)) => Ok(t),
+            Ok(Some(mut t)) => {
+                t.workspaces = self.in_workspace_order(t.workspaces, |w| w.id.as_str());
+                Ok(t)
+            }
             Ok(None) => self
                 .cached_account_tree()
                 .ok_or_else(|| CoreError::Network {

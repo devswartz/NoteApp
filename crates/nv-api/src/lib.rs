@@ -24,6 +24,7 @@ pub mod types;
 mod unified;
 mod versions;
 mod workspace_admin;
+mod workspace_look;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,6 +47,7 @@ pub use placement::*;
 pub use saved_views::legacy_view_query;
 pub use types::*;
 pub use unified::*;
+pub use workspace_look::{WorkspaceLook, WorkspaceLooks};
 
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq)]
