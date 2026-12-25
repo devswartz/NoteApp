@@ -1804,10 +1804,13 @@ final class BoxTextView: UIView, UITextInput {
         } + [link]
     }
 
-    /// Cmd+K: the link editor on the selected text or the link at the caret (the web does the
-    /// same; with neither it opens the command palette, which the native app doesn't have yet).
+    /// Cmd+K: the link editor on the selected text or the link at the caret; with only a caret the search
+    /// palette opens, as the web's (`LinkKey`).
     @objc private func linkKeyCommand() {
-        guard sel.hi > sel.lo || caretInLink else { return }
+        guard LinkKey.editsLink(hasSelection: sel.hi > sel.lo, caretInLink: caretInLink) else {
+            ShellBridge.shared.search()
+            return
+        }
         onLinkKey?()
     }
 

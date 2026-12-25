@@ -37,6 +37,13 @@ struct MacCommands: Commands {
         return responder === (focus.box as AnyObject?)
     }
 
+    /// Cmd-K in the box with the keyboard edits a link: text is selected or the caret is in a link. A task title being
+    /// typed in keeps the link editor (the box's selection is not what has the keyboard then).
+    private var linkKeyEditsLink: Bool {
+        guard let box = focus.box as? MacBoxView, NSApp.keyWindow?.firstResponder === box else { return true }
+        return LinkKey.editsLink(hasSelection: box.hasSelection, caretInLink: box.caretInLink)
+    }
+
     /// Another text field has the keyboard: its own undo, formatting and Cmd-K stay its own.
     private var typingElsewhere: Bool {
         !boxHasKeyboard && NSApp.keyWindow?.firstResponder is NSText
@@ -155,9 +162,10 @@ struct MacCommands: Commands {
             }
             .disabled(!focus.active)
             Divider()
-            // As the web: Cmd-K is Link while a box is being edited, else it opens (or closes) the search.
+            // As the web: Cmd-K is Link while a box is being edited with text selected or the caret in a link (`LinkKey`),
+            // else it opens (or closes) the search.
             Button("Link…") {
-                if boxHasKeyboard {
+                if boxHasKeyboard, linkKeyEditsLink {
                     focus.openLinkEditor()
                 } else if !typingElsewhere || viewShell?.searchOpen == true {
                     viewShell.map { $0.searchOpen ? $0.closeSearch() : $0.openSearch() }

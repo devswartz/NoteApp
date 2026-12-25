@@ -21,8 +21,11 @@ class ShellKeysTest {
         assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true))
     }
 
-    @Test fun `ctrl K in an edited box is the link editor's`() {
-        assertNull(key(KeyEvent.KEYCODE_K, ctrl = true, editing = true))
+    @Test fun `ctrl K in an edited box is the link editor's only with a selection or in a link`() {
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_K, true, false, false, editing = true, linkKey = true))
+        assertEquals(ShellKey.Palette, ShellKeys.resolve(KeyEvent.KEYCODE_K, true, false, false, editing = true, linkKey = false))
+        assertEquals(ShellKey.Undo, ShellKeys.resolve(KeyEvent.KEYCODE_Z, true, false, false, editing = false, linkKey = false))
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_Z, true, false, false, editing = true, linkKey = false))
         assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true, editing = true))
     }
 
