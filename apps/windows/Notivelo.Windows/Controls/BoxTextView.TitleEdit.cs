@@ -12,8 +12,10 @@ namespace Notivelo.Windows.Controls;
 /// <summary>A task line's title edited in place (the web's TaskRef title input; Apple's title field): a plain press on the title puts the caret where
 /// it was pressed, in that one press, and the title is typed in a field over the line in the same font and place, so the text doesn't move (Devon,
 /// 1.99.615: a click on a title selected the task line instead). Selecting a task line is its circle with Ctrl/Shift, the line menu, or select mode.
-/// Leaving the field saves the title; Escape puts it back. Enter saves it and starts the next task under it with the same settings (the web's
-/// taskEnter.ts, the Mac's title field).</summary>
+/// Leaving the field saves the title (an emptied one too); Escape puts it back. Enter saves it and starts the next task under it with the same
+/// settings (the web's taskEnter.ts, the Mac's title field). Tab and Shift+Tab move the task one level in or out and stay in the title; Backspace at
+/// the start takes a nested task one level out; Enter or Backspace in an empty title turns the task into a plain line (the web's TaskRef.tsx
+/// onKeyDown; the engine's title keys, <see cref="TitleKeyRules"/>).</summary>
 internal sealed partial class BoxTextView
 {
     /// <summary>The task whose title is being typed in, its text so far and the caret in it (kept while the box is drawn again).</summary>
@@ -128,6 +130,22 @@ internal sealed partial class BoxTextView
             if (e.Key == VirtualKey.Enter) { e.Handled = true; TitleEnter(taskId); }
             else if (e.Key == VirtualKey.Escape) { e.Handled = true; FinishTitleEdit(taskId, save: false, refocus: true); }
         };
+        // Tab and Backspace before the field uses them (Tab would leave the field, Backspace never reaches KeyDown)
+        tb.PreviewKeyDown += (_, e) =>
+        {
+            if (_titleBox != tb || _titleEditId != taskId || !Interactive) return;
+            if (e.Key == VirtualKey.Tab && !Down(VirtualKey.Control) && !Down(VirtualKey.Menu))
+            {
+                // stays in the title even when there is nothing to do (no jump out of the page)
+                e.Handled = true;
+                TitleNest(taskId, Down(VirtualKey.Shift));
+            }
+            else if (e.Key == VirtualKey.Back && tb.SelectionStart == 0 && tb.SelectionLength == 0)
+            {
+                e.Handled = true;
+                TitleBackspaceAtStart(taskId);
+            }
+        };
         tb.LostFocus += (_, _) => tb.DispatcherQueue.TryEnqueue(() =>
         {
             // a field replaced by the next drawing of the box hands over to it; only the current field leaving ends the edit
@@ -169,7 +187,9 @@ internal sealed partial class BoxTextView
         _titleEditId = null;
         _titleBox = null;
         var before = _source.FindTask(taskId)?.Title ?? "";
-        if (save && text.Trim().Length > 0 && text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
+        // an emptied title is saved as empty (the line then reads "Untitled task"), as the web's commit does
+        if (text.Trim().Length == 0) text = "";
+        if (save && text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
         // a title the engine focused (the task Enter made): the keyboard goes back to the box's text with the field, so typing isn't sent to the closed title
         try { if (_session.State() is { FocusTaskId: { } f, Selection: N.EditorSelection.Text sel } && f == taskId) _session.SetSelection(sel.Anchor, sel.Head); }
         catch (Exception ex) { Log("title focus", ex); }
@@ -179,12 +199,22 @@ internal sealed partial class BoxTextView
 
     /// <summary>Enter in the title field: the title is saved and the engine's Enter on a task title makes the next task line (a first subtask when the
     /// task shows notes or subtasks, else the line after it) with the settings of this one (assignee, tags, team, priority, due: <see cref="SendTaskCopies"/>);
-    /// the field moves to the new, empty title. With the field empty it only closes, as before: the title is kept and no task is made.</summary>
+    /// the field moves to the new, empty title. With the field empty the task leaves task mode: an ordinary empty line in its place, its notes
+    /// under it (the task goes to the Trash; Ctrl+Z brings it back).</summary>
     private void TitleEnter(string taskId)
     {
         if (_titleEditId != taskId) return;
         var text = _titleEditText;
-        if (text.Trim().Length == 0 || !Interactive) { FinishTitleEdit(taskId, save: true, refocus: true); return; }
+        if (!Interactive) { FinishTitleEdit(taskId, save: true, refocus: true); return; }
+        if (text.Trim().Length == 0)
+        {
+            var outcome = TitleKeyOutcome.Nothing;
+            try { EndTitleComposition(); outcome = TitleKeyRules.EnterEmpty(_session, taskId, text); }
+            catch (Exception ex) { Log("title enter", ex); }
+            if (outcome == TitleKeyOutcome.PlainLine) TitleBecamePlainLine();
+            else FinishTitleEdit(taskId, save: true, refocus: true);
+            return;
+        }
         _titleEditId = null;
         _titleBox = null;
         var before = _source.FindTask(taskId)?.Title ?? "";
@@ -192,7 +222,7 @@ internal sealed partial class BoxTextView
         string? made = null;
         try
         {
-            if (_composing || _r?.View.Marked is not null) { _session.FinishComposition(); _composing = false; _ime.Clear(); }
+            EndTitleComposition();
             made = TitleEnterRules.NextTask(_session, taskId, text);
         }
         catch (Exception ex) { Log("title enter", ex); }
@@ -209,5 +239,62 @@ internal sealed partial class BoxTextView
         _titleEditCaret = 0;
         Relaid();
         Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Text being composed in the box (IME) is finished before a title key changes the box.</summary>
+    private void EndTitleComposition()
+    {
+        if (_composing || _r?.View.Marked is not null) { _session.FinishComposition(); _composing = false; _ime.Clear(); }
+    }
+
+    /// <summary>The title as typed so far is saved (the web's commit before a key moves the line).</summary>
+    private void SaveTypedTitle(string taskId, string text)
+    {
+        var before = _source.FindTask(taskId)?.Title ?? "";
+        if (text.Trim().Length == 0) text = "";
+        if (text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
+    }
+
+    /// <summary>The task whose title was open is now an ordinary empty line: the field goes and the keyboard is in that line.</summary>
+    private void TitleBecamePlainLine()
+    {
+        _titleEditId = null;
+        _titleBox = null;
+        Relaid();
+        Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Tab or Shift+Tab in the title field: the task line goes one level in (under the line above) or out, and the field stays open on it
+    /// with the caret where it was.</summary>
+    private void TitleNest(string taskId, bool outdent)
+    {
+        if (_titleEditId != taskId) return;
+        var text = _titleEditText;
+        try
+        {
+            EndTitleComposition();
+            SaveTypedTitle(taskId, text);
+            TitleKeyRules.Nest(_session, taskId, text, outdent);
+        }
+        catch (Exception ex) { Log("title tab", ex); }
+        Relaid();
+    }
+
+    /// <summary>Backspace with the caret at the start of the title field: a nested task goes one level out (never deleted) and the field stays
+    /// open; an empty task at the top level becomes a plain line; a named one stays as it is.</summary>
+    private void TitleBackspaceAtStart(string taskId)
+    {
+        if (_titleEditId != taskId) return;
+        var text = _titleEditText;
+        var outcome = TitleKeyOutcome.Nothing;
+        try
+        {
+            EndTitleComposition();
+            outcome = TitleKeyRules.BackspaceAtStart(_session, taskId, text);
+            if (outcome == TitleKeyOutcome.Moved) SaveTypedTitle(taskId, text);
+        }
+        catch (Exception ex) { Log("title backspace", ex); }
+        if (outcome == TitleKeyOutcome.PlainLine) { TitleBecamePlainLine(); return; }
+        if (outcome == TitleKeyOutcome.Moved) { _titleEditCaret = 0; Relaid(); }
     }
 }
