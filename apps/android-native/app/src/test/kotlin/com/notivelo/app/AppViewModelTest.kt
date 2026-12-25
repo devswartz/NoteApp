@@ -309,6 +309,19 @@ class AppViewModelTest {
     }
 
     @Test
+    fun tickingATaskShowsItsSubtasksAsTheServerHasThem() {
+        store.refreshToken = "t"
+        backend.tasks = listOf(aTask("a"), aTask("a1").copy(parentId = "a"), aTask("b"))
+        val vm = model()
+        // The server completes the open subtasks with their parent.
+        backend.tasks = listOf(aTask("a", done = true), aTask("a1", done = true).copy(parentId = "a"), aTask("b"))
+        vm.toggleTask("a")
+        assertTrue(vm.state.value.tasks.first { it.id == "a" }.done)
+        assertTrue(vm.state.value.tasks.first { it.id == "a1" }.done)
+        assertFalse(vm.state.value.tasks.first { it.id == "b" }.done)
+    }
+
+    @Test
     fun aRefusedTickPutsTheTaskBackAndSaysSo() {
         store.refreshToken = "t"
         backend.tasks = listOf(aTask("a"))
