@@ -134,6 +134,12 @@ interface PagesActions {
      */
     fun delete(kind: NodeKind, id: String, keptNotice: String? = null) {}
 
+    /**
+     * "Delete" in a menu: a page or section goes to the Trash at once (the toast's Undo brings it back); a notebook asks first, and so
+     * does a page with open tasks (what happens to them), as the web (`notesRows.tsx`, `trash.ts`).
+     */
+    fun askDelete(kind: NodeKind, id: String) {}
+
     /** The "moved to the Trash" toast's Undo: the item comes back from the Trash, with its tasks. */
     fun undoDelete() {}
 
@@ -291,6 +297,9 @@ object TreeRules {
     fun openTasksOnPage(tasks: List<com.notivelo.core.Task>, pageId: String): Int = tasks.count { it.pageId == pageId && it.parentId == null && !it.done }
 
     /** The delete confirmation's text. */
+    /** Whether a delete asks first: only a notebook, and a page with open tasks (the web's `moveToTrash`). */
+    fun deleteAsks(kind: NodeKind, openTasks: Int) = kind == NodeKind.Notebook || (kind == NodeKind.Page && openTasks > 0)
+
     /** "Restored to Work / Plans" when its old place is gone, else "Restored" (the web's `restoreFromTrash`). */
     fun restored(movedTo: String?) = if (movedTo.isNullOrBlank()) "Restored" else "Restored to $movedTo"
 

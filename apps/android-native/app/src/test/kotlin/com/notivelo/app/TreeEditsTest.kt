@@ -300,6 +300,33 @@ class TreeEditsTest {
     }
 
     @Test
+    fun onlyANotebookAndAPageWithOpenTasksAskBeforeDeleting() {
+        assertTrue(TreeRules.deleteAsks(NodeKind.Notebook, 0))
+        assertFalse(TreeRules.deleteAsks(NodeKind.Section, 0))
+        assertFalse(TreeRules.deleteAsks(NodeKind.Page, 0))
+        assertTrue(TreeRules.deleteAsks(NodeKind.Page, 2))
+    }
+
+    @Test
+    fun deleteInAPagesMenuDeletesAtOnce() {
+        val m = model()
+        m.pages.open(TreeDialog.Menu(NodeKind.Page, "p1"))
+        m.pages.askDelete(NodeKind.Page, "p1")
+        assertNull(m.state.value.pages.dialog)
+        assertEquals("deletePage:p1", backend.calls.last { it.startsWith("delete") })
+        assertEquals("Hello moved to the Trash", m.state.value.notice)
+    }
+
+    @Test
+    fun deleteInANotebooksMenuAsksFirst() {
+        val m = model()
+        val nb = m.state.value.tree!!.notebooks.first().id
+        m.pages.askDelete(NodeKind.Notebook, nb)
+        assertEquals(TreeDialog.Delete(NodeKind.Notebook, nb), m.state.value.pages.dialog)
+        assertTrue(m.state.value.tree!!.notebooks.any { it.id == nb })
+    }
+
+    @Test
     fun aQueuedDeleteOffersNoUndo() {
         val m = model()
         m.pages.delete(NodeKind.Page, "p1")

@@ -355,7 +355,7 @@ internal fun TreeMenuItems(
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
                     ColorRow(section?.color.orEmpty()) { pages.setColor(NodeKind.Section, menu.id, it) }
                     MenuDivider()
-                    MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
+                    MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.askDelete(NodeKind.Section, menu.id) }
                 }
             }
             NodeKind.Page -> {
@@ -388,7 +388,7 @@ internal fun TreeMenuItems(
                     MenuItem(if (selecting) PageSelectRules.MENU_STOP else PageSelectRules.MENU_START, Ic.listChecks, "menu-select-pages") { pages.togglePageSelect(menu.id) }
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                     MenuDivider()
-                    MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }
+                    MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.askDelete(NodeKind.Page, menu.id) }
                 }
             }
         }
