@@ -208,6 +208,15 @@ class PagesController(
         }
     }
 
+    override fun askDelete(kind: NodeKind, id: String) {
+        val open = if (kind == NodeKind.Page) TreeRules.openTasksOnPage(state.value.tasks, id) else 0
+        if (TreeRules.deleteAsks(kind, open)) return open(TreeDialog.Delete(kind, id))
+        if (state.value.pages.busy) return
+        // The menu it was picked from closes.
+        pages { it.cleared() }
+        delete(kind, id)
+    }
+
     override fun undoDelete() {
         val undo = state.value.pages.deleteUndo ?: return
         if (state.value.pages.busy) return
