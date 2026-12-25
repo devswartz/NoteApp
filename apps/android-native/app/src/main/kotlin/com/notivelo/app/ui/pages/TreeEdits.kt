@@ -64,17 +64,22 @@ sealed interface TreeDialog {
     data class Import(val sectionId: String?) : TreeDialog
 }
 
+/** A page, section or notebook just moved to the Trash: what the toast's Undo restores (the web's `moveToTrash` toast, `trash.ts`). */
+data class DeleteUndo(val notice: String, val kind: com.notivelo.core.TrashKind, val id: String, val workspaceId: String)
+
 /** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
 @Immutable
 data class PagesState(
     val dialog: TreeDialog? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    /** Favourite page ids per workspace id, newest last (device-local; the web keeps them in `sidebarState`). */
+    /** Favourite page ids, one list per device across every workspace, newest last (the web keeps them in `sidebarState`). */
     val favourites: List<String> = emptyList(),
     /** The Share and Version history dialogs' lists (ui/share). */
     val share: com.notivelo.app.ui.share.ShareState = com.notivelo.app.ui.share.ShareState(),
     val history: com.notivelo.app.ui.share.HistoryState = com.notivelo.app.ui.share.HistoryState(),
+    /** The last delete that went to the Trash at once: the toast showing [DeleteUndo.notice] offers Undo ([PagesActions.undoDelete]). */
+    val deleteUndo: DeleteUndo? = null,
     /** A page exported as Markdown, waiting to be handed to the share sheet ([PagesActions.clearExport] when done). */
     val export: ExportedText? = null,
     /** The "Default template" picker: the workspace's templates and the section's current choice. */
@@ -128,6 +133,9 @@ interface PagesActions {
      * tasks stay in the task list without a page, and this is the sentence shown afterwards.
      */
     fun delete(kind: NodeKind, id: String, keptNotice: String? = null) {}
+
+    /** The "moved to the Trash" toast's Undo: the item comes back from the Trash, with its tasks. */
+    fun undoDelete() {}
 
     /** Duplicate a page or section next to the original ("(copy)"). */
     fun duplicate(kind: NodeKind, id: String) {}
@@ -211,6 +219,9 @@ interface PagesActions {
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}
 
+    /** A favourite dragged just before or after another one (device-local). */
+    fun moveFavourite(pageId: String, targetId: String, after: Boolean) {}
+
     /** The Share dialog's and Version history's calls (ui/share). */
     val share: com.notivelo.app.ui.share.ShareActions get() = com.notivelo.app.ui.share.NoShareActions
     val history: com.notivelo.app.ui.share.HistoryActions get() = com.notivelo.app.ui.share.NoHistoryActions
@@ -280,6 +291,12 @@ object TreeRules {
     fun openTasksOnPage(tasks: List<com.notivelo.core.Task>, pageId: String): Int = tasks.count { it.pageId == pageId && it.parentId == null && !it.done }
 
     /** The delete confirmation's text. */
+    /** "Restored to Work / Plans" when its old place is gone, else "Restored" (the web's `restoreFromTrash`). */
+    fun restored(movedTo: String?) = if (movedTo.isNullOrBlank()) "Restored" else "Restored to $movedTo"
+
+    /** The Undo the shell's toast offers: only while it shows the sentence of that delete. */
+    fun undoShown(notice: String?, undo: DeleteUndo?) = notice != null && undo?.notice == notice
+
     fun deleteTitle(kind: NodeKind, name: String) = "Delete ${noun(kind)} \"$name\"?"
 
     fun deleteBody(kind: NodeKind) = when (kind) {
