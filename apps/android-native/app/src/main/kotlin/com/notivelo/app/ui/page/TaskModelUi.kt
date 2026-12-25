@@ -51,6 +51,7 @@ import com.notivelo.app.ui.tasks.PickerDialog
 import com.notivelo.app.ui.tasks.PriorityMenuRows
 import com.notivelo.app.ui.tasks.TaskBarOps
 import com.notivelo.app.ui.tasks.UNDO_WINDOW_MS
+import com.notivelo.app.ui.tasks.reportsSelectLayer
 import com.notivelo.app.ui.tasks.selectBarInsets
 import com.notivelo.core.Task
 import com.notivelo.core.TaskBulkAction
@@ -188,7 +189,7 @@ fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone:
     val undo = state.undoLabel
     // The same bar, at the same place, as the Tasks screen's selection (ui/tasks/TaskSelectBar.kt, BulkBar.kt `BulkLayer`).
     val bar = com.notivelo.app.ui.tasks.SelectBarRules.barShown(ids.size, state.taskModel.selectMode(pageId))
-    Column(modifier.selectBarInsets(phone), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.selectBarInsets(phone).reportsSelectLayer(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (undo != null) {
             Box(Modifier.padding(bottom = com.notivelo.app.ui.tasks.SelectBarRules.toastGap(bar).dp)) { UndoToast(undo, actions) }
         }

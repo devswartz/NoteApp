@@ -308,6 +308,19 @@ class PagesController(
         write("Could not move the page.", { backend.movePage(id, sectionId, index) }) { state.update { it.copy(notice = "Page moved") } }
     }
 
+    override fun placePages(ids: List<String>, sectionId: String, index: Int?) {
+        val tree = this.index() ?: return
+        val section = tree.section(sectionId) ?: return
+        val moving = PageSelectRules.ordered(tree, ids).map { it.id }.filter { state.value.canEditPage(it) }
+        if (moving.isEmpty()) return
+        // One page at a time (the core has no batch move), each at the place that keeps them together in list order.
+        val steps = PagesDrop.steps(tree.pages(section).map { it.id }, moving, index)
+        write("Could not move the pages.", { for ((id, at) in steps) backend.movePage(id, sectionId, at) }) {
+            endPageSelection()
+            state.update { it.copy(notice = PageSelectRules.moved(moving.size)) }
+        }
+    }
+
     override fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {
         write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, index) }) { state.update { it.copy(notice = "Section moved") } }
     }
