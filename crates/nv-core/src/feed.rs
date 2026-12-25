@@ -348,6 +348,10 @@ pub struct QueuedTreeChange {
     pub op: String,
 }
 
+/// `RefusedChange::kind` of a page's unsent edits the server refused (the page's socket closed
+/// with 4403: access ended, the page is gone, the e-mail isn't verified).
+pub(crate) const PAGE_EDITS: &str = "edits";
+
 /// A change the server refused, kept on this device: for a list where the user tries it again
 /// (`retry_refused_changes`) or gives it up (`discard_refused_change`).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -355,7 +359,8 @@ pub struct RefusedChange {
     /// Its key, with `kind`, for `discard_refused_change`.
     pub seq: i64,
     pub workspace_id: String,
-    /// "notebook", "section", "page" or "task".
+    /// "notebook", "section", "page" or "task"; or "edits": a page's unsent text edits
+    /// (`record_id` is the page, `op` "update").
     pub kind: String,
     pub record_id: String,
     /// "create", "update", "move", "delete", or for tasks also "detach", "duplicate", "batch",
@@ -536,7 +541,8 @@ impl Core {
         };
         let tree_changes = store.tree_ops().map_or(0, |o| o.len() as u32);
         let task_changes = store.task_ops().map_or(0, |o| o.len() as u32);
-        let pages_with_edits = store.queued_pages().unwrap_or_default();
+        // Parked page edits too: they are unsent, and signing out has to ask about them.
+        let pages_with_edits = store.unsent_pages().unwrap_or_default();
         PendingChanges {
             tree_changes,
             task_changes,
@@ -581,7 +587,38 @@ impl Core {
             })
     }
 
+    /// Page edits the server refused since the last summary (each reported once), in the same
+    /// "kind id: reason" form as the push's refusals.
+    fn parked_notices(&self) -> Vec<String> {
+        let mut refused = Vec::new();
+        let parked = self
+            .store
+            .as_ref()
+            .and_then(|s| s.take_parked_notices().ok());
+        for p in parked.unwrap_or_default() {
+            let what = if p.title.is_empty() {
+                "Your edits to a page are kept on this device".to_string()
+            } else {
+                format!(
+                    "Your edits to \u{201c}{}\u{201d} are kept on this device",
+                    p.title
+                )
+            };
+            refused.push(format!("{PAGE_EDITS} {}: {}. {what}.", p.page_id, p.reason));
+        }
+        refused
+    }
+
+    /// What a call that syncs answers: `summary_part`, and the page edits the server refused
+    /// since the last one in `refused`.
     pub(crate) fn summary(&self, push: PushReport, r: Option<SyncReport>) -> SyncSummary {
+        let mut s = self.summary_part(push, r);
+        s.refused.extend(self.parked_notices());
+        s
+    }
+
+    /// One part of a sync as a summary (the caller merges several, or answers `summary` last).
+    pub(crate) fn summary_part(&self, push: PushReport, r: Option<SyncReport>) -> SyncSummary {
         let r = r.unwrap_or_default();
         let tree_changed = r.tree_changed() || !push.remapped.is_empty() || push.sent > 0;
         let tasks_changed = r.tasks_changed() || push.sent > 0;
@@ -900,6 +937,22 @@ impl Core {
                 record_id: q.task_id,
             });
         }
+        for p in store.parked_page_edits().unwrap_or_default() {
+            let seq = store
+                .queued_updates(&p.page_id)
+                .ok()
+                .and_then(|q| q.first().map(|u| u.0))
+                .unwrap_or_default();
+            out.push(RefusedChange {
+                seq,
+                workspace_id: p.workspace_id,
+                kind: PAGE_EDITS.into(),
+                record_id: p.page_id,
+                op: "update".into(),
+                reason: p.reason,
+                title: p.title,
+            });
+        }
         out
     }
 
@@ -933,7 +986,15 @@ impl Core {
         if !there {
             return Ok(false);
         }
-        if kind == "task" {
+        if kind == PAGE_EDITS {
+            let page = self
+                .refused_changes()
+                .into_iter()
+                .find(|r| r.seq == seq && r.kind == kind)
+                .map(|r| r.record_id)
+                .unwrap_or_default();
+            store.discard_parked_edits(&page)
+        } else if kind == "task" {
             store.discard_task_op(seq)
         } else {
             store.discard_tree_op(seq)
@@ -999,8 +1060,10 @@ impl Core {
 
     /// Send a page's queued offline edits when it is not open: opens it live in the
     /// background, waits until the server has every queued edit (or `timeout_ms`), closes it.
-    /// True when nothing is left queued; false on timeout, no access (the edits are dropped,
-    /// as an open page does), or a page made offline that the server doesn't have yet. Blocks:
+    /// True when nothing is left queued; false on timeout, no access (the edits are kept and
+    /// listed in `refused_changes`, as for an open page; they are not tried again until
+    /// `retry_refused_changes` or the next start), or a page made offline that the server
+    /// doesn't have yet. Blocks:
     /// call off the main thread, for each of `SyncSummary::queued_pages` not open.
     pub fn flush_page_edits(&self, page_id: String, timeout_ms: u32) -> Result<bool, CoreError> {
         let Some(store) = &self.store else {
@@ -1010,7 +1073,8 @@ impl Core {
         if queued(store) == 0 {
             return Ok(true);
         }
-        if self.is_local_node(page_id.clone()) {
+        if self.is_local_node(page_id.clone()) || store.has_parked_edits(&page_id).unwrap_or(false)
+        {
             return Ok(false);
         }
         let (doc, forbidden, relay, options) = self.flush_parts(&page_id);

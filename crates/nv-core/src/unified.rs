@@ -697,7 +697,7 @@ impl Core {
                 Ok(r) => {
                     merge_summary(
                         &mut merged,
-                        self.summary(PushReport::default(), Some(r.as_sync_report())),
+                        self.summary_part(PushReport::default(), Some(r.as_sync_report())),
                     );
                     merged.tree_changed |= r.applied.workspaces_changed;
                     out.forgotten_workspace_ids = r.applied.forgotten.clone();
@@ -786,7 +786,7 @@ impl Core {
                             }
                             merge_summary(
                                 &mut merged,
-                                self.summary(PushReport::default(), Some(r)),
+                                self.summary_part(PushReport::default(), Some(r)),
                             );
                         }
                         Err(FeedError::Offline(_)) => {
