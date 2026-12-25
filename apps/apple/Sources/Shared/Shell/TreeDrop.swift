@@ -118,17 +118,17 @@ extension Shell {
     }
     #endif
 
-    /// The open page dragged to another section: keep the panes on the section it came from (the web's `pinIfOpenMoved`).
+    /// The open page moved to another section (a drag, "Move to…"): keep the panes on the section it came from (the web's `pinIfOpenMoved`).
     func pinIfOpenMoved(_ ids: [String], to target: DropTarget, _ tree: Tree) {
-        guard case let .page(open) = route, ids.contains(open),
-              let from = tree.pages.first(where: { $0.id == open })?.sectionId else { return }
+        guard case let .page(open) = route else { return }
+        let from = tree.pages.first(where: { $0.id == open })?.sectionId
         let to: String?
         switch target {
         case let .section(s): to = s
         case let .page(p): to = tree.pages.first(where: { $0.id == p })?.sectionId
         default: to = nil
         }
-        if let to, to != from { panePin = (open, from) }
+        if let kept = MoveSelection.keptSection(open: open, moved: ids, from: from, to: to) { panePin = (open, kept) }
     }
 
     private func treeMove(_ session: SessionModel, _ done: String, expand: String?, _ work: @escaping (Core) throws -> Void) {

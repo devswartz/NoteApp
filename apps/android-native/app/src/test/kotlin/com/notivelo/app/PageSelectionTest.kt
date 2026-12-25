@@ -6,6 +6,7 @@ import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.ui.pages.NodeKind
 import com.notivelo.app.ui.pages.PageSelectRules
 import com.notivelo.app.ui.pages.TreeDialog
+import com.notivelo.app.ui.tablet.PagesPanelRules
 import com.notivelo.core.Tree
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,6 +66,26 @@ class PageSelectionTest {
         assertTrue(PageSelectRules.toMove(index, listOf("p1", "p2"), "s1").isEmpty())
         assertEquals("s1", PageSelectRules.commonSection(index, listOf("p2", "p1")))
         assertNull(PageSelectRules.commonSection(index, listOf("p1", "p4")))
+    }
+
+    @Test
+    fun movingTheOpenPageKeepsThePanesOnTheSectionItCameFrom() {
+        val m = model()
+        m.openPage("p1")
+        fun panel() = PagesPanelRules.section(m.state.value, TreeIndex(m.state.value.tree!!))?.id
+        assertEquals("s1", panel())
+        // "Move to…" and a drop both end in movePage / placePage; several picked pages in movePages.
+        m.pages.movePage("p1", "s2")
+        assertEquals("s2", m.state.value.tree!!.pages.first { it.id == "p1" }.sectionId)
+        assertEquals("p1", m.state.value.pageId)
+        assertEquals("s1", m.state.value.sectionId)
+        assertEquals("s1", panel())
+        m.pages.placePage("p1", "s1", 0)
+        m.pages.movePages(listOf("p1", "p2"), "s2")
+        assertEquals("s1", panel())
+        // Opening another page goes to that page's section again.
+        m.openPage("p4")
+        assertEquals("s2", panel())
     }
 
     @Test

@@ -70,7 +70,8 @@ struct PhoneShell: View {
         if case .trashedPage = shell.route {
             shell.showTrashList()
         } else if case let .page(id) = shell.route {
-            if let sec = session.shownTree?.pages.first(where: { $0.id == id })?.sectionId {
+            // The section the page was opened from, when it has been moved since (`Shell.panePin`).
+            if let tree = session.shownTree, let sec = shell.paneSectionId(ofPage: id, in: tree) {
                 shell.route = .section(sec)
             } else {
                 shell.route = .notes
