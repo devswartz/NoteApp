@@ -253,6 +253,9 @@ interface Backend {
     /** A new tag in the workspace (the task detail's "Create tag"). */
     fun createTag(workspaceId: String, name: String, color: String): TaskTag = throw BackendError.Other("Tags are not available.")
 
+    /** Settings > Tags: the workspace's tags with how many tasks carry each, fresh from the server. */
+    fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> = emptyList()
+
     // Account (Settings > Profile: password, your data, delete account)
 
     /** The password changed: the other sessions are gone and this one has a fresh refresh token. */
@@ -975,6 +978,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }
     override fun deleteReminder(reminderId: String) = call { current().deleteReminder(reminderId) }
     override fun createTag(workspaceId: String, name: String, color: String): TaskTag = call { current().createTag(workspaceId, name, color) }
+    override fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> = call { current().tagUsage(workspaceId) }
 
     override fun changePassword(currentPassword: String, newPassword: String): SignedIn = call { current().changePassword(currentPassword, newPassword) }
     override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
