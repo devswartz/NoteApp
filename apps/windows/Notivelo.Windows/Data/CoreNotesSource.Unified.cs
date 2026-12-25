@@ -67,6 +67,10 @@ internal sealed partial class CoreNotesSource
 
     private N.PageMeta? AnyPage(string pageId) => _allPages.GetValueOrDefault(pageId);
 
+    public PageSummary? PageElsewhere(string pageId) => AnyPage(pageId) is { } p
+        ? new PageSummary(p.Id, p.Title.Length == 0 ? "Untitled" : p.Title, _tasks.Count(t => !t.Done && t.PageId == p.Id), p.Icon, p.Locked)
+        : null;
+
     private void RebuildIndex()
     {
         var pages = new Dictionary<string, N.PageMeta>();

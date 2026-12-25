@@ -63,7 +63,7 @@ public static class Left9Rules
     /// <summary>The next theme of "Switch theme" (the web's cycleTheme order: light, dark, hybrid, system).</summary>
     public static ThemeMode NextTheme(ThemeMode m) => m switch { ThemeMode.Light => ThemeMode.Dark, ThemeMode.Dark => ThemeMode.Hybrid, ThemeMode.Hybrid => ThemeMode.System, _ => ThemeMode.Light };
 
-    // ---- Favourites (pinned pages, kept per workspace on this device) ----
+    // ---- Favourites (pinned pages: one list on this device, across workspaces) ----
 
     /// <summary>The list with the page added at the end, or removed when it was there.</summary>
     /// <summary>With nothing pinned, a drag of a page (not one already in the Favourites) shows "Drop a page here to pin it".</summary>
