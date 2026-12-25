@@ -49,7 +49,9 @@ permissions:
 
 concurrency:
   group: rust-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Not on rewrite/native either: a newer push there cancelled the Apple core's build or publish (job `apple`, up to 40 min on
+  # the build Mac), and the next run built the same key again. Runs there queue (a newer one replaces a run still waiting).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/rewrite/native' }}
 
 env:
   # Pinned: the committed WASM must be reproducible. Change both together with a rebuild of src/ink/generated.

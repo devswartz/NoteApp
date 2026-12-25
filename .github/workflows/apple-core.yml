@@ -7,7 +7,7 @@ name: Apple core
 # Published as two assets of the GitHub release `apple-core-prebuilt` (a prerelease, never "latest", so the updaters' feed
 # releases/latest/download/latest.json is untouched): NotiveloCore-<key>.tar.gz and NotiveloCore-<key>.sha256. Downloaded with a
 # token through the GitHub API (scripts/ci/apple-core-fetch.sh), so it works the same once the repository is private.
-# A key that is already published is never built again (job `key` checks; `build` checks again after its concurrency wait).
+# A key that is already published is never built again (job `key` checks; `build` checks again after its wait for the build Mac).
 #
 # Reusable only (workflow_call): rust.yml calls it on Rust pushes and pull requests, apple-native.yml before its Apple job.
 # Where it runs (self-hosted only, no GitHub-hosted runner: docs/ci/self-hosted-rewrite.md):
@@ -108,7 +108,10 @@ jobs:
           echo "Apple core $key: published=$published trusted=$trusted" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Builds the core for a key that is not published yet, runs the Swift tests if asked (once per key: the corpus is in the key), and hands it to
-  # `publish` as an artifact. One build per key at a time across all callers (concurrency group); a run that waited checks again.
+  # `publish` as an artifact. One build at a time across all callers: there is one build Mac runner, so builds queue on it, and a
+  # run that waited checks again ("Published already?"). No concurrency group: a group keeps only ONE waiting job, so a third
+  # run with the same key cancelled the second one's waiting build (a TestFlight run lost its core build that way and compiled
+  # the core on the UI Mac instead).
   build:
     name: build (${{ needs.key.outputs.key }})
     needs: key
@@ -118,9 +121,6 @@ jobs:
     permissions:
       contents: read # read the apple-core-prebuilt release with github.token (works when the repository is private)
     timeout-minutes: 75 # the build Mac ~40 min cold, minutes when target/ is warm
-    concurrency:
-      group: apple-core-build-${{ needs.key.outputs.key }}
-      cancel-in-progress: false
     outputs:
       built: ${{ steps.done.outputs.built }}
     env:
@@ -136,7 +136,7 @@ jobs:
         run: |
           . scripts/ci/apple-core.env
           echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
-      # Published while this job waited for the concurrency group: nothing to do (it was built and tested by that run).
+      # Published while this job waited for the build Mac: nothing to do (it was built and tested by that run).
       - name: Published already?
         id: pub
         env:
@@ -274,11 +274,27 @@ jobs:
           ref: ${{ inputs.ref }}
           sparse-checkout: scripts/ci
           persist-credentials: false
+      # Two runs can build the same key (the second started before the first one's publish was done). The first publish wins:
+      # a second upload would replace the assets with a different SHA-256 than the one already downloaded or pinned.
+      - name: Published already?
+        id: pub
+        env:
+          FORCE: ${{ inputs.force_build }}
+        run: |
+          if [ "$FORCE" = true ]; then echo "have=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          set +e; bash scripts/ci/apple-core-fetch.sh --check; rc=$?; set -e
+          case $rc in
+            0) echo "have=true" >> "$GITHUB_OUTPUT"; echo "Apple core $KEY is already published: nothing uploaded" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            3) echo "have=false" >> "$GITHUB_OUTPUT" ;;
+            *) exit $rc ;;
+          esac
       - uses: actions/download-artifact@v4
+        if: steps.pub.outputs.have != 'true'
         with:
           name: apple-core-${{ env.KEY }}
           path: core
       - name: Publish
+        if: steps.pub.outputs.have != 'true'
         run: |
           cd core && shasum -a 256 -c "NotiveloCore-$KEY.sha256"
           if ! gh release view apple-core-prebuilt >/dev/null 2>&1; then
@@ -293,6 +309,7 @@ jobs:
       # is private (docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch"). Skips with a notice until the
       # DOWNLOADS_* credentials exist. Then the pin line for scripts/ci/apple-core.pin (Xcode Cloud checks against it).
       - name: Downloads host and pin line
+        if: steps.pub.outputs.have != 'true'
         env:
           DOWNLOADS_S3_ENDPOINT: ${{ vars.DOWNLOADS_S3_ENDPOINT }}
           DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
@@ -305,6 +322,7 @@ jobs:
             echo '```'; echo "$KEY $sha"; echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the newest 80 keys
+        if: steps.pub.outputs.have != 'true'
         continue-on-error: true
         run: |
           gh api "repos/$GH_REPO/releases/tags/apple-core-prebuilt" --jq '.assets | sort_by(.created_at) | reverse | .[160:] | .[].id' |

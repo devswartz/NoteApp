@@ -11,7 +11,7 @@ name: Apple native
 # testflight NOT ticked. Untick `looks` for the UI tests alone (scripts/ci/apple-scroll-test.sh, about 30 min, no Mac build or screenshots).
 # Its release gate is the STORE release (apple-release.yml on main calls the same apple-checks.yml before archiving/submitting).
 # One Apple job at a time: on a manual checks run `apple` waits for `checks` (needs, whatever its result); on every other run
-# `checks` is skipped, so `apple` starts at once. Runs of one ref queue in the concurrency group below.
+# `checks` is skipped, so `apple` starts at once. The `apple` jobs of one ref queue in that job's concurrency group.
 # The old [checks], [looks] and [uitests] commit tags no longer start anything (docs/ci/test-policy.md).
 # Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
@@ -57,12 +57,9 @@ permissions:
   contents: read
   actions: read # gh run list, to read mobile.yml's build counter
 
-concurrency:
-  # Plain pushes of one ref: a newer push cancels the older run, even one already building (one slow Mac). TestFlight
-  # pushes ([testflight]) and manual runs have their own groups, so a plain push never cancels an upload or a UI-test run; within
-  # those groups runs queue (a newer one replaces any run still waiting) and a running one is never cancelled.
-  group: apple-native-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || contains(github.event.head_commit.message, '[testflight]') && '-testflight' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[testflight]') }}
+# No workflow-level concurrency group on purpose: it also cancelled this run's `core` jobs (the reusable apple-core.yml), so a newer
+# push killed a core build after 20 minutes on the build Mac, or its `publish` after a finished build, and the key was built again
+# by the next run. The group is on job `apple` (the UI Mac) only; the core jobs always run to the end.
 
 defaults:
   run:
@@ -85,6 +82,12 @@ jobs:
     # A push to a feature branch builds only with [apple] or [testflight] in its head commit message (opt-in: one slow Mac);
     # pushes to rewrite/native and manual runs always build.
     if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]')) }}
+    # Plain pushes of one ref: a newer push cancels the older `apple` job, waiting or already building (one slow Mac). TestFlight
+    # pushes ([testflight]) and manual runs have their own groups, so a plain push never cancels an upload or a manual run; within
+    # those groups the `apple` jobs queue (a newer one replaces any job still waiting) and a running one is never cancelled.
+    concurrency:
+      group: apple-native-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || contains(github.event.head_commit.message, '[testflight]') && '-testflight' || '' }}
+      cancel-in-progress: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[testflight]') }}
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 120 # older Intel Mac: build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
     env:
@@ -563,7 +566,7 @@ jobs:
   # The slow checks (UI tests incl. the scroll test; with `looks` the Mac screenshots, look side-by-sides, iPad typing shots) live in
   # the reusable apple-checks.yml, which apple-release.yml (main) also calls as its store-release gate. Here they run ONLY by hand:
   # workflow_dispatch with run_ui_tests on (the default) and testflight OFF. Never on a push, never on a TestFlight run
-  # (docs/ci/test-policy.md). For checks and an upload of the same commit, dispatch twice (the concurrency group queues them).
+  # (docs/ci/test-policy.md). For checks and an upload of the same commit, dispatch twice (the `apple` job's concurrency group queues them).
   checks:
     needs: core
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests && !inputs.testflight }}
