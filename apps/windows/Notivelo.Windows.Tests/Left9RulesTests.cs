@@ -8,6 +8,14 @@ namespace Notivelo.Windows.Tests;
 /// <summary>left9: the palette commands, Favourites, F6 order, the legal links and the title-bar colours.</summary>
 public class Left9RulesTests
 {
+    [Theory]
+    [InlineData(true, true, true, true)]      // Ctrl+Enter on a task: completes it
+    [InlineData(false, true, true, false)]    // Enter: opens it
+    [InlineData(true, false, true, false)]    // Ctrl+Enter on a page or a command: runs it as Enter does
+    [InlineData(true, true, false, false)]    // a view-only task is opened, not changed
+    public void Ctrl_Enter_in_the_palette_completes_only_a_task_that_can_be_changed(bool ctrl, bool isTask, bool editable, bool toggles) =>
+        Assert.Equal(toggles, Left9Rules.EnterTogglesTask(ctrl, isTask, editable));
+
     [Fact]
     public void Commands_depend_on_editing_and_where_you_are()
     {

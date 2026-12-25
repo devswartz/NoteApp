@@ -82,7 +82,7 @@ How to read it:
 | 42 | No Favourites on the phone's Notes screen. | iPhone, Android | `A/iOS/Phone/PhoneShell.swift:353-377`, `K/ui/phone/PhoneNotes.kt:70-93`; web `web:src/pages/NotesHome.tsx:92-98` | S |
 | 43 | The phone notebook screen shows no page counts and ignores the sort order; Favourites cannot be reordered; no drag in the tablet pages panel. | Android | `K/ui/phone/PhoneNotes.kt:176,206-223,230,246`, `K/ui/pages/SidebarGroups.kt:77`, `K/ui/tablet/PagesPanel.kt:152-153` | M |
 | 44 | No find-in-page. | iPhone, iPad | Mac only: `A/Shared/Shell/PageScreen.swift:709-722` | M |
-| 45 | Ctrl/Cmd+Enter in the palette does not complete the highlighted task. | Windows, Android | `W/Views/SearchPalette.cs:89,124`, `K/ui/Search.kt:173-181`; web `web:src/components/CommandPalette.tsx:223-228` | S |
+| 45 | Ctrl/Cmd+Enter in the palette does not complete the highlighted task. | Windows, Android | `W/Views/SearchPalette.cs:89,124`, `K/ui/Search.kt:173-181`; web `web:src/components/CommandPalette.tsx:223-228`. Fixed in #560: Ctrl+Enter (Cmd+Enter too on Android) on a task line completes or reopens it and leaves the palette open; Windows also shows the web's foot line and the "Task completed" Undo | S |
 | 46 | No Activity screen, so "G then V" does nothing. | Mac, iPad | `A/Shared/Shell/ShellKeys.swift:101` | M |
 | 47 | No print (Ctrl+P). | Android | `K/ui/palette/ShellKeys.kt:26-37`. Fixed in #568: Page options > Print was already there; Ctrl+P now prints the open page (also from an edited box) and is in the shortcuts list | M |
 | 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796` | S |

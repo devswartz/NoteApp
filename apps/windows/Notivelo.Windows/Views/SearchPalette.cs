@@ -86,7 +86,7 @@ internal sealed class SearchPalette
         var foot = new Border
         {
             BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 9, 16, 9),
-            Child = Ui.Text("↑↓ navigate · ↵ open · esc close", 12, B("TextMuted")),
+            Child = Ui.Text(Left9Rules.PaletteHint, 12, B("TextMuted")),
         };
         Grid.SetRow(foot, 3);
         root.Children.Add(foot);
@@ -121,7 +121,13 @@ internal sealed class SearchPalette
         {
             case VirtualKey.Down: e.Handled = true; Move(1); break;
             case VirtualKey.Up: e.Handled = true; Move(-1); break;
-            case VirtualKey.Enter: e.Handled = true; if (_active >= 0 && _active < _hits.Count) Choose(_hits[_active]); break;
+            case VirtualKey.Enter:
+                e.Handled = true;
+                if (_active < 0 || _active >= _hits.Count) break;
+                var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+                var hit = _hits[_active];
+                if (Left9Rules.EnterTogglesTask(ctrl, hit.IsTask, _h.Source.FindTask(hit.Id)?.Editable ?? true)) ToggleTask(_active); else Choose(hit);
+                break;
             // Ctrl+K again closes it (the web's app.palette toggles)
             case VirtualKey.K when Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down):
                 e.Handled = true;
@@ -144,6 +150,20 @@ internal sealed class SearchPalette
         // a command runs once the palette has closed and the focus is back (the web does the same)
         if (h.Cmd is { } cmd) { _o.DispatcherQueue.TryEnqueue(() => _h.RunCommand(cmd)); return; }
         if (h.IsTask) _h.OpenTask(h.Id); else _h.OpenPage(h.Id);
+    }
+
+    /// <summary>Ctrl+Enter on a task: ticked or reopened where it is, the palette staying open; completing one that does not repeat says so with an Undo (the web's toggleTask).</summary>
+    private void ToggleTask(int i)
+    {
+        var h = _hits[i];
+        var s = _h.Source;
+        var t = s.FindTask(h.Id);
+        var done = t?.Done ?? h.Done;
+        var was = s.BulkUpdateTasks(new[] { h.Id }, new TaskPatch(Done: !done));
+        if (!done && t?.Recurring != true)
+            _h.Toast("Task completed", false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) s.UpdateTask(id, undo); });
+        _hits[i] = h with { Done = !done };
+        Paint();
     }
 
     private void OnText()
