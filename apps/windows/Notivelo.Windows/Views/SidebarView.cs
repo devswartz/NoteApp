@@ -228,6 +228,9 @@ internal sealed class SidebarView : ThemedControl
 
     private void ShowPinHint()
     {
+        // The drag is static (the tree and the pages panel share it) but the lit row is this view's own: a drag that began in
+        // the other view and ended or was cancelled there (Esc, let go outside) would leave this view's row outlined.
+        if (_drag is null) ClearHot();
         if (_pinHint is not null) _pinHint.Visibility = PinHintWanted() ? Visibility.Visible : Visibility.Collapsed;
     }
 

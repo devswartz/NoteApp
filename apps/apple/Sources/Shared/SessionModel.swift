@@ -1158,6 +1158,17 @@ final class SessionModel {
         tasks = list.map(UnifiedAPI.listTask)
     }
 
+    /// The task of a search hit: the list's own, else the one the server found (the device's list did not hold it), which
+    /// then joins the list so that it can be opened, ticked and edited like any other. Nil when neither has it.
+    func searchedTask(_ id: String) -> CoreTask? {
+        if let t = shownTasks.first(where: { $0.id == id }) { return t }
+        guard !preview, !Bdd.on, let hit = searchResults?.tasks.first(where: { $0.task.id == id }) else { return nil }
+        keepDetails([hit.task])
+        let task = UnifiedAPI.listTask(hit.task)
+        tasks.append(task)
+        return task
+    }
+
     /// In one go, so the views read them once.
     private func keepDetails(_ list: [TaskDetail]) {
         details.merge(list.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })

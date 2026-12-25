@@ -170,7 +170,7 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
                     onClose()
                     actions.openSettings()
                     actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
-                })
+                }, onPlace = { id, at -> actions.pages.placeNotebook(id, at) })
             }
         }
         val optionsLabel = stringResource(R.string.sidebar_notebookOptions)

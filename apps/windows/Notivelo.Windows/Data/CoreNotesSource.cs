@@ -1364,6 +1364,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             };
             _tasks = merged; _tasksVersion++;
             Raise();
+            // the server completes a done task's open subtasks with it (and reopens a repeating task's): read them again, so they show
+            // as the server has them without a reload (the web hears of them from the server)
+            if (p.Done is not null && merged.Any(t => t.ParentId == id))
+            {
+                var (fresh, details) = await _session.CallAsync(c => TasksWithDetails(c, ws));
+                if (!_disposed) { SetWorkspaceTasks(ws, fresh, details); _tasksVersion++; Raise(); }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception)

@@ -253,6 +253,9 @@ interface Backend {
     /** A new tag in the workspace (the task detail's "Create tag"). */
     fun createTag(workspaceId: String, name: String, color: String): TaskTag = throw BackendError.Other("Tags are not available.")
 
+    /** Settings > Tags: the workspace's tags with how many tasks carry each, fresh from the server. */
+    fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> = emptyList()
+
     // Account (Settings > Profile: password, your data, delete account)
 
     /** The password changed: the other sessions are gone and this one has a fresh refresh token. */
@@ -415,10 +418,17 @@ interface Backend {
     fun renameSection(sectionId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
     fun deleteSection(sectionId: String): Unit = throw BackendError.Other("Deleting is not available.")
     fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    /** Reorder a notebook among the others of its workspace ([index] 0 first; null: last). */
+    fun moveNotebook(notebookId: String, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copySection(sectionId: String, notebookId: String?): String = throw BackendError.Other("Copying is not available.")
     fun createPage(sectionId: String, title: String?): String = throw BackendError.Other("Creating a page is not available.")
     /** [keepOpenTasks]: the page's open tasks stay in the task list without a page instead of going to the Trash with it. */
     fun deletePage(pageId: String, keepOpenTasks: Boolean = false): Unit = throw BackendError.Other("Deleting is not available.")
+    /**
+     * The delete sent at once, when the server is reachable and no tree change waits (`Core.deletePage` …): true when the item is in the
+     * Trash now, so the toast's Undo can restore it. False: nothing was sent, and the caller queues the delete (no Undo until it is sent).
+     */
+    fun deleteNow(kind: com.notivelo.core.TrashKind, id: String, keepOpenTasks: Boolean = false): Boolean = false
     fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
 
@@ -985,6 +995,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }
     override fun deleteReminder(reminderId: String) = call { current().deleteReminder(reminderId) }
     override fun createTag(workspaceId: String, name: String, color: String): TaskTag = call { current().createTag(workspaceId, name, color) }
+    override fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> = call { current().tagUsage(workspaceId) }
 
     override fun changePassword(currentPassword: String, newPassword: String): SignedIn = call { current().changePassword(currentPassword, newPassword) }
     override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
@@ -1090,8 +1101,26 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
     override fun createPage(sectionId: String, title: String?): String = call { current().queueCreatePage(sectionId, title.orEmpty()) }
     override fun deletePage(pageId: String, keepOpenTasks: Boolean) = call { current().queueDeletePage(pageId, keepOpenTasks) }
+    override fun deleteNow(kind: com.notivelo.core.TrashKind, id: String, keepOpenTasks: Boolean): Boolean {
+        val c = current()
+        try {
+            if (c.isOffline() || c.pendingChanges().treeChanges != 0u) return false
+            when (kind) {
+                com.notivelo.core.TrashKind.PAGE -> c.deletePage(id, keepOpenTasks)
+                com.notivelo.core.TrashKind.SECTION -> c.deleteSection(id)
+                com.notivelo.core.TrashKind.NOTEBOOK -> c.deleteNotebook(id)
+            }
+            return true
+        } catch (e: CoreException.Network) {
+            // Not reachable after all: the caller queues it.
+            return false
+        } catch (e: CoreException) {
+            throw map(e)
+        }
+    }
     override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+    override fun moveNotebook(notebookId: String, index: Int?) = call { current().queueMoveNotebook(notebookId, index?.toUInt()) }
     override fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean) =
         call { current().moveNotebookToWorkspace(notebookId, workspaceId, dryRun) }
 

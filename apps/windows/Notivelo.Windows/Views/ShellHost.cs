@@ -58,6 +58,9 @@ internal sealed class ShellHost
         FavouritesChanged?.Invoke();
     }
 
+    /// <summary>The server the app is signed in to (null in the offline sample): "Copy link" builds a page's web address on it.</summary>
+    public string? Server { get; init; }
+
     public ShellHost(INotesSource source, OverlayHost overlay)
     {
         Source = source; Overlay = overlay;
@@ -243,6 +246,7 @@ internal sealed partial class TreeActions
             if (pos > 0) items.Add(new("Move up in favourites", "arrow-up", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, -1)), Id: "menu-favourite-up"));
             if (pos < favs.Count - 1) items.Add(new("Move down in favourites", "arrow-down", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, 1)), Id: "menu-favourite-down"));
         }
+        items.Add(new("Copy link", "link-2", () => CopyPageLink(p.Id), Id: "menu-copy-link"));
         // a viewer keeps the favourites, the history, printing and export; nothing that changes the page or where it is (the web's notesRows canEdit)
         var edit = CanEditPage(p.Id);
         if (edit)
@@ -277,6 +281,20 @@ internal sealed partial class TreeActions
             items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
         }
         PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
+    }
+
+    /// <summary>"Copy link" (the web's notesRows.tsx): the page's web address on the clipboard and "Link copied"; if the clipboard refuses, the address is shown instead.</summary>
+    private void CopyPageLink(string pageId)
+    {
+        if (PageLinkRules.Url(_h.Server, S.WorkspaceOfPage(pageId) ?? S.CurrentWorkspaceId, pageId) is not { } url) return;
+        try
+        {
+            var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(url);
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            _h.Toast("Link copied");
+        }
+        catch { _h.Toast(url); }
     }
 
     private async void LockNow() { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }
@@ -585,25 +603,33 @@ internal sealed partial class TreeActions
         string? currentSection = Sections().FirstOrDefault(x => kind == TreeKind.Page ? x.S.Pages.Any(p => p.Id == id) : x.S.Id == id).ParentId;
         string? currentPageSection = kind == TreeKind.Page ? Sections().FirstOrDefault(x => x.S.Pages.Any(p => p.Id == id)).S?.Id : null;
         string? currentNotebook = kind == TreeKind.Section ? Sections().FirstOrDefault(x => x.S.Id == id).NotebookId : null;
-        void Walk(IEnumerable<Section> list, string nb, int depth, bool skip)
+        // a section takes its subsections with it: it goes only where the whole of it stays within the nesting limit (the web's canNestUnder)
+        var height = kind == TreeKind.Section && Sections().FirstOrDefault(x => x.S.Id == id).S is { } moving ? MoveRules.Height(moving) : 0;
+        void Walk(IEnumerable<Section> list, Notebook n, int depth, IReadOnlyList<string> above)
         {
             foreach (var s in list)
             {
                 if (kind == TreeKind.Section && s.Id == id) continue;   // not into itself or what it holds
-                dests.Add(new Dialogs.Dest(s.Name, depth, true, nb, s.Id, Current: kind == TreeKind.Page ? s.Id == currentPageSection : s.Id == currentSection && nb == currentNotebook));
-                Walk(s.Children, nb, depth + 1, skip);
+                var path = above.Append(s.Name).ToList();
+                if (kind == TreeKind.Page || MoveRules.CanNest(depth, height))
+                    dests.Add(new Dialogs.Dest(s.Name, depth, true, n.Id, s.Id, Current: kind == TreeKind.Page ? s.Id == currentPageSection : s.Id == currentSection && n.Id == currentNotebook,
+                        Find: MoveRules.Path(n.Name, path)));
+                Walk(s.Children, n, depth + 1, path);
             }
         }
         foreach (var n in S.Notebooks)
         {
-            dests.Add(new Dialogs.Dest(n.Name, 0, kind == TreeKind.Section, n.Id, null, Current: kind == TreeKind.Section && n.Id == currentNotebook && currentSection is null));
-            Walk(n.Sections, n.Id, 1, false);
+            // the notebook's name heads its sections; a section can also go to its "Top level" (the web's MoveDialog)
+            dests.Add(new Dialogs.Dest(n.Name, 0, false, n.Id, null));
+            if (kind == TreeKind.Section)
+                dests.Add(new Dialogs.Dest(MoveRules.TopLevel, 1, true, n.Id, null, Current: n.Id == currentNotebook && currentSection is null, Find: n.Name, Slug: n.Name));
+            Walk(n.Sections, n, 1, Array.Empty<string>());
         }
         // a page can also be copied anywhere, its own section included (the web's Move to / Copy to switch)
         Func<Dialogs.Dest, Task<string?>>? copyTo = kind == TreeKind.Page
             ? d => d.SectionId is { } sid ? Run(S.CopyPageTo(id, sid), _ => _h.Toast("Copied")) : Task.FromResult<string?>(null)
             : null;
-        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copyTo, $"Copy “{name}” to…", startCopying: copy);
+        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copyTo, $"Copy “{name}” to…", startCopying: copy, filter: true);
     }
 
     /// <summary>"Move N pages to…": the sections of every notebook; the one they are all in already is marked as where they are.</summary>
@@ -612,20 +638,21 @@ internal sealed partial class TreeActions
         var homes = pages.Select(SectionOfPage).Distinct().ToList();
         var home = homes.Count == 1 ? homes[0] : null;
         var dests = new List<Dialogs.Dest>();
-        void Walk(IEnumerable<Section> list, string nb, int depth)
+        void Walk(IEnumerable<Section> list, Notebook n, int depth, IReadOnlyList<string> above)
         {
             foreach (var s in list)
             {
-                dests.Add(new Dialogs.Dest(s.Name, depth, true, nb, s.Id, Current: s.Id == home));
-                Walk(s.Children, nb, depth + 1);
+                var path = above.Append(s.Name).ToList();
+                dests.Add(new Dialogs.Dest(s.Name, depth, true, n.Id, s.Id, Current: s.Id == home, Find: MoveRules.Path(n.Name, path)));
+                Walk(s.Children, n, depth + 1, path);
             }
         }
         foreach (var n in S.Notebooks)
         {
             dests.Add(new Dialogs.Dest(n.Name, 0, false, n.Id, null));
-            Walk(n.Sections, n.Id, 1);
+            Walk(n.Sections, n, 1, Array.Empty<string>());
         }
         Dialogs.Pick(O, L10n.PageMenuMovePagesTo(pages.Count), dests,
-            d => d.SectionId is { } sid ? MovePages(pages, sid, null, () => _h.Toast($"{pages.Count} pages moved")) : Task.FromResult<string?>(null));
+            d => d.SectionId is { } sid ? MovePages(pages, sid, null, () => _h.Toast($"{pages.Count} pages moved")) : Task.FromResult<string?>(null), filter: true);
     }
 }

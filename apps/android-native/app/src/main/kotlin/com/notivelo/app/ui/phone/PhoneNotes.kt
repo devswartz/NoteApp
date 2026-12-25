@@ -223,6 +223,9 @@ private fun SectionRow(section: Section, index: TreeIndex, depth: Int, onClick: 
         Box(Modifier.size(width = 4.dp, height = 16.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(12.dp))
         WText(section.name, 16f, p.text, Modifier.weight(1f))
+        // The section's own pages (NotesHome.tsx `SectionLink`).
+        WText(index.pages(section).size.toString(), 12.5f, p.textMuted, Modifier.testTag("section-count-${section.id}"))
+        Spacer(Modifier.width(8.dp))
         LIcon(Ic.chevronRight, 16.dp, p.textMuted)
     }
     for (child in index.sections(section)) SectionRow(child, index, depth + 1, onClick)
@@ -232,7 +235,8 @@ private fun SectionRow(section: Section, index: TreeIndex, depth: Int, onClick: 
 private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit) {
     val p = pal()
     val now = LocalNow.current
-    val pages = index.pages(section)
+    // In the pages panel's sort order, kept on this device (NotesHome.tsx `SectionScreen`: `sortPages(…, pageSort)`).
+    val pages = com.notivelo.app.ui.tablet.PagesPanelRules.sorted(index.pages(section), com.notivelo.app.ui.palette.LocalShellUi.current.pageSort)
     val children = index.sections(section)
     Column(Modifier.fillMaxSize().padding(top = 20.dp).padding(horizontal = 16.dp)) {
         BackLink { actions.back() }

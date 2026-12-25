@@ -13,7 +13,7 @@ using Windows.System;
 
 namespace Notivelo.Windows.Views;
 
-/// <summary>The search palette (LOOK 4.12, Apple's Search.swift): a modal 620 wide, title matches from the tree at once, then the core's content search
+/// <summary>The search palette (LOOK 4.12, Apple's Search.swift): a modal 620 wide, title matches from the tree at once, joined by the core's content search
 /// (page text, task titles and descriptions) 150 ms after the last key. Enter opens the page or the task.</summary>
 internal sealed class SearchPalette
 {
@@ -86,7 +86,7 @@ internal sealed class SearchPalette
         var foot = new Border
         {
             BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 9, 16, 9),
-            Child = Ui.Text("↑↓ navigate · ↵ open · esc close", 12, B("TextMuted")),
+            Child = Ui.Text(Left9Rules.PaletteHint, 12, B("TextMuted")),
         };
         Grid.SetRow(foot, 3);
         root.Children.Add(foot);
@@ -121,7 +121,13 @@ internal sealed class SearchPalette
         {
             case VirtualKey.Down: e.Handled = true; Move(1); break;
             case VirtualKey.Up: e.Handled = true; Move(-1); break;
-            case VirtualKey.Enter: e.Handled = true; if (_active >= 0 && _active < _hits.Count) Choose(_hits[_active]); break;
+            case VirtualKey.Enter:
+                e.Handled = true;
+                if (_active < 0 || _active >= _hits.Count) break;
+                var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+                var hit = _hits[_active];
+                if (Left9Rules.EnterTogglesTask(ctrl, hit.IsTask, _h.Source.FindTask(hit.Id)?.Editable ?? true)) ToggleTask(_active); else Choose(hit);
+                break;
             // Ctrl+K again closes it (the web's app.palette toggles)
             case VirtualKey.K when Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down):
                 e.Handled = true;
@@ -146,17 +152,26 @@ internal sealed class SearchPalette
         if (h.IsTask) _h.OpenTask(h.Id); else _h.OpenPage(h.Id);
     }
 
+    /// <summary>Ctrl+Enter on a task: ticked or reopened where it is, the palette staying open; completing one that does not repeat says so with an Undo (the web's toggleTask).</summary>
+    private void ToggleTask(int i)
+    {
+        var h = _hits[i];
+        var s = _h.Source;
+        var t = s.FindTask(h.Id);
+        var done = t?.Done ?? h.Done;
+        var was = s.BulkUpdateTasks(new[] { h.Id }, new TaskPatch(Done: !done));
+        if (!done && t?.Recurring != true)
+            _h.Toast("Task completed", false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) s.UpdateTask(id, undo); });
+        _hits[i] = h with { Done = !done };
+        Paint();
+    }
+
     private void OnText()
     {
         _query = _input.Text.Trim();
         if (_query.Length == 0) { _timer.Stop(); Show(""); return; }
-        // the tree's title matches show at once; the core's answer replaces them
-        var s = _h.Source;
-        var hits = new List<Hit>();
-        foreach (var (id, title, crumb) in s.SearchPages(_query, 8)) hits.Add(new Hit(false, id, title, crumb, null));
-        foreach (var t in s.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks).DistinctBy(t => t.Id).Where(t => t.Title.Contains(_query, StringComparison.OrdinalIgnoreCase)).Take(6))
-            hits.Add(new Hit(true, t.Id, t.Title, t.DueLabel ?? "", null, t.Done));
-        SetHits(WithActions(hits));
+        // the device's title matches show at once; the core's answer is added to them
+        SetHits(WithActions(Merged(null)));
         _timer.Restart();
     }
 
@@ -166,10 +181,25 @@ internal sealed class SearchPalette
         var ws = _ws;
         var r = await _h.Source.SearchAllAsync(q, ws);
         if (r is null || q != _query || ws != _ws) return;
+        // the title matches stay (the web's palette merges the two; before, the answer replaced them); the highlighted row is kept
+        SetHits(WithActions(Merged(r)), keep: true);
+    }
+
+    /// <summary>The page and task hits for the typed words: the title matches found on this device (in the picked workspaces), with the core's answer merged in
+    /// (<see cref="SearchMergeRules"/>); null: no answer yet.</summary>
+    private List<Hit> Merged(SearchOutcome? r)
+    {
+        var s = _h.Source;
+        var pages = s.SearchPages(_query, 8).Where(p => SearchMergeRules.InChips(s.WorkspaceOfPage(p.Id), _ws)).ToList();
+        // the task list carries no workspace ids: with chips picked the tasks come from the core alone
+        var tasks = _ws.Count > 0
+            ? new List<SearchTaskRow>()
+            : s.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks).DistinctBy(t => t.Id).Where(t => t.Title.Contains(_query, StringComparison.OrdinalIgnoreCase)).Take(6)
+                .Select(t => new SearchTaskRow(t.Id, t.Title, t.DueLabel ?? "", t.Done)).ToList();
         var hits = new List<Hit>();
-        foreach (var p in r.Pages) hits.Add(new Hit(false, p.PageId, p.Title, p.WorkspaceName is { } wn ? wn + " · " + p.Path : p.Path, p.Snippet));
-        foreach (var t in r.Tasks) hits.Add(new Hit(true, t.TaskId, t.Title, string.Join(" · ", new[] { t.WorkspaceName, t.DueLabel }.Where(x => !string.IsNullOrEmpty(x))), null, t.Done));
-        SetHits(WithActions(hits));
+        foreach (var p in SearchMergeRules.Pages(pages, r?.Pages)) hits.Add(new Hit(false, p.Id, p.Title, p.Sub, p.Snippet));
+        foreach (var t in SearchMergeRules.Tasks(tasks, r?.Tasks)) hits.Add(new Hit(true, t.Id, t.Title, t.Sub, null, t.Done));
+        return hits;
     }
 
     private IReadOnlyList<PaletteCommand> Commands() => Left9Rules.Commands(_h.Source.CanEditTree, _h.Place());
@@ -193,10 +223,12 @@ internal sealed class SearchPalette
         SetHits(hits);
     }
 
-    private void SetHits(List<Hit> hits)
+    /// <summary><paramref name="keep"/>: the highlighted row stays highlighted if it is still listed (the core's answer arriving must not move it).</summary>
+    private void SetHits(List<Hit> hits, bool keep = false)
     {
+        var was = keep && _active >= 0 && _active < _hits.Count ? _hits[_active] : null;
         _hits.Clear(); _hits.AddRange(hits);
-        _active = 0;
+        _active = was is null ? 0 : Math.Max(0, _hits.FindIndex(h => h.IsTask == was.IsTask && h.Id == was.Id && h.Cmd == was.Cmd));
         Paint();
     }
 

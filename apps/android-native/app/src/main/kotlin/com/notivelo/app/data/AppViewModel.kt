@@ -92,7 +92,7 @@ class AppViewModel(
 
     override val unified = com.notivelo.app.ui.workspace.UnifiedController(backend, com.notivelo.app.ui.share.Calls(viewModelScope, io, ::expire), _state, ::focusWorkspace, ::reloadTree)
 
-    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) }, onNotebookMoved = ::notebookMoved)
+    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) }, onNotebookMoved = ::notebookMoved, onTasksChanged = { refreshTasks() })
 
     /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
     override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
@@ -885,6 +885,17 @@ class AppViewModel(
         for (id in ids) updateTask(id, changes)
     }
 
+    override fun moveToTomorrow(id: String, day: String) {
+        val before = _state.value.tasks.firstOrNull { it.id == id } ?: return
+        if (before.locked) return
+        val changes = TaskChanges(dueDate = day)
+        toastStep = null
+        boxUndo = null
+        undoSteps = listOf(id to com.notivelo.app.ui.tasks.BulkUndo.reverse(before, changes))
+        _state.update { it.copy(undoLabel = com.notivelo.app.ui.tasks.BulkUndo.MOVED_TO_TOMORROW) }
+        updateTask(id, changes)
+    }
+
     override fun bulkDelete() {
         val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value)
         _state.update { it.copy(selection = emptySet()) }
@@ -1317,6 +1328,9 @@ class AppViewModel(
             try {
                 val saved = blocking { backend.setTaskDone(id, done) }
                 setTasks { list -> list.map { if (it.id == id) saved else it } }
+                // The server completes a done task's open subtasks with it (and reopens a repeating task's): read them again,
+                // so they show as the server has them without a reload (the web hears of them from the server).
+                if (_state.value.tasks.any { it.parentId == id }) loadTasks(emptyList())
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
                 if (offerUndo) undoSteps = emptyList()

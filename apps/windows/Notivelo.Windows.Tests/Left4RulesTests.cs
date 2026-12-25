@@ -46,6 +46,22 @@ public class Left4RulesTests
     // ---- engine behaviour the block menu relies on ----
 
     [Fact]
+    public void Shift_G_picks_the_rows_of_a_group_or_lets_them_all_go()
+    {
+        var sel = new TaskSelection();
+        sel.Toggle("x");
+        sel.ToggleMany(new[] { "a", "b" });
+        Assert.Equal(new[] { "a", "b", "x" }, sel.Ids.OrderBy(i => i));
+        sel.Toggle("b");                         // one of them let go: the key picks the whole group again
+        sel.ToggleMany(new[] { "a", "b" });
+        Assert.Equal(new[] { "a", "b", "x" }, sel.Ids.OrderBy(i => i));
+        sel.ToggleMany(new[] { "a", "b" });      // all picked: all let go
+        Assert.Equal(new[] { "x" }, sel.Ids);
+        sel.ToggleMany(Array.Empty<string>());
+        Assert.Equal(new[] { "x" }, sel.Ids);
+    }
+
+    [Fact]
     public void The_sample_box_has_the_lines_the_tests_expect()
     {
         var s = Sample();

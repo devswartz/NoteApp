@@ -24,9 +24,29 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One window (File ▸ New Window is gone): no window tabs either, whose "+" opened a second window (Mac audit 41).
         NSWindow.allowsAutomaticWindowTabbing = false
+        // Started with no window: macOS restores the last run's windows, and that was "none" when the window was closed
+        // before the app quit (it keeps running without one). A launch always shows the window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MacAppDelegate.openWindowIfNone() }
         // The CI screenshots (corpus preview) have no menu bar icon or global shortcut.
         guard !UserDefaults.standard.bool(forKey: "previewSignedIn") else { return }
         MacMenuBar.shared.start()
+    }
+
+    /// Corpus preview (UI tests, BDD, screenshots): the last run's windows are not restored, as with the launch argument
+    /// `-ApplePersistenceIgnoreState YES`. Called from `NotiveloApp.init`, before AppKit reads the saved state.
+    static func ignoreSavedWindowsInPreview() {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "previewSignedIn") else { return }
+        var args = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        args["ApplePersistenceIgnoreState"] = "YES"
+        defaults.setVolatileDomain(args, forName: UserDefaults.argumentDomain)
+    }
+
+    /// No window that can be the main one: opening the running app again is the Dock's "reopen", which makes one (and does
+    /// nothing when a window is there).
+    static func openWindowIfNone() {
+        guard !NSApp.windows.contains(where: { $0.canBecomeMain }) else { return }
+        NSWorkspace.shared.open(Bundle.main.bundleURL)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -115,8 +135,7 @@ final class MacMenuBar: NSObject {
         if let window = NSApp.windows.first(where: { $0.canBecomeMain }) {
             window.makeKeyAndOrderFront(nil)
         } else {
-            // No window left: opening the running app again makes the Dock "reopen" that brings one back.
-            NSWorkspace.shared.open(Bundle.main.bundleURL)
+            MacAppDelegate.openWindowIfNone()
         }
     }
 }

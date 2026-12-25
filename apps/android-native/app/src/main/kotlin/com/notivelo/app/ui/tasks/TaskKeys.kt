@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
+import com.notivelo.app.data.TaskModelRules
 import com.notivelo.core.TaskChanges
 
 /** What a key does on the task list (the web's `tasks/commands.tsx` row keys). */
@@ -36,19 +37,43 @@ sealed interface TaskKeyAction {
     object SelectAll : TaskKeyAction
     object Clear : TaskKeyAction
     data class Priority(val level: Int) : TaskKeyAction
+
+    /** Shift+Down / Up (Shift+J / K): the focused row and the next one are picked, the focus moving there. */
+    data class Extend(val by: Int) : TaskKeyAction
+
+    /** Shift+G: the rows of the focused row's group are picked (or let go, when all of them were). */
+    object SelectGroup : TaskKeyAction
+
+    /** Delete / Backspace: the picked rows (or the focused one) go to the Trash. */
+    object Trash : TaskKeyAction
+
+    /** M: the picked rows (or the focused one) move to a page, picked in "Move to page". */
+    object MoveToPage : TaskKeyAction
 }
 
 /** The focused row and the picker a key asked for (D: due date, A: assignee), which the opened task detail shows first. */
 object TaskFocus {
     var id: String? by mutableStateOf(null)
     var picker: String? = null
+
+    /** The tasks the M key is moving: the Tasks screen shows "Move to page" for them. */
+    var moving: List<String>? by mutableStateOf(null)
 }
 
 /** Pure rules of the task list's keys (tested in `TaskKeysTest`). [name] is lower case: "j", "space", "enter", "esc", "up", "f2", "1". */
 object TaskKeys {
-    fun action(name: String, ctrl: Boolean): TaskKeyAction? {
+    fun action(name: String, ctrl: Boolean, shift: Boolean = false): TaskKeyAction? {
         if (ctrl) return if (name == "a") TaskKeyAction.SelectAll else null
+        if (shift) {
+            when (name) {
+                "j", "down" -> return TaskKeyAction.Extend(1)
+                "k", "up" -> return TaskKeyAction.Extend(-1)
+                "g" -> return TaskKeyAction.SelectGroup
+            }
+        }
         return when (name) {
+            "delete", "backspace" -> TaskKeyAction.Trash
+            "m" -> TaskKeyAction.MoveToPage
             "j", "down" -> TaskKeyAction.Move(1)
             "k", "up" -> TaskKeyAction.Move(-1)
             "x", "space" -> TaskKeyAction.Complete
@@ -71,9 +96,27 @@ object TaskKeys {
         return ids[(at + by).coerceIn(0, ids.lastIndex)]
     }
 
+    /**
+     * Shift+Down / Up from [focused] (selection.ts `extend`): it is picked, the focus moves [by] and that row is picked too.
+     * Gives the picks and the focused row after it.
+     */
+    fun extend(ids: List<String>, selection: Set<String>, focused: String, by: Int): Pair<Set<String>, String> {
+        val to = move(ids, focused, by) ?: focused
+        return (selection + focused + to) to to
+    }
+
+    /** Shift+G (selection.ts `toggleMany`): every row of [group] is picked; when they all were, they are let go. */
+    fun toggleMany(selection: Set<String>, group: List<String>): Set<String> =
+        if (group.isNotEmpty() && group.all { it in selection }) selection - group.toSet() else selection + group
+
+    /** What Delete and M act on: the picked rows in list order, else the focused row. */
+    fun targets(ids: List<String>, selection: Set<String>, focused: String?): List<String> =
+        ids.filter { it in selection }.ifEmpty { listOfNotNull(focused?.takeIf { it in ids }) }
+
     /** The key's name for [action], from a compose key. */
     fun nameOf(key: Key): String? = when (key) {
-        Key.J -> "j"; Key.K -> "k"; Key.X -> "x"; Key.D -> "d"; Key.A -> "a"; Key.R -> "r"; Key.S -> "s"
+        Key.J -> "j"; Key.K -> "k"; Key.X -> "x"; Key.D -> "d"; Key.A -> "a"; Key.R -> "r"; Key.S -> "s"; Key.G -> "g"; Key.M -> "m"
+        Key.Delete -> "delete"; Key.Backspace -> "backspace"
         Key.DirectionDown -> "down"; Key.DirectionUp -> "up"; Key.Spacebar -> "space"; Key.F2 -> "f2"
         Key.Enter, Key.NumPadEnter -> "enter"; Key.Escape -> "esc"
         Key.One -> "1"; Key.Two -> "2"; Key.Three -> "3"; Key.Four -> "4"
@@ -84,10 +127,11 @@ object TaskKeys {
 /**
  * Hardware keys on a task list, while the list itself has focus (not a text field): J/K and the arrows move the focused row, X / Space
  * completes it, 1 to 4 set the priority, D and A open the task's date and assignee menus, R / F2 and Enter open the task, S picks it for the
- * bulk bar, Ctrl+A picks every row, Esc clears.
+ * bulk bar, Ctrl+A picks every row, Esc clears. Shift+Down / Up extend the picks, Shift+G picks the row's group ([groups]: the rows of each
+ * group on screen), Delete / Backspace move the picked rows (or the focused one) to the Trash and M moves them to a page.
  */
 @Composable
-fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActions): Modifier {
+fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActions, groups: List<List<String>> = emptyList()): Modifier {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -111,10 +155,9 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
                         val sub = editable.filter { t -> state.tasks.firstOrNull { it.id == t }?.parentId != null }
                         if (sub.isNotEmpty()) actions.taskModel.promote(sub)
                     } else {
-                        val first = ids.indexOfFirst { it in editable }
-                        val above = ids.getOrNull(first - 1)?.let { a -> state.tasks.firstOrNull { it.id == a } } ?: return@onPreviewKeyEvent true
-                        val top = above.parentId ?: above.id
-                        for (t in editable) if (t != top) actions.updateTask(t, TaskChanges(parentId = top))
+                        // One change with Undo (it stays on the view's Undo after the toast), under a row that is on screen: never a
+                        // task the list hides.
+                        actions.taskModel.makeSubtasks(editable, TaskModelRules.parentAbove(ids, state.tasks, editable))
                     }
                     return@onPreviewKeyEvent true
                 }
@@ -143,9 +186,38 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
             }
             if (e.isMetaPressed) return@onPreviewKeyEvent false
             val name = TaskKeys.nameOf(e.key) ?: return@onPreviewKeyEvent false
-            val act = TaskKeys.action(name, e.isCtrlPressed) ?: return@onPreviewKeyEvent false
+            val act = TaskKeys.action(name, e.isCtrlPressed, e.isShiftPressed) ?: return@onPreviewKeyEvent false
             val id = TaskFocus.id?.takeIf { it in ids }
+            // The picks become [next]: only the rows that change are toggled.
+            fun pick(next: Set<String>) {
+                for (t in ids) if ((t in next) != (t in state.selection)) actions.toggleSelect(t)
+            }
             when (act) {
+                is TaskKeyAction.Extend -> {
+                    if (id == null) return@onPreviewKeyEvent false
+                    val (next, to) = TaskKeys.extend(ids, state.selection, id, act.by)
+                    pick(next)
+                    TaskFocus.id = to
+                    true
+                }
+                TaskKeyAction.SelectGroup -> {
+                    val group = groups.firstOrNull { id != null && id in it }?.filter { it in ids } ?: return@onPreviewKeyEvent false
+                    pick(TaskKeys.toggleMany(state.selection, group))
+                    true
+                }
+                TaskKeyAction.Trash, TaskKeyAction.MoveToPage -> {
+                    // Editors only, on a server with the task model (its Trash has an Undo), as the select bar's Delete and Move.
+                    val targets = TaskKeys.targets(ids, state.selection, id)
+                        .filter { t -> state.tasks.firstOrNull { it.id == t }?.let { state.canEditTask(it) } == true }
+                    if (targets.isEmpty() || !state.taskModel.supported || state.preview) return@onPreviewKeyEvent false
+                    if (act == TaskKeyAction.Trash) {
+                        actions.clearSelection()
+                        actions.taskModel.trash(targets)
+                    } else {
+                        TaskFocus.moving = targets
+                    }
+                    true
+                }
                 is TaskKeyAction.Move -> { TaskFocus.id = TaskKeys.move(ids, id, act.by); true }
                 TaskKeyAction.SelectAll -> { for (t in ids) if (t !in state.selection) actions.toggleSelect(t); true }
                 TaskKeyAction.Clear -> { TaskFocus.id = null; actions.endTaskSelect(); true }

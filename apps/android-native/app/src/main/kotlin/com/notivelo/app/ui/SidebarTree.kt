@@ -49,6 +49,7 @@ import com.notivelo.app.ui.pages.TreeDialog
 import com.notivelo.app.ui.pages.TreeDragState
 import com.notivelo.app.ui.pages.TreeMove
 import com.notivelo.app.ui.pages.dropMark
+import com.notivelo.app.ui.pages.listDrag
 import com.notivelo.app.ui.pages.treeDrag
 
 /** A tap that opens the row; a long press (or a right-click) opens the row's options menu (LOOK.md 2.4: long-press = context menu). */
@@ -116,6 +117,9 @@ fun SectionTree(
             is TreeMove.Section -> pages.placeSection(m.id, m.notebookId, m.parentId, m.index)
         }
     }
+    // Select mode: a drag of one of several picked pages moves them all (the web's multi-page drag).
+    drag.picked = com.notivelo.app.ui.pages.LocalPagePicks.current.ids
+    drag.onMovePages = { m -> pages.placePages(m.ids, m.sectionId, m.index) }
     Column {
         for (section in index.sections(notebook)) {
             SectionNode(index, section, 0, collapsed, if (canEdit) drag else null, selectedSectionId, selectedPageId, taskCounts, metrics, openSection, onPage, onNotYet, canEdit, pagesInTree)
@@ -228,6 +232,8 @@ fun PageRow(
     onClick: () -> Unit,
     onNotYet: (String) -> Unit,
     drag: TreeDragState? = null,
+    /** A flat list's drag instead (Favourites, the pages panel). */
+    listDrag: com.notivelo.app.ui.pages.ListDragState? = null,
 ) {
     val p = pal()
     val edits = LocalPageActions.current.pages
@@ -241,10 +247,11 @@ fun PageRow(
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
             .pickedLook(picked, p.bgActive, p.accent)
             .semantics { this.selected = picked }
-            .rowTap({ if (picks.selecting) edits.pickPage(page.id) else onClick() }, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
+            .rowTap({ if (picks.selecting) edits.pickPage(page.id) else onClick() }, if (drag == null && listDrag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
             .testTag("page-row-${page.id}")
             .treeDrag(drag, NodeKind.Page, page.id) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .dropMark(drag, NodeKind.Page, page.id, p.accent)
+            .listDrag(listDrag, page.id, p.accent) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .padding(start = (6 + 14 * (depth + 1) + 20).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
