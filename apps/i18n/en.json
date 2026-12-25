@@ -140,6 +140,7 @@
   "trash.untitledTask": "Untitled task",
   "trash.subtaskOne": "1 subtask",
   "trash.subtasks": "{count} subtasks",
+  "trash.foreverTask": "It cannot be restored after this, nor can its subtasks.",
   "trash.dayLeft": "1 day left",
   "trash.daysLeft": "{count} days left",
   "trash.pageOne": "1 page",

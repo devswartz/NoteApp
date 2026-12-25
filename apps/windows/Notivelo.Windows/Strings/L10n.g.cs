@@ -475,6 +475,7 @@ public static class L10n
     public static string TrashDaysLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("trash_daysLeft", "{0} days left"), count);
     public static string TrashDescription => Get("trash_description", "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.");
     public static string TrashEmpty => Get("trash_empty", "Nothing in the Trash.");
+    public static string TrashForeverTask => Get("trash_foreverTask", "It cannot be restored after this, nor can its subtasks.");
     public static string TrashPageOne => Get("trash_pageOne", "1 page");
     public static string TrashPages(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("trash_pages", "{0} pages"), count);
     public static string TrashRestoreFailed => Get("trash_restoreFailed", "Couldn’t restore it.");

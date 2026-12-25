@@ -30,6 +30,8 @@ class AccountController(
     internal val biometric: com.notivelo.app.data.BiometricUnlock? = null,
     /** Follows an in-app link (`/w/<ws>/p/<page>`) through the deep-link router: the mention notice's Open. */
     private val onOpenLink: (String) -> Unit = {},
+    /** A task came back from the Trash (or left it for good): the task lists are read again. */
+    private val onTasksChanged: () -> Unit = {},
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -318,11 +320,13 @@ class AccountController(
     override fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) = workspaceCalls.openSettings(section)
     override fun newWorkspaceDialog(open: Boolean) = workspaceCalls.newDialog(open)
 
-    private val trashCalls = com.notivelo.app.ui.workspace.TrashCalls(this, onTreeChanged)
+    private val trashCalls = com.notivelo.app.ui.workspace.TrashCalls(this, onTreeChanged, onTasksChanged)
     override fun loadTrash() = trashCalls.load()
     override fun restoreFromTrash(entry: com.notivelo.core.TrashEntry) = trashCalls.restore(entry)
     override fun deleteForever(entry: com.notivelo.core.TrashEntry) = trashCalls.deleteForever(entry)
     override fun emptyTrash() = trashCalls.empty()
+    override fun restoreTaskFromTrash(task: com.notivelo.core.TrashedTask) = trashCalls.restoreTask(task)
+    override fun deleteTaskForever(task: com.notivelo.core.TrashedTask) = trashCalls.deleteTaskForever(task)
     override fun openTrashedPage(id: String, title: String) = trashCalls.openPage(id, title)
     override fun closeTrashedPage() = trashCalls.closePage()
     override fun restoreTrashedPage() = trashCalls.restorePage()

@@ -6,6 +6,7 @@ import com.notivelo.app.data.BackendError
 import com.notivelo.app.ui.workspace.TrashRules
 import com.notivelo.core.TrashEntry
 import com.notivelo.core.TrashKind
+import com.notivelo.core.TrashedTask
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -32,18 +33,45 @@ fun trashed(
     sections: UInt = 0u,
 ) = TrashEntry(kind, id, name, null, deletedAt, "u1", by, "2027-01-27T10:00:00Z", left, path, pages, sections)
 
+fun trashedTask(
+    id: String,
+    title: String,
+    path: String = "Work > Notes > Plan",
+    by: String? = "Ann",
+    deletedAt: String = "2026-11-28T10:00:00Z",
+    left: UInt = 57u,
+    subtasks: UInt = 0u,
+) = TrashedTask(id, title, deletedAt, "u1", by, "2027-01-27T10:00:00Z", left, path, subtasks)
+
 class TrashBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     var entries = mutableListOf(
         trashed(TrashKind.PAGE, "p1", "Old plan"),
         trashed(TrashKind.SECTION, "s1", "Drafts", pages = 3u, sections = 1u),
         trashed(TrashKind.NOTEBOOK, "n1", "", path = "", by = null, left = 1u, pages = 1u, sections = 2u),
     )
+    var tasks = mutableListOf(trashedTask("t1", "Call Ann", deletedAt = "2026-11-29T10:00:00Z", subtasks = 2u))
+    /** What `restoreTask` answers: false when the task can't come back. */
+    var taskComesBack = true
     var movedTo: String? = null
     var failRestore: BackendError? = null
     var readFails = false
     val calls = mutableListOf<String>()
 
     override fun trash(workspaceId: String): List<TrashEntry> = entries.toList()
+
+    override fun trashedTasks(workspaceId: String): List<TrashedTask> = tasks.toList()
+
+    override fun restoreTask(taskId: String): Boolean {
+        calls += "restoreTask:$taskId"
+        failRestore?.let { throw it }
+        if (taskComesBack) tasks.removeAll { it.id == taskId }
+        return taskComesBack
+    }
+
+    override fun deleteTaskForever(taskId: String) {
+        calls += "foreverTask:$taskId"
+        tasks.removeAll { it.id == taskId }
+    }
 
     override fun restoreFromTrash(workspaceId: String, kind: TrashKind, id: String): String? {
         calls += "restore:$kind:$id"
@@ -65,8 +93,9 @@ class TrashBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
 
     override fun emptyTrash(workspaceId: String): Int {
         calls += "empty"
-        val n = entries.size
+        val n = entries.size + tasks.size
         entries.clear()
+        tasks.clear()
         return n
     }
 }
@@ -156,8 +185,84 @@ class TrashTest {
         assertEquals(2, m.state.value.account.trash.entries.size)
         m.account.emptyTrash()
         assertEquals(0, m.state.value.account.trash.entries.size)
-        assertEquals("Deleted 2 items forever", m.state.value.notice)
+        assertEquals(0, m.state.value.account.trash.tasks.size)
+        assertEquals("Deleted 3 items forever", m.state.value.notice)
         assertEquals(listOf("forever:PAGE:p1", "empty"), backend.calls)
+    }
+
+    @Test
+    fun deletedTasksAreListedWithThePagesNewestFirst() {
+        val m = model()
+        m.account.loadTrash()
+        val t = m.state.value.account.trash
+        assertEquals(listOf("t1"), t.tasks.map { it.id })
+        // The task was deleted a day after the rest.
+        assertEquals(listOf("TASK:t1", "PAGE:p1", "SECTION:s1", "NOTEBOOK:n1"), TrashRules.rows(t.entries, t.tasks).map(TrashRules::key))
+    }
+
+    @Test
+    fun aTasksLineSaysWhereItWasAndWhatWentWithIt() {
+        assertEquals(
+            "from Work > Notes > Plan · 2 subtasks · deleted 3 days ago by Ann · removed in 57 days",
+            TrashRules.describe(trashedTask("t", "x", subtasks = 2u), "2 subtasks", now),
+        )
+        assertEquals(
+            "deleted today · removed in 1 day",
+            TrashRules.describe(trashedTask("t", "x", path = "", by = null, left = 1u, deletedAt = "2026-12-01T09:00:00Z"), null, now),
+        )
+    }
+
+    @Test
+    fun aTrashWithOnlyTasksIsNotEmpty() {
+        backend.entries.clear()
+        val m = model()
+        m.account.loadTrash()
+        val t = m.state.value.account.trash
+        assertEquals(1, TrashRules.rows(t.entries, t.tasks).size)
+    }
+
+    @Test
+    fun restoringATaskBringsItBackAndReloadsTheList() {
+        val m = model()
+        m.account.loadTrash()
+        m.account.restoreTaskFromTrash(m.state.value.account.trash.tasks.first())
+        assertEquals(listOf("restoreTask:t1"), backend.calls)
+        assertEquals(0, m.state.value.account.trash.tasks.size)
+        assertEquals(3, m.state.value.account.trash.entries.size)
+        assertNull(m.state.value.account.trash.busy)
+        assertEquals("Restored", m.state.value.notice)
+    }
+
+    @Test
+    fun aTaskThatCannotComeBackStaysAndSaysSo() {
+        backend.taskComesBack = false
+        val m = model()
+        m.account.loadTrash()
+        m.account.restoreTaskFromTrash(m.state.value.account.trash.tasks.first())
+        assertEquals(1, m.state.value.account.trash.tasks.size)
+        assertNull(m.state.value.account.trash.busy)
+        assertEquals("Could not restore it.", m.state.value.notice)
+    }
+
+    @Test
+    fun aRefusedTaskRestoreSaysWhy() {
+        backend.failRestore = BackendError.Other("You can only view this workspace.")
+        val m = model()
+        m.account.loadTrash()
+        m.account.restoreTaskFromTrash(m.state.value.account.trash.tasks.first())
+        assertEquals(1, m.state.value.account.trash.tasks.size)
+        assertNull(m.state.value.account.trash.busy)
+        assertEquals("You can only view this workspace.", m.state.value.notice)
+    }
+
+    @Test
+    fun aTaskIsDeletedForever() {
+        val m = model()
+        m.account.loadTrash()
+        m.account.deleteTaskForever(m.state.value.account.trash.tasks.first())
+        assertEquals(listOf("foreverTask:t1"), backend.calls)
+        assertEquals(0, m.state.value.account.trash.tasks.size)
+        assertEquals(3, m.state.value.account.trash.entries.size)
     }
 
     private fun inTrash(): AppViewModel {
