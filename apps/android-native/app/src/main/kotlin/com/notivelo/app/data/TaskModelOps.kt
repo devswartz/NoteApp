@@ -156,7 +156,8 @@ class TaskModelController(
     private val io: CoroutineDispatcher,
     private val state: MutableStateFlow<AppState>,
     /** A toast; with an Undo when [undo] has something to take back. */
-    private val say: (text: String, undo: TaskUndo?) -> Unit,
+    /** [again] makes the change once more (Redo) and answers its new Undo; it runs off the main thread and may throw a [BackendError]. */
+    private val say: (text: String, undo: TaskUndo?, again: (() -> TaskUndo?)?) -> Unit,
     private val refreshTasks: () -> Unit,
     /** Run [work] on an engine of the box holding task [id] on the open page (the box being edited, else one opened for it). */
     private val withLine: (id: String, work: (TextEngine) -> Unit) -> Unit,
@@ -185,7 +186,7 @@ class TaskModelController(
         val d = try { backend.taskClipboard(op, ids, fromPage, fragment) } catch (e: Exception) { null } ?: return false
         TaskClipboard.put(d)
         set { it.copy(cut = if (op == TaskClipOp.CUT) ids.toSet() else emptySet()) }
-        if (op == TaskClipOp.LINK) say("Link copied: paste it into a note", null)
+        if (op == TaskClipOp.LINK) say("Link copied: paste it into a note", null, null)
         return true
     }
 
@@ -210,7 +211,7 @@ class TaskModelController(
             try {
                 val r = withContext(io) { backend.pasteTaskClip(clip, to) }
                 if (r.kind == TaskPasteKind.MOVED || r.kind == TaskPasteKind.DETACHED) set { it.copy(cut = emptySet()) }
-                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo)
+                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo) { backend.pasteTaskClip(clip, to).result.undo }
             } catch (e: BackendError) {
                 fail(e)
             }
@@ -223,7 +224,7 @@ class TaskModelController(
         scope.launch {
             try {
                 val r = withContext(io) { work() }
-                say(text + TaskModelRules.tail(r), r.undo)
+                say(text + TaskModelRules.tail(r), r.undo) { work().undo }
             } catch (e: BackendError) {
                 fail(e)
             }
@@ -258,7 +259,7 @@ class TaskModelController(
         val subs = tasks.filter { it.id in ids && it.parentId != null }
         val parent = subs.firstOrNull()?.let { s -> tasks.firstOrNull { it.id == s.parentId } }
         if (parent == null) {
-            say("Only subtasks can be promoted", null)
+            say("Only subtasks can be promoted", null, null)
             return
         }
         val list = subs.filter { it.parentId == parent.id }.map { it.id }
@@ -287,12 +288,14 @@ class TaskModelController(
                 val across = withContext(io) { backend.bulkTasksAcross(ids, action) }
                 if (across == null) {
                     val r = withContext(io) { backend.bulkTasks(ids, action) }
-                    say("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}" + TaskModelRules.tail(r), r.undo)
+                    say("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}" + TaskModelRules.tail(r), r.undo) { backend.bulkTasks(ids, action).undo }
                 } else {
                     val skips = TasksAcross.skips(across)
                     val changed = ids.size - across.skipped.size
-                    if (changed > 0) say(BulkText.done(label, changed, skips, null) + TaskModelRules.tail(across.result), across.result.undo)
-                    else say(BulkText.skipped(skips, null), null)
+                    if (changed > 0) say(BulkText.done(label, changed, skips, null) + TaskModelRules.tail(across.result), across.result.undo) {
+                        backend.bulkTasksAcross(ids, action)?.result?.undo
+                    }
+                    else say(BulkText.skipped(skips, null), null, null)
                 }
             } catch (e: BackendError) {
                 fail(e)

@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
@@ -55,6 +56,15 @@ object BulkUndo {
     fun selectable(state: AppState): List<String> = state.selection.filter { id -> state.tasks.any { it.id == id && !it.locked } }
 }
 
+/** The select bar and the Undo toast together: the toast is stacked above the bar, so it never covers the bar's Done. */
+object SelectBarRules {
+    /** The bar shows while rows are picked or in "Select tasks" mode. */
+    fun barShown(picked: Int, mode: Boolean): Boolean = picked > 0 || mode
+
+    /** The space under the toast, in dp: 8 above a bar, none when it sits alone at the bottom. */
+    fun toastGap(bar: Boolean): Int = if (bar) 8 else 0
+}
+
 /**
  * Where the select bar (and the Undo toast) sits over the bottom of its view, on the Tasks screen and over a note alike: 16 dp in from the
  * sides, 12 dp up on phones and 24 dp on tablets (the web's `.bulk-bar { bottom: 24px }`), centred.
@@ -63,7 +73,8 @@ fun Modifier.selectBarInsets(phone: Boolean): Modifier = padding(start = 16.dp, 
 
 /**
  * Over the task views: the select bar ([TaskSelectBar], the same one a note uses) while rows are picked (a long-press) or in "Select
- * tasks" mode (the ⋯ menu), and the Undo toast of the last write for [UNDO_WINDOW_MS]. [visible]: the rows the view shows (Select all,
+ * tasks" mode (the ⋯ menu), and the Undo toast of the last write for [UNDO_WINDOW_MS]. The toast sits above the bar, never over it (its
+ * Done stays in reach). [visible]: the rows the view shows (Select all,
  * All). Leaving the view ends the selection and the mode.
  */
 @Composable
@@ -79,11 +90,12 @@ fun BulkLayer(state: AppState, actions: ShellActions, phone: Boolean, modifier: 
     }
     val ids = BulkUndo.selectable(state)
     val mode = state.taskSelectMode
+    val bar = SelectBarRules.barShown(ids.size, mode)
     Column(modifier.selectBarInsets(phone), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (undo != null && ids.isEmpty()) {
+        if (undo != null) {
             val shape = RoundedCornerShape(10.dp)
             Row(
-                Modifier.padding(bottom = if (mode) 8.dp else 0.dp)
+                Modifier.testTag("undo-toast").padding(bottom = SelectBarRules.toastGap(bar).dp)
                     .shadow(12.dp, shape, clip = false, ambientColor = p.shadowLg, spotColor = p.shadowLg)
                     .background(p.bgInverse, shape).padding(start = 14.dp, end = 4.dp).height(40.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -96,7 +108,7 @@ fun BulkLayer(state: AppState, actions: ShellActions, phone: Boolean, modifier: 
                 Box(Modifier.size(32.dp).tappable { actions.clearUndo() }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 14.dp, p.textInverse) }
             }
         }
-        if (ids.isNotEmpty() || mode) {
+        if (bar) {
             val all = visible.filter { id -> state.tasks.any { it.id == id && !it.locked } }
             TaskSelectBar(
                 state, actions, ids, all, mode, phone, null,

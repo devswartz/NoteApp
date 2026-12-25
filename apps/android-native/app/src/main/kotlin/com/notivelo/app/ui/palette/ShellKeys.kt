@@ -9,11 +9,13 @@ import com.notivelo.app.data.Phase
 import com.notivelo.app.data.ShellActions
 
 /** What a hardware chord asks of the shell. */
-enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion, FindInPage, FindNext, FindPrevious }
+enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion, FindInPage, FindNext, FindPrevious, Undo, Redo }
 
 /**
  * The shell's hardware-keyboard shortcuts (tablets, phones with a keyboard, ChromeOS), the web's global ones: Ctrl+K opens the palette (Ctrl+Shift+F
  * too; Ctrl+F as well when no page is open; with a page open Ctrl+F finds in it, Ctrl+G / F3 and Shift with them step through the matches, as the Mac),
+ * Ctrl+Z and Ctrl+Shift+Z / Ctrl+Y undo and redo on the view in hand when no box is being edited (the box has its own: the page's steps, or on the
+ * Tasks views the last batch task change),
  * Ctrl+/ (Ctrl+?) the shortcuts overlay, Ctrl+\ hides the sidebar, Ctrl+F1 collapses the ribbon, F6 and Shift+F6 cycle the regions. Meta counts as Ctrl.
  * The plain keys (`?`, `q`, `n`, `g t` ..) are [PlainKeys]: only when nothing is being typed into and no overlay is open.
  */
@@ -31,6 +33,8 @@ object ShellKeys {
             KeyEvent.KEYCODE_K -> if (editing || shift) null else ShellKey.Palette
             KeyEvent.KEYCODE_F -> if (shift || !pageOpen) ShellKey.Palette else ShellKey.FindInPage
             KeyEvent.KEYCODE_G -> if (!pageOpen) null else if (shift) ShellKey.FindPrevious else ShellKey.FindNext
+            KeyEvent.KEYCODE_Z -> if (editing) null else if (shift) ShellKey.Redo else ShellKey.Undo
+            KeyEvent.KEYCODE_Y -> if (editing || shift) null else ShellKey.Redo
             KeyEvent.KEYCODE_SLASH -> ShellKey.Shortcuts
             KeyEvent.KEYCODE_BACKSLASH -> if (shift) null else ShellKey.ToggleSidebar
             else -> null
@@ -130,7 +134,19 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
                 if (id == PlainKeys.NEW_PAGE) newPage(s, actions) else PaletteCommands.all.firstOrNull { it.id == id }?.run(PaletteContext(actions, ui))
                 return@handler true
             }
+            if (key == ShellKey.Undo || key == ShellKey.Redo) {
+                // A text field has its own undo; an overlay keeps the keys.
+                if (typing() || s.search != null || s.quickAdd != null || s.taskDetailId != null || ui.shortcutsOpen) return@handler false
+                val redo = key == ShellKey.Redo
+                when {
+                    pageOpen -> if (redo) actions.redoPage() else actions.undoPage()
+                    s.tab == com.notivelo.app.data.Tab.Tasks -> if (redo) actions.redoTasks() else actions.undoTasks()
+                    else -> return@handler false
+                }
+                return@handler true
+            }
             when (key) {
+                ShellKey.Undo, ShellKey.Redo -> {}
                 ShellKey.Palette -> if (s.search != null) actions.closeSearch() else actions.openSearch()
                 ShellKey.Shortcuts -> ui.shortcutsOpen = !ui.shortcutsOpen
                 ShellKey.ToggleSidebar -> ui.toggleSidebar()

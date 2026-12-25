@@ -481,6 +481,10 @@ interface ShellActions {
     /** Settings › "When opening a notebook". */
     fun setNotebookOpen(mode: NotebookOpen) {}
     fun undoBulk() {}
+
+    /** Undo / Redo on the Tasks views (Ctrl+Z, Ctrl+Shift+Z): the last batch task change made there, one step each. */
+    fun undoTasks() {}
+    fun redoTasks() {}
     fun clearUndo() {}
 
     /** The task detail's Reminders (read, add N minutes before the due time, remove) and "Create tag" (made and put on the task). */

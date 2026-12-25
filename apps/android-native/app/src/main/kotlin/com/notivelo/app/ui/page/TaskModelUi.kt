@@ -163,16 +163,20 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
 }
 
 /**
- * Over a note: the bar while task lines are picked (Complete · Move… · Break free · Cut · Copy · Delete, `NoteBulkBar.tsx`), else the
- * Undo toast of the last task change.
+ * Over a note: the bar while task lines are picked (Complete · Move… · Break free · Cut · Copy · Delete, `NoteBulkBar.tsx`), and the
+ * Undo toast of the last task change, above the bar (never over its Done).
  */
 @Composable
 fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone: Boolean, modifier: Modifier = Modifier) {
     val ids = state.taskModel.picks(pageId)
     val undo = state.undoLabel
     // The same bar, at the same place, as the Tasks screen's selection (ui/tasks/TaskSelectBar.kt, BulkBar.kt `BulkLayer`).
-    Box(modifier.selectBarInsets(phone), contentAlignment = Alignment.BottomCenter) {
-        if (ids.isNotEmpty() || state.taskModel.selectMode(pageId)) {
+    val bar = com.notivelo.app.ui.tasks.SelectBarRules.barShown(ids.size, state.taskModel.selectMode(pageId))
+    Column(modifier.selectBarInsets(phone), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (undo != null) {
+            Box(Modifier.padding(bottom = com.notivelo.app.ui.tasks.SelectBarRules.toastGap(bar).dp)) { UndoToast(undo, actions) }
+        }
+        if (bar) {
             val tm = actions.taskModel
             val all = state.tasks.filter { it.pageId == pageId && !it.locked }.map { it.id }
             com.notivelo.app.ui.tasks.TaskSelectBar(
@@ -180,7 +184,6 @@ fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone:
                 onPickAll = { tm.pickAll(all, pageId) }, onAfter = { tm.afterAction() }, onEnd = { tm.clearPicks() }, tag = "note-bulk-bar",
             )
         }
-        else if (undo != null) UndoToast(undo, actions)
     }
 }
 
