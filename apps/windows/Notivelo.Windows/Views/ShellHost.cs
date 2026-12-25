@@ -58,6 +58,9 @@ internal sealed class ShellHost
         FavouritesChanged?.Invoke();
     }
 
+    /// <summary>The server the app is signed in to (null in the offline sample): "Copy link" builds a page's web address on it.</summary>
+    public string? Server { get; init; }
+
     public ShellHost(INotesSource source, OverlayHost overlay)
     {
         Source = source; Overlay = overlay;
@@ -243,6 +246,7 @@ internal sealed partial class TreeActions
             if (pos > 0) items.Add(new("Move up in favourites", "arrow-up", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, -1)), Id: "menu-favourite-up"));
             if (pos < favs.Count - 1) items.Add(new("Move down in favourites", "arrow-down", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, 1)), Id: "menu-favourite-down"));
         }
+        items.Add(new("Copy link", "link-2", () => CopyPageLink(p.Id), Id: "menu-copy-link"));
         // a viewer keeps the favourites, the history, printing and export; nothing that changes the page or where it is (the web's notesRows canEdit)
         var edit = CanEditPage(p.Id);
         if (edit)
@@ -277,6 +281,20 @@ internal sealed partial class TreeActions
             items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
         }
         PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
+    }
+
+    /// <summary>"Copy link" (the web's notesRows.tsx): the page's web address on the clipboard and "Link copied"; if the clipboard refuses, the address is shown instead.</summary>
+    private void CopyPageLink(string pageId)
+    {
+        if (PageLinkRules.Url(_h.Server, S.WorkspaceOfPage(pageId) ?? S.CurrentWorkspaceId, pageId) is not { } url) return;
+        try
+        {
+            var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(url);
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            _h.Toast("Link copied");
+        }
+        catch { _h.Toast(url); }
     }
 
     private async void LockNow() { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }

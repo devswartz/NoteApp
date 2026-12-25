@@ -54,6 +54,14 @@ class PagesController(
         store.printPageColour = on
     }
 
+    override fun pageLink(pageId: String): String? {
+        val s = state.value
+        val ws = s.workspaceOfPage(pageId) ?: s.workspaceId ?: return null
+        return pageLinkUrl(s.server, ws, pageId)
+    }
+
+    override fun linkCopied() = state.update { it.copy(notice = "Link copied") }
+
     override fun toggleFavourite(pageId: String) {
         val ws = state.value.workspaceId ?: return
         val all = state.value.pages.favourites
