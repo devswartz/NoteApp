@@ -628,7 +628,8 @@ class AppViewModel(
     private fun expire() {
         store.refreshToken = null
         resetNav()
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite)
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite,
+            error = "You were signed out. Sign in again.")
     }
 
     // Navigation

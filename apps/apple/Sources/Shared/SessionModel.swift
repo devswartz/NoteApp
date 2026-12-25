@@ -603,6 +603,7 @@ final class SessionModel {
         pendingCount = 0
         signOutStep = nil
         preparingSignOut = false
+        MediaCache.shared.clearAll()   // the next person on this device must not find this account's pictures (the web clears its cache too)
         syncing = false
         syncAgain = false
         replaceCore(preview ? Core(serverUrl: serverURL) : Self.makeCore(serverURL))

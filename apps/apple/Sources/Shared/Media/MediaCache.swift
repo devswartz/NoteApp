@@ -73,7 +73,7 @@ final class MediaCache {
     /// Forget a failure (the person tapped the placeholder, or the connection is back): the next draw tries again.
     func retry(_ src: String) { failedAt[src] = nil }
 
-    /// Forget every picture, in memory and on disk (the account was deleted).
+    /// Forget every picture, in memory and on disk (signed out, or the account was deleted).
     func clearAll() {
         memory.removeAllObjects()
         pending.removeAll()
