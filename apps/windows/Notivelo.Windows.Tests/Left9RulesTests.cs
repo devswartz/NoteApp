@@ -70,6 +70,8 @@ public class Left9RulesTests
         Assert.True(Left9Rules.OffersPinHint(draggingPage: true, fromFavourites: false));
         Assert.False(Left9Rules.OffersPinHint(draggingPage: false, fromFavourites: false));   // a section
         Assert.False(Left9Rules.OffersPinHint(draggingPage: true, fromFavourites: true));
+        Assert.True(Left9Rules.MovesInTree(fromFavourites: false));
+        Assert.False(Left9Rules.MovesInTree(fromFavourites: true));   // a favourite dropped on the tree leaves the page where it is
     }
 
     [Fact]
