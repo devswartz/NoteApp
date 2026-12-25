@@ -51,7 +51,7 @@ fun FavouritesAndRecent(
     drag: TreeDragState? = null,
     onOpen: (PageMeta) -> Unit,
 ) {
-    val favouriteIds = state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()
+    val favouriteIds = state.pages.favourites
     val favourites = Favourites.pages(index, favouriteIds)
     var recentOpen by rememberSaveable { mutableStateOf(startOpen) }
     // The Favourites heading is a drop target while a page is dragged in the tree (shown then even with no favourites yet, with a hint).
