@@ -100,7 +100,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
             },
             confirm = "Rename", kind = dialog.kind, state = state.pages, pages = pages,
         ) { pages.rename(dialog.kind, dialog.id, it) }
-        is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages)
+        is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages, state.tasks)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
         is TreeDialog.MoveNotebook -> MoveNotebookDialog(dialog, TreeRules.nameOf(index, NodeKind.Notebook, dialog.id) ?: return, state, pages)
         is TreeDialog.MovePages -> MovePagesDialog(dialog, index, state.pages, pages)
@@ -145,8 +145,42 @@ private fun NameDialog(
 }
 
 @Composable
-private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesState, pages: PagesActions) {
+private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesState, pages: PagesActions, tasks: List<com.notivelo.core.Task>) {
     val name = TreeRules.nameOf(index, d.kind, d.id) ?: return
+    // A page with open tasks asks what happens to them (the web's moveToTrash): to the Trash with the page, or kept in the task list.
+    val open = if (d.kind == NodeKind.Page) TreeRules.openTasksOnPage(tasks, d.id) else 0
+    if (open > 0) {
+        val words = DeletePageRules.Words(
+            openTaskOne = stringResource(R.string.deletePage_openTaskOne), openTasks = stringResource(R.string.deletePage_openTasks),
+            taskOne = stringResource(R.string.deletePage_taskOne), tasks = stringResource(R.string.deletePage_tasks),
+            moved = stringResource(R.string.deletePage_moved), movedWith = stringResource(R.string.deletePage_movedWith),
+            withTasks = stringResource(R.string.deletePage_withTasks), kept = stringResource(R.string.deletePage_kept),
+        )
+        val count = DeletePageRules.count(open, words.openTaskOne, words.openTasks)
+        val title = index.page(d.id)?.title.orEmpty().ifEmpty { stringResource(R.string.deletePage_untitled) }
+        val phone = LocalConfiguration.current.screenWidthDp < TABLET_MIN_WIDTH
+        val buttons: @Composable () -> Unit = {
+            SettingsButton("Cancel", { pages.close() }, enabled = !state.busy)
+            Box(Modifier.padding(start = 8.dp, top = 8.dp))
+            SettingsButton(
+                stringResource(R.string.deletePage_keep, count), { pages.delete(d.kind, d.id, DeletePageRules.toast(0, open, words)) },
+                enabled = !state.busy, modifier = Modifier.testTag("tree-delete-keep"),
+            )
+            Box(Modifier.padding(start = 8.dp, top = 8.dp))
+            SettingsButton(stringResource(R.string.deletePage_moveAll), { pages.delete(d.kind, d.id) }, kind = ButtonKind.Danger, enabled = !state.busy, modifier = Modifier.testTag("tree-delete"))
+        }
+        SettingsDialog(
+            title = stringResource(R.string.deletePage_title, title),
+            description = stringResource(R.string.deletePage_message, count),
+            onClose = { pages.close() },
+            // Three buttons do not fit side by side on a phone: there they stack, in the web's order.
+            footer = { if (phone) Column(horizontalAlignment = Alignment.End) { buttons() } else buttons() },
+            onEnter = { if (!state.busy) pages.delete(d.kind, d.id) },
+        ) {
+            if (state.error != null) WText(state.error, 13f, pal().danger, lineHeight = 1.4f, maxLines = 3)
+        }
+        return
+    }
     SettingsDialog(
         title = TreeRules.deleteTitle(d.kind, name),
         description = TreeRules.deleteBody(d.kind),

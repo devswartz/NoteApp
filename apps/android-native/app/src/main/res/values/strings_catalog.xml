@@ -92,6 +92,19 @@
     <string name="common_ok" formatted="false">OK</string>
     <string name="common_previous" formatted="false">Previous</string>
     <string name="common_save" formatted="false">Save</string>
+    <string name="deletePage_keep">Keep the %1$s</string>
+    <string name="deletePage_kept">%1$s kept in your task list</string>
+    <string name="deletePage_message">It has %1$s. They go to the Trash with the page and come back if you restore it. Or keep them: they stay in your task list without a page.</string>
+    <string name="deletePage_moveAll" formatted="false">Move all to Trash</string>
+    <string name="deletePage_moved" formatted="false">Moved to Trash.</string>
+    <string name="deletePage_movedWith">Moved to Trash %1$s.</string>
+    <string name="deletePage_openTaskOne" formatted="false">1 open task</string>
+    <string name="deletePage_openTasks">%1$s open tasks</string>
+    <string name="deletePage_taskOne" formatted="false">1 task</string>
+    <string name="deletePage_tasks">%1$s tasks</string>
+    <string name="deletePage_title">Delete “%1$s”?</string>
+    <string name="deletePage_untitled" formatted="false">Untitled</string>
+    <string name="deletePage_withTasks">with its %1$s</string>
     <string name="export_saveFailed" formatted="false">Couldn’t save the file</string>
     <string name="find_count">%1$s of %2$s</string>
     <string name="find_done" formatted="false">Done</string>

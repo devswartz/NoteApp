@@ -8,7 +8,7 @@ import SwiftUI
 
 /// `.btn`: 32 high, 0 12 padding, radius 8, 14/500. Ghost, primary or danger.
 struct DialogButton: View {
-    enum Style { case ghost, primary, danger }
+    enum Style { case ghost, secondary, primary, danger }
     let title: String
     var style: Style = .ghost
     var enabled = true
@@ -17,12 +17,13 @@ struct DialogButton: View {
 
     var body: some View {
         let p = theme.chrome
-        let fg: Color = style == .ghost ? p.text2.color : .white
-        let bg: Color = style == .primary ? p.accentSolid.color : style == .danger ? p.danger.color : .clear
+        let fg: Color = style == .ghost ? p.text2.color : style == .secondary ? p.text.color : .white
+        let bg: Color = style == .primary ? p.accentSolid.color : style == .danger ? p.danger.color : style == .secondary ? p.bgElevated.color : .clear
         Button(action: action) {
             Text(title).font(.web(14, 500)).foregroundStyle(fg)
                 .padding(.horizontal, 12).frame(height: 32)
                 .background(bg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(style == .secondary ? p.border.color : .clear, lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -193,6 +194,8 @@ struct DialogLayer: View {
             PromptCard(dialog: dialog, title: title, label: label, placeholder: placeholder, confirm: confirm, width: min(400, width - 32))
         case let .confirm(title, message, confirm):
             ConfirmCard(dialog: dialog, title: title, message: message, confirm: confirm, width: min(400, width - 32))
+        case let .confirmKeep(title, message, keep, confirm, openTasks):
+            ConfirmCard(dialog: dialog, title: title, message: message, confirm: confirm, width: min(460, width - 32), keep: keep, openTasks: openTasks)
         case let .move(kind, id):
             MoveCard(dialog: dialog, kind: kind, id: id, width: min(400, width - 32), listHeight: height * 0.5)
         case .newNotebook:
@@ -235,6 +238,9 @@ struct ConfirmCard: View {
     let message: String
     let confirm: String
     let width: CGFloat
+    /// The web's `threeWayDialog`: a second way between "Cancel" and the action ("Keep the N open tasks" of a page's delete).
+    var keep: String?
+    var openTasks = 0
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
 
@@ -245,6 +251,9 @@ struct ConfirmCard: View {
             // Return confirms and Esc cancels (dialogs.tsx gives the confirm button focus).
             DialogButton(title: "Cancel") { shell.dialog = nil }
                 .keyboardShortcut(.cancelAction)
+            if let keep {
+                DialogButton(title: keep, style: .secondary) { shell.submit(dialog, keepOpenTasks: openTasks, session) }
+            }
             DialogButton(title: confirm, style: .danger) { shell.submit(dialog, session) }
                 .keyboardShortcut(.defaultAction)
         }

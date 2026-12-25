@@ -109,6 +109,38 @@ internal static class Dialogs
         return layer;
     }
 
+    /// <summary>A question with Cancel and two actions (the web's threeWayDialog, in its order: Cancel, the other way, the danger button): <paramref name="run"/> gets
+    /// true for <paramref name="keepText"/> and false for <paramref name="okText"/>; an error stays on the card.</summary>
+    public static OverlayHost.Layer ConfirmOrKeep(OverlayHost host, string title, string body, string keepText, string okText, Func<bool, Task<string?>> run)
+    {
+        Brush B(string k) => ThemeBrushes.Get(k, host);
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(Ui.Text(title, 16, B("Text"), 650).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        panel.Children.Add(Ui.Text(body, 13.5, B("Text2")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        var error = Ui.Text("", 12.5, B("Danger"));
+        error.TextWrapping = TextWrapping.Wrap; error.TextTrimming = TextTrimming.None; error.Visibility = Visibility.Collapsed;
+        panel.Children.Add(error);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        var cancel = Btn(host, "Cancel", false, id: "confirm-cancel");
+        var keep = Btn(host, keepText, false, id: "confirm-alt");
+        var ok = Btn(host, okText, false, true, "confirm-ok");
+        row.Children.Add(cancel); row.Children.Add(keep); row.Children.Add(ok);
+        panel.Children.Add(row);
+        var layer = host.Show(Card(host, 460, panel), HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 140, 0, 0));
+        async void Pick(bool keeping)
+        {
+            keep.IsEnabled = ok.IsEnabled = false;
+            var err = await run(keeping);
+            keep.IsEnabled = ok.IsEnabled = true;
+            if (err is null) layer.Close(); else { error.Text = err; error.Visibility = Visibility.Visible; }
+        }
+        keep.Click += (_, _) => Pick(true);
+        ok.Click += (_, _) => Pick(false);
+        cancel.Click += (_, _) => layer.Close();
+        ok.Loaded += (_, _) => ok.Focus(FocusState.Programmatic);   // the web's autoFocus on the confirm button
+        return layer;
+    }
+
     /// <summary>A question with two answers (the web's chooseDialog): <paramref name="pick"/> gets true for the confirm button and false for the other; Escape answers neither.</summary>
     public static void Choose(OverlayHost host, string title, string body, string confirmText, string otherText, Action<bool> pick)
     {

@@ -4,6 +4,7 @@ import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.TreeIndex
+import com.notivelo.app.ui.pages.DeletePageRules
 import com.notivelo.app.ui.pages.Favourites
 import com.notivelo.app.ui.pages.NodeKind
 import com.notivelo.app.ui.pages.TreeColors
@@ -80,8 +81,8 @@ class TreeBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
         put(tree().copy(pages = tree().pages.map { if (it.id == pageId) it.copy(title = title) else it }))
     }
 
-    override fun deletePage(pageId: String) {
-        check("deletePage:$pageId")
+    override fun deletePage(pageId: String, keepOpenTasks: Boolean) {
+        check(if (keepOpenTasks) "deletePage:$pageId:keepOpenTasks" else "deletePage:$pageId")
         put(tree().copy(pages = tree().pages.filter { it.id != pageId }))
     }
 
@@ -240,6 +241,48 @@ class TreeEditsTest {
         assertNull(m.state.value.pageId)
         assertEquals("Hello moved to the Trash", m.state.value.notice)
         assertTrue(m.state.value.tree!!.pages.none { it.id == "p1" })
+    }
+
+    @Test
+    fun keepingAPagesOpenTasksTellsTheBackendAndShowsTheGivenSentence() {
+        val m = model()
+        m.pages.delete(NodeKind.Page, "p1", "Moved to Trash 2 open tasks kept in your task list.")
+        assertEquals("deletePage:p1:keepOpenTasks", backend.calls.last { it.startsWith("deletePage") })
+        assertEquals("Moved to Trash 2 open tasks kept in your task list.", m.state.value.notice)
+        assertTrue(m.state.value.tree!!.pages.none { it.id == "p1" })
+    }
+
+    @Test
+    fun aPlainPageDeleteDoesNotKeepTheTasks() {
+        val m = model()
+        m.pages.delete(NodeKind.Page, "p1")
+        assertEquals("deletePage:p1", backend.calls.last { it.startsWith("deletePage") })
+    }
+
+    @Test
+    fun onlyOpenTopLevelTasksOfThePageAreCounted() {
+        fun task(id: String, page: String?, done: Boolean = false, parent: String? = null) = com.notivelo.core.Task(
+            id = id, workspaceId = "w1", title = id, description = "", done = done, priority = 4.toUByte(),
+            dueDate = null, dueTime = null, assigneeId = null, pageId = page, parentId = parent, tagIds = emptyList(),
+            checklistDone = null, checklistTotal = null, completedAt = null, createdAt = "", updatedAt = "", locked = false,
+        )
+        val tasks = listOf(task("a", "p1"), task("b", "p1"), task("c", "p1", done = true), task("d", "p1", parent = "a"), task("e", "p2"), task("f", null))
+        assertEquals(2, TreeRules.openTasksOnPage(tasks, "p1"))
+        assertEquals(0, TreeRules.openTasksOnPage(tasks, "p9"))
+    }
+
+    @Test
+    fun theDeleteWordsAreTheWebs() {
+        val w = DeletePageRules.Words(
+            openTaskOne = "1 open task", openTasks = "%1\$s open tasks", taskOne = "1 task", tasks = "%1\$s tasks",
+            moved = "Moved to Trash.", movedWith = "Moved to Trash %1\$s.", withTasks = "with its %1\$s", kept = "%1\$s kept in your task list",
+        )
+        assertEquals("1 open task", DeletePageRules.count(1, w.openTaskOne, w.openTasks))
+        assertEquals("2 open tasks", DeletePageRules.count(2, w.openTaskOne, w.openTasks))
+        assertEquals("Moved to Trash.", DeletePageRules.toast(0, 0, w))
+        assertEquals("Moved to Trash with its 3 tasks.", DeletePageRules.toast(3, 0, w))
+        assertEquals("Moved to Trash 2 open tasks kept in your task list.", DeletePageRules.toast(0, 2, w))
+        assertEquals("Moved to Trash with its 1 task; 1 open task kept in your task list.", DeletePageRules.toast(1, 1, w))
     }
 
     @Test

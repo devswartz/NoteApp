@@ -96,6 +96,19 @@
   <data name="common_ok" xml:space="preserve"><value>OK</value></data>
   <data name="common_previous" xml:space="preserve"><value>Previous</value></data>
   <data name="common_save" xml:space="preserve"><value>Save</value></data>
+  <data name="deletePage_keep" xml:space="preserve"><value>Keep the {0}</value></data>
+  <data name="deletePage_kept" xml:space="preserve"><value>{0} kept in your task list</value></data>
+  <data name="deletePage_message" xml:space="preserve"><value>It has {0}. They go to the Trash with the page and come back if you restore it. Or keep them: they stay in your task list without a page.</value></data>
+  <data name="deletePage_moveAll" xml:space="preserve"><value>Move all to Trash</value></data>
+  <data name="deletePage_moved" xml:space="preserve"><value>Moved to Trash.</value></data>
+  <data name="deletePage_movedWith" xml:space="preserve"><value>Moved to Trash {0}.</value></data>
+  <data name="deletePage_openTaskOne" xml:space="preserve"><value>1 open task</value></data>
+  <data name="deletePage_openTasks" xml:space="preserve"><value>{0} open tasks</value></data>
+  <data name="deletePage_taskOne" xml:space="preserve"><value>1 task</value></data>
+  <data name="deletePage_tasks" xml:space="preserve"><value>{0} tasks</value></data>
+  <data name="deletePage_title" xml:space="preserve"><value>Delete “{0}”?</value></data>
+  <data name="deletePage_untitled" xml:space="preserve"><value>Untitled</value></data>
+  <data name="deletePage_withTasks" xml:space="preserve"><value>with its {0}</value></data>
   <data name="export_saveFailed" xml:space="preserve"><value>Couldn’t save the file</value></data>
   <data name="find_count" xml:space="preserve"><value>{0} of {1}</value></data>
   <data name="find_done" xml:space="preserve"><value>Done</value></data>

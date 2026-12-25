@@ -76,8 +76,12 @@ pub struct SectionPlace {
 pub struct Trashed {
     /// The entry's id in the Trash (the deleted item's own id).
     pub trash_id: String,
-    /// Tasks that were on what went to the Trash; they stay in the task list.
+    /// Top-level tasks that went to the Trash with it (they come back when it is restored).
     pub tasks: u32,
+    /// Open top-level tasks kept in the task list, without a page (a page deleted with
+    /// `keep_open_tasks`).
+    #[uniffi(default = 0)]
+    pub kept: u32,
 }
 
 /// What moving a notebook to another workspace changes (or, on a dry run, would change).
@@ -335,7 +339,7 @@ impl Core {
     }
 
     /// Delete a notebook: it goes to the Trash for 60 days with its sections and pages (its
-    /// creator or a workspace admin may). Its tasks stay in the task list.
+    /// creator or a workspace admin may). Its pages' tasks go to the Trash with it.
     pub fn delete_notebook(&self, notebook_id: String) -> Result<Trashed, CoreError> {
         let ws = self.workspace_of("notebook", &notebook_id);
         let t = self.api.delete_notebook(&notebook_id)?;
@@ -428,7 +432,7 @@ impl Core {
     }
 
     /// Delete a section: it goes to the Trash for 60 days with its subsections and pages. Its
-    /// tasks stay in the task list.
+    /// pages' tasks go to the Trash with it.
     pub fn delete_section(&self, section_id: String) -> Result<Trashed, CoreError> {
         let ws = self.workspace_of("section", &section_id);
         let t = self.api.delete_section(&section_id)?;
@@ -513,13 +517,39 @@ impl Core {
     }
 
     /// Delete a page: it goes to the Trash for 60 days (its owner may also trash a locked page).
-    /// Its tasks stay in the task list, shown as on a page "in Trash". The page's stored
-    /// document stays on the device while it is in the Trash.
-    pub fn delete_page(&self, page_id: String) -> Result<Trashed, CoreError> {
+    /// Its tasks go to the Trash with it and come back when it is restored; with
+    /// `keep_open_tasks` the open ones stay in the task list without a page instead
+    /// (`Trashed::kept`). The page's stored document stays on the device while it is in the Trash.
+    #[uniffi::method(default(keep_open_tasks = false))]
+    pub fn delete_page(
+        &self,
+        page_id: String,
+        keep_open_tasks: bool,
+    ) -> Result<Trashed, CoreError> {
         let ws = self.workspace_of("page", &page_id);
-        let t = self.api.delete_page(&page_id)?;
+        let t = self.api.delete_page(&page_id, keep_open_tasks)?;
         self.refresh_tree(ws);
         Ok(trashed(t))
+    }
+
+    /// Open top-level tasks on a page, as this device has them stored (0 without a store or for
+    /// a page in no stored tree). When it is not 0, deleting the page asks first: move all to the
+    /// Trash, or keep the open tasks (`keep_open_tasks`).
+    pub fn open_tasks_on_page(&self, page_id: String) -> u32 {
+        let Some(store) = &self.store else { return 0 };
+        let Some(ws) = self.workspace_of("page", &page_id) else {
+            return 0;
+        };
+        let tasks = store.tasks(&ws).ok().flatten().unwrap_or_default();
+        let n = tasks
+            .iter()
+            .filter(|t| {
+                t.page_id.as_deref() == Some(page_id.as_str())
+                    && t.parent_id.is_none()
+                    && t.status == "open"
+            })
+            .count();
+        u32::try_from(n).unwrap_or(u32::MAX)
     }
 
     // ───────── Trash ─────────
@@ -638,5 +668,6 @@ fn trashed(t: nv_api::Trashed) -> Trashed {
     Trashed {
         trash_id: t.trash_id,
         tasks: t.tasks,
+        kept: t.kept,
     }
 }

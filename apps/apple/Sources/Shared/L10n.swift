@@ -122,6 +122,35 @@ enum L10n {
     static var commonOk: String { NSLocalizedString("common.ok", value: "OK", comment: "") }
     static var commonPrevious: String { NSLocalizedString("common.previous", value: "Previous", comment: "") }
     static var commonSave: String { NSLocalizedString("common.save", value: "Save", comment: "") }
+    static func deletePageKeep(openTasks: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.keep", value: "Keep the %1$@", comment: ""), openTasks.description)
+    }
+    static func deletePageKept(openTasks: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.kept", value: "%1$@ kept in your task list", comment: ""), openTasks.description)
+    }
+    static func deletePageMessage(openTasks: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.message", value: "It has %1$@. They go to the Trash with the page and come back if you restore it. Or keep them: they stay in your task list without a page.", comment: ""), openTasks.description)
+    }
+    static var deletePageMoveAll: String { NSLocalizedString("deletePage.moveAll", value: "Move all to Trash", comment: "") }
+    static var deletePageMoved: String { NSLocalizedString("deletePage.moved", value: "Moved to Trash.", comment: "") }
+    static func deletePageMovedWith(details: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.movedWith", value: "Moved to Trash %1$@.", comment: ""), details.description)
+    }
+    static var deletePageOpenTaskOne: String { NSLocalizedString("deletePage.openTaskOne", value: "1 open task", comment: "") }
+    static func deletePageOpenTasks(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.openTasks", value: "%1$@ open tasks", comment: ""), count.description)
+    }
+    static var deletePageTaskOne: String { NSLocalizedString("deletePage.taskOne", value: "1 task", comment: "") }
+    static func deletePageTasks(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.tasks", value: "%1$@ tasks", comment: ""), count.description)
+    }
+    static func deletePageTitle(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.title", value: "Delete “%1$@”?", comment: ""), name.description)
+    }
+    static var deletePageUntitled: String { NSLocalizedString("deletePage.untitled", value: "Untitled", comment: "") }
+    static func deletePageWithTasks(tasks: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("deletePage.withTasks", value: "with its %1$@", comment: ""), tasks.description)
+    }
     static var exportSaveFailed: String { NSLocalizedString("export.saveFailed", value: "Couldn’t save the file", comment: "") }
     static func findCount(current: CustomStringConvertible, total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("find.count", value: "%1$@ of %2$@", comment: ""), current.description, total.description)
