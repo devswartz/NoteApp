@@ -359,6 +359,7 @@ jobs:
           echo "Development certificate $id is in the account."
 
       - name: Archive and upload to TestFlight
+        id: tf_ios
         if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
         working-directory: apps/apple
         env:
@@ -441,6 +442,7 @@ jobs:
       # The Mac build to TestFlight (macOS), same record as iOS (com.devswartz.notivelo), same version and build number.
       # A failure here must not undo the iOS upload above, so it is continue-on-error.
       - name: Archive and upload the Mac app to TestFlight
+        id: tf_mac
         if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
         continue-on-error: true
         working-directory: apps/apple
@@ -536,13 +538,22 @@ jobs:
         if: always()
         run: bash scripts/ci/apple-manual-signing.sh cleanup
 
-      # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?).
+      # The Mac upload is continue-on-error, so the job stays green when it fails: say so where it is seen.
+      - name: Mac TestFlight upload failed
+        if: always() && steps.tf_mac.outcome == 'failure'
+        run: echo "::warning::The Mac app was NOT uploaded to TestFlight (see the step 'Archive and upload the Mac app to TestFlight'); the iOS upload is not affected."
+
+      # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?). App Store Connect
+      # lists an upload only a minute or so after it finished, so after an upload this waits (at most 5 minutes) until this
+      # run's builds are in the list; without the wait the Mac build, uploaded last, was missing from it every time.
       - name: Recent TestFlight builds
         if: always() && env.HAS_ASC == 'true'
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          EXPECT_BUILD: ${{ (steps.tf_ios.outcome == 'success' || steps.tf_mac.outcome == 'success') && env.BUILD_NUMBER || '' }}
+          EXPECT_PLATFORMS: ${{ steps.tf_ios.outcome == 'success' && 'IOS' || '' }} ${{ steps.tf_mac.outcome == 'success' && 'MAC_OS' || '' }}
         run: node apps/apple/scripts/testflight-builds.mjs 10
 
       - name: TestFlight skipped
