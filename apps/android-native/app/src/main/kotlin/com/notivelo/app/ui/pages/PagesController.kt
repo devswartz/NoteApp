@@ -151,7 +151,7 @@ class PagesController(
         )
     }
 
-    override fun delete(kind: NodeKind, id: String) {
+    override fun delete(kind: NodeKind, id: String, keptNotice: String?) {
         val name = index()?.let { TreeRules.nameOf(it, kind, id) } ?: "It"
         write(
             "Could not delete it.",
@@ -159,11 +159,11 @@ class PagesController(
                 when (kind) {
                     NodeKind.Notebook -> backend.deleteNotebook(id)
                     NodeKind.Section -> backend.deleteSection(id)
-                    NodeKind.Page -> backend.deletePage(id)
+                    NodeKind.Page -> backend.deletePage(id, keptNotice != null)
                 }
             },
         ) {
-            state.update { it.copy(notice = "$name moved to the Trash") }
+            state.update { it.copy(notice = keptNotice?.takeIf { kind == NodeKind.Page } ?: "$name moved to the Trash") }
         }
     }
 

@@ -402,7 +402,8 @@ interface Backend {
     fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copySection(sectionId: String, notebookId: String?): String = throw BackendError.Other("Copying is not available.")
     fun createPage(sectionId: String, title: String?): String = throw BackendError.Other("Creating a page is not available.")
-    fun deletePage(pageId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    /** [keepOpenTasks]: the page's open tasks stay in the task list without a page instead of going to the Trash with it. */
+    fun deletePage(pageId: String, keepOpenTasks: Boolean = false): Unit = throw BackendError.Other("Deleting is not available.")
     fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
 
@@ -1065,7 +1066,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) = call { current().queueMoveSection(sectionId, notebookId, parentId, index?.toUInt()) }
     override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
     override fun createPage(sectionId: String, title: String?): String = call { current().queueCreatePage(sectionId, title.orEmpty()) }
-    override fun deletePage(pageId: String) = call { current().queueDeletePage(pageId) }
+    override fun deletePage(pageId: String, keepOpenTasks: Boolean) = call { current().queueDeletePage(pageId, keepOpenTasks) }
     override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
     override fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean) =

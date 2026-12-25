@@ -446,6 +446,11 @@ fn page_tasks_answers_at_once_and_writes_in_order_behind() {
         (body["id"].as_str(), body["pageId"].as_str()),
         (Some(id.as_str()), Some("p1"))
     );
+    assert_eq!(
+        body["assigneeId"].as_str(),
+        Some("u1"),
+        "a new task line is assigned to the person typing"
+    );
 
     // Deleted, then brought back by undo: from Trash, the line already back in the note.
     s.reply(200, json!({ "ok": true, "trashId": id }))

@@ -266,10 +266,18 @@ impl FeedServer for ApiFeed {
                     .map_err(feed_error)?;
                 Ok(SentNode::Done)
             }
-            TreeOp::Delete => match self.api.call::<Value>("DELETE", &node, None) {
-                Ok(_) | Err(ApiError::Http { status: 404, .. }) => Ok(SentNode::Done),
-                Err(e) => Err(feed_error(e)),
-            },
+            TreeOp::Delete { keep_open_tasks } => {
+                // A page's open tasks stay in the task list (the web's "Keep the N open tasks").
+                let url = if *keep_open_tasks && q.kind == NodeKind::Page {
+                    format!("{node}?keepOpenTasks=1")
+                } else {
+                    node
+                };
+                match self.api.call::<Value>("DELETE", &url, None) {
+                    Ok(_) | Err(ApiError::Http { status: 404, .. }) => Ok(SentNode::Done),
+                    Err(e) => Err(feed_error(e)),
+                }
+            }
         }
     }
 }
@@ -456,7 +464,7 @@ fn op_name(op: &TreeOp) -> &'static str {
         TreeOp::Create { .. } => "create",
         TreeOp::Update { .. } => "update",
         TreeOp::Move { .. } => "move",
-        TreeOp::Delete => "delete",
+        TreeOp::Delete { .. } => "delete",
     }
 }
 
@@ -762,7 +770,9 @@ impl Core {
         };
         let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
         // A node the server never took: nothing to delete there.
-        if matches!(q.op, TreeOp::Delete) && store.discard_refused_node(node_id).unwrap_or(false) {
+        if matches!(q.op, TreeOp::Delete { .. })
+            && store.discard_refused_node(node_id).unwrap_or(false)
+        {
             return Ok(node_id.to_string());
         }
         let queued = feed
@@ -1433,24 +1443,36 @@ impl Core {
     /// Delete a notebook (to the Trash, with its sections and pages): gone from the stored tree
     /// at once, sent when the server can be reached.
     pub fn queue_delete_notebook(&self, notebook_id: String) -> Result<(), CoreError> {
-        self.queue_delete(NodeKind::Notebook, notebook_id)
+        self.queue_delete(NodeKind::Notebook, notebook_id, false)
     }
 
     /// Delete a section (to the Trash, with its subsections and pages), locally at once.
     pub fn queue_delete_section(&self, section_id: String) -> Result<(), CoreError> {
-        self.queue_delete(NodeKind::Section, section_id)
+        self.queue_delete(NodeKind::Section, section_id, false)
     }
 
-    /// Delete a page (to the Trash), locally at once. Its tasks stay.
-    pub fn queue_delete_page(&self, page_id: String) -> Result<(), CoreError> {
-        self.queue_delete(NodeKind::Page, page_id)
+    /// Delete a page (to the Trash), locally at once. Its tasks go to the Trash with it; with
+    /// `keep_open_tasks` the open ones stay in the task list without a page (ask first when
+    /// `open_tasks_on_page` is not 0, as the web does).
+    #[uniffi::method(default(keep_open_tasks = false))]
+    pub fn queue_delete_page(
+        &self,
+        page_id: String,
+        keep_open_tasks: bool,
+    ) -> Result<(), CoreError> {
+        self.queue_delete(NodeKind::Page, page_id, keep_open_tasks)
     }
 }
 
 impl Core {
-    fn queue_delete(&self, kind: NodeKind, id: String) -> Result<(), CoreError> {
+    fn queue_delete(
+        &self,
+        kind: NodeKind,
+        id: String,
+        keep_open_tasks: bool,
+    ) -> Result<(), CoreError> {
         let ws = self.workspace_of(kind.as_str(), &id).unwrap_or_default();
-        self.tree_write(&ws, kind, &id, TreeOp::Delete, |s| {
+        self.tree_write(&ws, kind, &id, TreeOp::Delete { keep_open_tasks }, |s| {
             s.remove_node(kind, &id).map(|_| ())
         })
         .map(|_| ())

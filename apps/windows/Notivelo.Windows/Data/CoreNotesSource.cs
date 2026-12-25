@@ -1202,7 +1202,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return null;
     });
 
-    public Task<TreeResult> Delete(TreeKind kind, string id)
+    public async Task<int> OpenTasksOnPage(string pageId)
+    {
+        try { return (int)await _session.CallAsync(c => c.OpenTasksOnPage(pageId)); }
+        catch (Exception) { return 0; }   // not known: the page is deleted without the question, its tasks go to the Trash with it
+    }
+
+    public Task<TreeResult> Delete(TreeKind kind, string id, bool keepOpenTasks = false)
     {
         if (kind == TreeKind.Page && _openId == id) OpenPage(null);
         return Queue(c =>
@@ -1211,7 +1217,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             {
                 case TreeKind.Notebook: c.QueueDeleteNotebook(id); break;
                 case TreeKind.Section: c.QueueDeleteSection(id); break;
-                default: c.QueueDeletePage(id); break;
+                default: c.QueueDeletePage(id, keepOpenTasks); break;
             }
             return null;
         });
@@ -1356,6 +1362,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             };
             _tasks = merged; _tasksVersion++;
             Raise();
+            // the server completes a done task's open subtasks with it (and reopens a repeating task's): read them again, so they show
+            // as the server has them without a reload (the web hears of them from the server)
+            if (p.Done is not null && merged.Any(t => t.ParentId == id))
+            {
+                var (fresh, details) = await _session.CallAsync(c => TasksWithDetails(c, ws));
+                if (!_disposed) { SetWorkspaceTasks(ws, fresh, details); _tasksVersion++; Raise(); }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception)

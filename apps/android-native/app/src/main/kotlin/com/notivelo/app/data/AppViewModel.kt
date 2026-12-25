@@ -1294,6 +1294,9 @@ class AppViewModel(
             try {
                 val saved = blocking { backend.setTaskDone(id, done) }
                 setTasks { list -> list.map { if (it.id == id) saved else it } }
+                // The server completes a done task's open subtasks with it (and reopens a repeating task's): read them again,
+                // so they show as the server has them without a reload (the web hears of them from the server).
+                if (_state.value.tasks.any { it.parentId == id }) loadTasks(emptyList())
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
                 if (offerUndo) undoSteps = emptyList()
@@ -1463,7 +1466,9 @@ class AppViewModel(
             } catch (e: BackendError.SignedOut) {
                 expire()
             } catch (e: BackendError) {
-                _state.update { s -> s.copy(search = s.search?.takeIf { it.query.trim() == q }?.copy(busy = false) ?: s.search, notice = "Could not search.") }
+                // Without a connection the title matches found on the device stay listed, and nothing is said (the web is silent too).
+                val notice = if (e is BackendError.Offline) null else "Could not search."
+                _state.update { s -> s.copy(search = s.search?.takeIf { it.query.trim() == q }?.copy(busy = false) ?: s.search, notice = notice ?: s.notice) }
             }
         }
     }

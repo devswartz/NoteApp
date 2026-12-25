@@ -142,8 +142,16 @@ pub enum TreeOp {
     Update { patch: serde_json::Value },
     /// Moves (a page to another section, a section to another parent or notebook, a reorder).
     Move { body: serde_json::Value },
-    /// DELETE (to the Trash).
-    Delete,
+    /// DELETE (to the Trash). `keep_open_tasks`: a page's open tasks stay in the task list
+    /// (`?keepOpenTasks=1`); absent in changes queued by older builds.
+    Delete {
+        #[serde(
+            default,
+            rename = "keepOpenTasks",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        keep_open_tasks: bool,
+    },
 }
 
 /// A queued tree change, as `tree_ops` lists it.

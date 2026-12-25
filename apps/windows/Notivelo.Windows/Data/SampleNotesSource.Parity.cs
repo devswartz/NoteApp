@@ -177,7 +177,7 @@ public sealed partial class SampleNotesSource
 
     private static bool IsInside(Section s, string id) => s.Children.Any(c => c.Id == id || IsInside(c, id));
 
-    public Task<TreeResult> Delete(TreeKind kind, string id)
+    public Task<TreeResult> Delete(TreeKind kind, string id, bool keepOpenTasks = false)
     {
         switch (kind)
         {

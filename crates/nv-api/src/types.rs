@@ -118,9 +118,12 @@ pub struct NewNotebook {
 #[serde(rename_all = "camelCase")]
 pub struct Trashed {
     pub trash_id: String,
-    /// Tasks that were on what went to the Trash (they stay in the task list).
+    /// Top-level tasks that went to the Trash with it.
     #[serde(default)]
     pub tasks: u32,
+    /// Open top-level tasks kept in the task list (a page deleted with `keepOpenTasks`).
+    #[serde(default)]
+    pub kept: u32,
 }
 
 /// POST /notebooks/:id/move-workspace: what moving a notebook to another workspace changes (or,

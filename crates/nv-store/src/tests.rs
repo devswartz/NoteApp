@@ -1212,9 +1212,16 @@ fn feed_page_upsert_restores_from_trash_and_clear_drops_feed_state() {
     let t = s.tree("w1").unwrap().unwrap();
     assert_eq!(t.pages.len(), 1);
     assert!(t.trashed_pages.is_empty());
-    s.queue_tree_op("w1", NodeKind::Page, "p1", &TreeOp::Delete)
-        .unwrap()
-        .unwrap();
+    s.queue_tree_op(
+        "w1",
+        NodeKind::Page,
+        "p1",
+        &TreeOp::Delete {
+            keep_open_tasks: false,
+        },
+    )
+    .unwrap()
+    .unwrap();
     s.clear().unwrap();
     assert!(s.tree_ops().unwrap().is_empty());
     assert_eq!(s.feed_cursor("w1").unwrap(), None);
@@ -1960,4 +1967,39 @@ fn signing_out_keeps_parked_edits_for_the_account_and_tries_them_after_sign_in()
     assert_eq!(s.queued_updates("p1").unwrap().len(), 2);
     assert_eq!(s.queued_pages().unwrap(), ["p1", "p2"], "tried again");
     assert_eq!(s.last_error(), None);
+}
+
+#[test]
+fn a_queued_page_delete_remembers_keeping_the_open_tasks() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false), page("p2", false)]))
+        .unwrap();
+    let keep = TreeOp::Delete {
+        keep_open_tasks: true,
+    };
+    let plain = TreeOp::Delete {
+        keep_open_tasks: false,
+    };
+    s.queue_tree_op("w1", NodeKind::Page, "p1", &keep)
+        .unwrap()
+        .unwrap();
+    s.queue_tree_op("w1", NodeKind::Page, "p2", &plain)
+        .unwrap()
+        .unwrap();
+    let ops = s.tree_ops().unwrap();
+    assert_eq!(ops[0].op, keep);
+    assert_eq!(ops[1].op, plain);
+    // A plain delete is stored as before, and one queued by an older build reads as plain.
+    assert_eq!(
+        serde_json::to_value(&plain).unwrap(),
+        serde_json::json!({ "op": "delete" })
+    );
+    assert_eq!(
+        serde_json::to_value(&keep).unwrap(),
+        serde_json::json!({ "op": "delete", "keepOpenTasks": true })
+    );
+    assert_eq!(
+        serde_json::from_value::<TreeOp>(serde_json::json!({ "op": "delete" })).unwrap(),
+        plain
+    );
 }

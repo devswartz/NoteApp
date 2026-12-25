@@ -15,6 +15,9 @@ struct NotiveloApp: App {
 
     init() {
         ShotArgs.apply() // -NVSampleData: before anything reads `previewSignedIn`
+        #if os(macOS)
+        MacAppDelegate.ignoreSavedWindowsInPreview() // tests and screenshots always get their window
+        #endif
         Bdd.prepare() // BDD mode (Debug only): a new -bddSession starts from nothing
         _session = State(initialValue: SessionModel())
         ErrorReports.shared.start()

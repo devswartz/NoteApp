@@ -593,7 +593,7 @@ fn online_queue_writes_answer_server_ids() {
         .iter()
         .any(|s| s.notebook_id == nb && s.name == "General"));
 
-    core.queue_delete_page(pg.clone()).unwrap();
+    core.queue_delete_page(pg.clone(), false).unwrap();
     assert!(fake.page(&pg).is_none());
     core.queue_delete_notebook(nb.clone()).unwrap();
     let tree = core.cached_tree("w1".into()).unwrap();
@@ -711,7 +711,7 @@ fn a_refused_page_can_be_given_up_or_deleted() {
     fake.db().refuse_writes = false;
     let id = refused_page(&fake, &core);
     fake.take();
-    core.queue_delete_page(id.clone()).unwrap();
+    core.queue_delete_page(id.clone(), false).unwrap();
     assert!(!has_page(&core, &id));
     assert_eq!(core.pending_changes().total, 0);
     assert!(fake.take().is_empty(), "the server never had it");
@@ -902,4 +902,74 @@ fn a_rejected_session_keeps_unsent_changes() {
     core.sign_in("a@b.c".into(), "pw".into()).unwrap();
     core.sync_workspace("w1".into()).unwrap();
     assert_eq!(fake.page("p1").unwrap()["title"], "Mine");
+}
+
+#[test]
+fn deleting_a_page_can_keep_its_open_tasks_online_and_queued() {
+    let dir = TempDir::new("keep-open-tasks");
+    let fake = Fake::new();
+    {
+        let mut db = fake.db();
+        db.upsert("page", page("p2", "s1", "Second", 2.0));
+        db.upsert("task", task("t2", "Write up", Some("p1")));
+        let mut done = task("t3", "Done already", Some("p1"));
+        done["status"] = json!("done");
+        db.upsert("task", done);
+        let mut sub = task("t4", "A subtask", Some("p1"));
+        sub["parentId"] = json!("t1");
+        db.upsert("task", sub);
+        db.upsert("task", task("t5", "Elsewhere", Some("p2")));
+        db.upsert("task", task("t6", "No page", None));
+    }
+    let core = core(&fake, Some(&dir));
+    core.sync_workspace("w1".into()).unwrap();
+    core.tasks("w1".into()).unwrap();
+
+    // What the question counts: open top-level tasks on the page (t1, t2), as stored.
+    assert_eq!(core.open_tasks_on_page("p1".into()), 2);
+    assert_eq!(core.open_tasks_on_page("p2".into()), 1);
+    assert_eq!(core.open_tasks_on_page("nowhere".into()), 0);
+
+    // Online: sent at once, with the choice.
+    fake.take();
+    core.queue_delete_page("p2".into(), true).unwrap();
+    assert!(fake
+        .take()
+        .contains(&"DELETE /pages/p2?keepOpenTasks=1".to_string()));
+
+    // Offline: queued with the choice, and sent with it on reconnect.
+    fake.db().offline = true;
+    core.queue_delete_page("p1".into(), true).unwrap();
+    assert_eq!(core.pending_changes().total, 1);
+    assert!(!core
+        .cached_tree("w1".into())
+        .unwrap()
+        .pages
+        .iter()
+        .any(|p| p.id == "p1"));
+    fake.db().offline = false;
+    fake.take();
+    core.sync_workspace("w1".into()).unwrap();
+    assert!(fake
+        .take()
+        .contains(&"DELETE /pages/p1?keepOpenTasks=1".to_string()));
+    assert_eq!(core.pending_changes().total, 0);
+    assert!(fake.page("p1").is_none());
+}
+
+#[test]
+fn deleting_a_section_or_a_page_without_the_choice_sends_a_plain_delete() {
+    let dir = TempDir::new("plain-delete");
+    let fake = Fake::new();
+    let core = core(&fake, Some(&dir));
+    core.sync_workspace("w1".into()).unwrap();
+    fake.take();
+    core.queue_delete_page("p1".into(), false).unwrap();
+    core.queue_delete_section("s2".into()).unwrap();
+    let sent = fake.take();
+    assert!(sent.contains(&"DELETE /pages/p1".to_string()), "{sent:?}");
+    assert!(
+        sent.contains(&"DELETE /sections/s2".to_string()),
+        "{sent:?}"
+    );
 }

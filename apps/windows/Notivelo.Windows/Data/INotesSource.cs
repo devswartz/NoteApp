@@ -191,8 +191,11 @@ public interface INotesSource
     /// <summary>M7: the open page was made offline and the sync gave it the server's id <c>(local, server)</c>: the shell's selection follows.</summary>
     event Action<string, string>? PageIdRemapped { add { } remove { } }
 
-    /// <summary>Delete moves to the Trash (kept 60 days).</summary>
-    Task<TreeResult> Delete(TreeKind kind, string id) => Task.FromResult(new TreeResult(Error: "Not available."));
+    /// <summary>Delete moves to the Trash (kept 60 days). <paramref name="keepOpenTasks"/> (a page): its open tasks stay in the task list without a page
+    /// (the web's "Keep the N open tasks") instead of going to the Trash with it.</summary>
+    Task<TreeResult> Delete(TreeKind kind, string id, bool keepOpenTasks = false) => Task.FromResult(new TreeResult(Error: "Not available."));
+    /// <summary>How many open top-level tasks sit on the page: above none, deleting it asks what happens to them (the web's moveToTrash).</summary>
+    Task<int> OpenTasksOnPage(string pageId) => Task.FromResult(0);
     Task<TrashList> LoadTrash() => Task.FromResult(new TrashList(Array.Empty<TrashItem>(), "Not available."));
     Task<TreeResult> Restore(TrashItem item) => Task.FromResult(new TreeResult(Error: "Not available."));
     Task<TreeResult> DeleteForever(TrashItem item) => Task.FromResult(new TreeResult(Error: "Not available."));

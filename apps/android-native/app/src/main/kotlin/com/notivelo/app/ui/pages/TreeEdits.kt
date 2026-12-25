@@ -123,8 +123,11 @@ interface PagesActions {
 
     fun rename(kind: NodeKind, id: String, name: String) {}
 
-    /** Delete to the Trash (pages, sections, notebooks; 60 days). */
-    fun delete(kind: NodeKind, id: String) {}
+    /**
+     * Delete to the Trash (pages, sections, notebooks; 60 days). [keptNotice] (a page with open tasks, "Keep the N open tasks"): its open
+     * tasks stay in the task list without a page, and this is the sentence shown afterwards.
+     */
+    fun delete(kind: NodeKind, id: String, keptNotice: String? = null) {}
 
     /** Duplicate a page or section next to the original ("(copy)"). */
     fun duplicate(kind: NodeKind, id: String) {}
@@ -266,6 +269,9 @@ object TreeRules {
         NodeKind.Page -> "page"
     }
 
+    /** How many open top-level tasks sit on the page: above none, deleting it asks what happens to them (the web's `moveToTrash`). */
+    fun openTasksOnPage(tasks: List<com.notivelo.core.Task>, pageId: String): Int = tasks.count { it.pageId == pageId && it.parentId == null && !it.done }
+
     /** The delete confirmation's text. */
     fun deleteTitle(kind: NodeKind, name: String) = "Delete ${noun(kind)} \"$name\"?"
 
@@ -359,4 +365,27 @@ fun com.notivelo.app.data.AppState.viewOnlyNotice(pageId: String?): String? {
         return if (workspaceNamed(workspaceOfPage(pageId))?.role == "viewer") "You can only view this workspace." else "You can view this notebook but not edit it."
     }
     return if (extras.shared.any { it.id == pageId }) "You can only view this page." else null
+}
+
+/**
+ * The words of deleting a page that has open tasks (the web's `moveToTrash`, src/lib/trash.ts): the count in the question and the notice
+ * afterwards. The sentences are the string catalog's (deletePage.*, with their `%1$s`), passed in so the unit tests cover this.
+ */
+object DeletePageRules {
+    data class Words(
+        val openTaskOne: String, val openTasks: String, val taskOne: String, val tasks: String,
+        val moved: String, val movedWith: String, val withTasks: String, val kept: String,
+    )
+
+    /** "1 open task" / "3 open tasks". */
+    fun count(n: Int, one: String, many: String): String = if (n == 1) one else many.format(n.toString())
+
+    /** "Moved to Trash." with what went along ([tasks]) and what stayed ([kept]), joined as the web does. */
+    fun toast(tasks: Int, kept: Int, w: Words): String {
+        val bits = buildList {
+            if (tasks > 0) add(w.withTasks.format(count(tasks, w.taskOne, w.tasks)))
+            if (kept > 0) add(w.kept.format(count(kept, w.openTaskOne, w.openTasks)))
+        }
+        return if (bits.isEmpty()) w.moved else w.movedWith.format(bits.joinToString("; "))
+    }
 }

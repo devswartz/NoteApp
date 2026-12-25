@@ -257,11 +257,18 @@ impl Client {
         id_of(&v)
     }
 
-    /// Delete a page (DELETE /pages/:id): to the Trash. Its tasks stay in the task list.
-    pub fn delete_page(&self, page_id: &str) -> Result<Trashed, ApiError> {
+    /// Delete a page (DELETE /pages/:id): to the Trash, and its tasks with it (they come back
+    /// when it is restored). With `keep_open_tasks` (`?keepOpenTasks=1`) its open tasks stay in
+    /// the task list instead, without a page; `Trashed::kept` counts them.
+    pub fn delete_page(&self, page_id: &str, keep_open_tasks: bool) -> Result<Trashed, ApiError> {
+        let keep = if keep_open_tasks {
+            "?keepOpenTasks=1"
+        } else {
+            ""
+        };
         self.call(
             "DELETE",
-            &format!("/pages/{}", encode_component(page_id)),
+            &format!("/pages/{}{keep}", encode_component(page_id)),
             None,
         )
     }
