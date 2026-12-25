@@ -49,6 +49,11 @@ class TeamsBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
         teamList.removeAll { it.id == teamId || it.parentId == teamId }
     }
 
+    override fun createTag(workspaceId: String, name: String, color: String): TaskTag {
+        calls += "newtag:$workspaceId:$name:$color"
+        return TaskTag("g9", name, color).also { tagList.add(it) }
+    }
+
     override fun renameTag(tagId: String, name: String): TaskTag {
         calls += "tag:$tagId:$name"
         tagList = tagList.map { if (it.id == tagId) it.copy(name = name) else it }.toMutableList()
@@ -126,6 +131,25 @@ class TeamsTest {
         m.account.createTeam("  ", null)
         m.account.renameTeam("t1", "")
         m.account.renameTag("g1", "#")
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun aTagIsAddedFromSettingsWithTheNextColour() {
+        val m = model()
+        m.account.createTag(" #Blocked ")
+        // One tag is there already, so the new one takes the wheel's second colour.
+        assertEquals(listOf("newtag:w1:Blocked:#0ea5e9"), backend.calls)
+        assertEquals(listOf("waiting", "Blocked"), m.state.value.tags.map { it.name })
+        assertEquals("Tag added", m.state.value.notice)
+    }
+
+    @Test
+    fun aTakenOrTooLongTagNameIsNeverSent() {
+        val m = model()
+        m.account.createTag("WAITING")
+        m.account.createTag("#")
+        m.account.createTag("x".repeat(41))
         assertTrue(backend.calls.isEmpty())
     }
 

@@ -114,6 +114,7 @@ interface AccountActions {
     fun recolorTeam(id: String, color: String) {}
     fun setTeamMembers(id: String, userIds: List<String>) {}
     fun deleteTeam(id: String) {}
+    fun createTag(name: String) {}
     fun renameTag(id: String, name: String) {}
     fun recolorTag(id: String, color: String) {}
     fun deleteTag(id: String) {}

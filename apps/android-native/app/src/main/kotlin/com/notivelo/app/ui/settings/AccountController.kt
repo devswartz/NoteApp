@@ -338,6 +338,7 @@ class AccountController(
     override fun recolorTeam(id: String, color: String) = teamsCalls.recolorTeam(id, color)
     override fun setTeamMembers(id: String, userIds: List<String>) = teamsCalls.setTeamMembers(id, userIds)
     override fun deleteTeam(id: String) = teamsCalls.deleteTeam(id)
+    override fun createTag(name: String) = teamsCalls.createTag(name)
     override fun renameTag(id: String, name: String) = teamsCalls.renameTag(id, name)
     override fun recolorTag(id: String, color: String) = teamsCalls.recolorTag(id, color)
     override fun deleteTag(id: String) = teamsCalls.deleteTag(id)

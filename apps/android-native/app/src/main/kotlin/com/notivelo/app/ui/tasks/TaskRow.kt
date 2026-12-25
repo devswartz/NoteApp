@@ -46,6 +46,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -93,6 +95,24 @@ fun AppState.canEditTask(t: Task): Boolean {
     val section = tree.pages.firstOrNull { it.id == page }?.sectionId ?: return true
     val notebook = tree.sections.firstOrNull { it.id == section }?.notebookId ?: return true
     return canEdit(notebook)
+}
+
+object TaskRowRules {
+    /** The right-click tag picker is for rows of the open workspace (a row of another one sets its tags in its own workspace). */
+    fun tagsOnRightClick(taskWorkspace: String, openWorkspace: String?): Boolean = taskWorkspace.isEmpty() || openWorkspace == null || taskWorkspace == openWorkspace
+}
+
+/** A press of the mouse's secondary button (seen before the row's own gestures, and taken from them). */
+private fun Modifier.onSecondaryPress(run: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                e.changes.forEach { it.consume() }
+                run()
+            }
+        }
+    }
 }
 
 /** The row's reminder bell (the web's `TaskIndicators`): the task's own reminder time, or one of its reminders, still ahead. */
@@ -175,6 +195,9 @@ private fun TaskRowContent(
             .background(if (selected) p.accentSoft else Color.Transparent)
             .drawBehind { drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
             .then(if (editing) Modifier else Modifier.taskRowGestures(task, state, actions))
+            // A mouse's right button: the tag picker ("Tags…", task-tag-picker.md), also for a row with no tags yet. Not for viewers,
+            // rows being picked, or rows of another workspace than the open one. Touch is unchanged (a long-press picks the row).
+            .then(if (act && !editing && TaskRowRules.tagsOnRightClick(task.workspaceId, state.workspaceId)) Modifier.onSecondaryPress { open = "tags" } else Modifier)
             .testTag("task-row-${task.id}")
             .padding(top = if (phone) 12.dp else 13.dp, bottom = if (phone) 12.dp else 13.dp, start = if (phone) 12.dp else 6.dp, end = if (phone) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(if (phone) 16.dp else 10.dp),
