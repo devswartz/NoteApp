@@ -25,6 +25,12 @@ object PaletteModel {
 
     fun flat(sections: List<PaletteSection>): List<PaletteItem> = sections.flatMap { it.items }
 
+    /**
+     * Ctrl/Cmd+Enter (the web's CommandPalette `alt`): the task the highlighted line completes or reopens, the palette staying open;
+     * null on a page, a command or "Create task", where it runs the line as Enter does.
+     */
+    fun altTask(item: PaletteItem?): String? = item?.row?.takeIf { it.kind == SearchKind.Task }?.id
+
     /** Up and Down move the highlight, wrapping at both ends; with no lines it stays 0. */
     fun move(active: Int, delta: Int, count: Int): Int = if (count == 0) 0 else ((active + delta) % count + count) % count
 }

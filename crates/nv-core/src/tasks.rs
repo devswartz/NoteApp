@@ -211,7 +211,14 @@ mod uuid_v7_tests {
 
     #[test]
     fn enter_leaves_a_former_member_unassigned_and_keeps_unknown_ones() {
-        assert_eq!(settings_to_copy(&src(), |_| Some(false)).assignee_id, None);
+        let left = settings_to_copy(&src(), |_| Some(false));
+        assert_eq!((left.assignee_id, left.clear_assignee), (None, true));
+        let mut nobody = src();
+        nobody.assignee_id = None;
+        assert!(
+            settings_to_copy(&nobody, |_| Some(true)).clear_assignee,
+            "unassigned stays unassigned, not the person typing"
+        );
         assert_eq!(
             settings_to_copy(&src(), |_| None).assignee_id.as_deref(),
             Some("u1"),
@@ -999,8 +1006,8 @@ pub(crate) fn copy_settings_on_page(page_id: &str, from: &str, to: &str) -> bool
     true
 }
 
-/// What a new task line takes from the task above it when Enter makes it: assignee, tags, team,
-/// priority, due date and due time. Not the title, done state, notes, reminders, repeat or
+/// What a new task line takes from the task above it when Enter makes it: assignee (none when
+/// that task has none), tags, team, priority, due date and due time. Not the title, done state, notes, reminders, repeat or
 /// comments. `is_member`: whether the assignee still is a workspace member (None: unknown, as
 /// offline, so the assignee is kept).
 pub(crate) fn settings_to_copy(
@@ -1015,6 +1022,9 @@ pub(crate) fn settings_to_copy(
         priority: (src.priority != 4).then_some(src.priority),
         due_date: src.due_date.clone(),
         due_time: src.due_time.clone(),
+        // The new line was made assigned to the person typing: an unassigned task (or one whose
+        // assignee left) gives an unassigned one, not theirs.
+        clear_assignee: assignee.is_none(),
         assignee_id: assignee,
         team_id: src.team_id.clone(),
         tag_ids: (!src.tag_ids.is_empty()).then(|| src.tag_ids.clone()),
@@ -1075,6 +1085,9 @@ impl PageTasks {
                             page_id: page_id.clone(),
                             parent_id: None,
                             done,
+                            // A task line belongs to the person who typed it (the web's
+                            // `newTask`); Enter on a task then lays that task's settings over it.
+                            assignee_id: core.api.user().map(|u| u.id),
                             ..Default::default()
                         },
                     )

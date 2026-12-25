@@ -59,7 +59,8 @@ internal static class TaskActions
     public static Action Keep(ShellHost? host, INotesSource src, Func<Task<string?>> back, Func<Task<string?>> again) =>
         Keep(host, src, ShownPage?.Invoke(), back, again);
 
-    private static Action Keep(ShellHost? host, INotesSource src, string? page, Func<Task<string?>> back, Func<Task<string?>> again) =>
+    /// <summary>The same on the Undo of <paramref name="page"/> (null: the Tasks views): for a change whose answer comes later, when another view may be on screen.</summary>
+    internal static Action Keep(ShellHost? host, INotesSource src, string? page, Func<Task<string?>> back, Func<Task<string?>> again) =>
         src.KeepTaskStep(page, back, again, err => host?.Toast(err, true));
 
     /// <summary>Run a task change and say so with Undo.</summary>

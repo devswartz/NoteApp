@@ -178,7 +178,7 @@ internal sealed partial class TasksView
     }
 
     /// <summary>The list's keys (the web's task keyboard): J / K or Down / Up move the row (Shift extends the pick), X or Space picks it, 1-4 set the priority and D opens the date
-    /// menu for the picked rows (or the row the keyboard is on), M moves them to a page, Tab / Shift+Tab make a subtask of the row above / promote, Ctrl+Shift+C copies links, Enter opens the task, Ctrl+A picks all, Delete asks to delete, Esc leaves selecting. They work once the list has the
+    /// menu for the picked rows (or the row the keyboard is on), M moves them to a page, Tab / Shift+Tab make a subtask of the top-level task above / promote, Ctrl+Shift+C copies links, Enter opens the task, Ctrl+A picks all, Delete asks to delete, Esc leaves selecting. They work once the list has the
     /// keyboard (Tab, or the Select button); the first move or pick starts selecting.</summary>
     private void OnTasksKey(object sender, KeyRoutedEventArgs e)
     {
@@ -200,12 +200,28 @@ internal sealed partial class TasksView
             e.Handled = true;
             return;
         }
-        // Tab / Shift+Tab: the row becomes a subtask of the row above, or a subtask is promoted (Mac audit 67); editors only
-        if (e.Key == VirtualKey.Tab && !ctrl && _sel.Active && _sel.Cursor is { } tabRow && _byId.TryGetValue(tabRow, out var tabTask) && tabTask.Editable)
+        // Shift+Tab: a subtask is promoted (Mac audit 67); editors only
+        if (e.Key == VirtualKey.Tab && shift && !ctrl && _sel.Active && _sel.Cursor is { } tabRow && _byId.TryGetValue(tabRow, out var tabTask) && tabTask.Editable)
         {
-            if (shift) { if (tabTask.ParentId is not null) TaskActions.Promote(Host, _source, tabRow); }
-            else if (_order.IndexOf(tabRow) is > 0 and var at && _order[at - 1] is var above && above != tabTask.ParentId && _byId.TryGetValue(above, out var aboveTask))
-                TaskActions.Run(Host, _source, () => _source.MoveTasks(new[] { tabRow }, new Notivelo.Native.TaskPlace(ParentTaskId: above)), $"Made a subtask of “{aboveTask.Title}”");
+            if (tabTask.ParentId is not null) TaskActions.Promote(Host, _source, tabRow);
+            e.Handled = true;
+            return;
+        }
+        // Tab: the picked rows (or the keyboard's row) become subtasks of the top-level task above the first of them; none above: a hint (the web's indentUnderAbove)
+        if (e.Key == VirtualKey.Tab && !shift && !ctrl && _sel.Active && (_sel.Count > 0 || _sel.Cursor is not null))
+        {
+            var picked = _sel.Count > 0;
+            var targets = (picked ? _order.Where(_sel.Contains) : new[] { _sel.Cursor! }).Where(i => _byId.TryGetValue(i, out var t) && t.Editable).ToList();
+            if (targets.Count > 0)
+            {
+                var under = Notivelo.Windows.Text.TaskTabRules.ParentAbove(_order, targets, i => _byId.TryGetValue(i, out var t) ? t.ParentId : null);
+                if (under is null || !_byId.TryGetValue(under, out var underTask)) Host?.Toast(Notivelo.Windows.Text.TaskTabRules.NothingAbove);
+                else
+                {
+                    TaskActions.Run(Host, _source, () => _source.MoveTasks(targets, new Notivelo.Native.TaskPlace(ParentTaskId: under)), Notivelo.Windows.Text.TaskTabRules.Said(targets.Count, underTask.Title));
+                    if (picked) { _sel.AfterAction(); RebuildKeepScroll(); }
+                }
+            }
             e.Handled = true;
             return;
         }
@@ -237,8 +253,15 @@ internal sealed partial class TasksView
                 break;
             case VirtualKey.A when ctrl:
                 _sel.SelectAll(_order); Redraw(); e.Handled = true; break;
-            case VirtualKey.Delete:
+            case VirtualKey.Delete or VirtualKey.Back:   // the web's Delete and Backspace: to the Trash
                 if (PickCursorIfNone()) { BulkDelete(); e.Handled = true; }
+                break;
+            case VirtualKey.G when shift:   // the web's Shift+G: the rows of the keyboard's row's group
+                if (_sel.Cursor is { } inGroup && _groupRows.TryGetValue(inGroup, out var groupRows))
+                {
+                    _sel.ToggleMany(groupRows.Where(_order.Contains).ToList());
+                    Redraw(); e.Handled = true;
+                }
                 break;
             case VirtualKey.Number1 or VirtualKey.Number2 or VirtualKey.Number3 or VirtualKey.Number4 or VirtualKey.NumberPad1 or VirtualKey.NumberPad2 or VirtualKey.NumberPad3 or VirtualKey.NumberPad4:
             {
@@ -392,11 +415,8 @@ internal sealed partial class TasksView
         BulkPatchAcross(ids, patch, said);
     }
 
-    private async void BulkPatchAcross(List<string> ids, TaskPatch patch, string said)
-    {
-        var r = await _source.BulkPatchAcross(ids, patch);
-        TaskBulkBar.Report(Host, _source, r, said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
-    }
+    private void BulkPatchAcross(List<string> ids, TaskPatch patch, string said) =>
+        TaskBulkBar.Report(Host, _source, _source.BulkPatchAcross(ids, patch), said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
 
     private void BulkDelete()
     {

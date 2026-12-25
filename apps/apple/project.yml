@@ -215,24 +215,27 @@ targets:
       - path: Sources/Shared/ZoomPolicy.swift
       - path: Sources/Shared/LockIdleRule.swift
       - path: Sources/Shared/Editor/LineHit.swift
+      - path: Sources/Shared/Shell/InviteExtrasRules.swift
       - path: Sources/Shared/Editor/HiddenTasks.swift
       - path: Sources/Shared/PushDown.swift
       - path: Sources/Shared/TokenWriter.swift
       - path: Sources/Shared/LegacySignIn.swift
       - path: Sources/Shared/Editor/CaretFollow.swift
+      - path: Sources/Shared/Shell/DropZones.swift
       - path: Sources/Shared/WelcomeGate.swift
       - path: Sources/Shared/SignOutStep.swift
       - path: Sources/Shared/LegacyIDB.swift
       - path: Sources/Shared/Shell/TaskScopeRules.swift
       - path: Sources/Shared/Shell/TaskViewTypes.swift
       - path: Sources/Shared/Shell/ViewQuery.swift
+      - path: Sources/Shared/Shell/SearchTaskMerge.swift
       - path: Sources/Shared/Shell/TaskViewRules.swift
       - path: Sources/Shared/Shell/PageRights.swift
       - path: Sources/Shared/Shell/ContinuePage.swift
       - path: Sources/Shared/Shell/NotesPlace.swift
       - path: Sources/Shared/Shell/MoveSelection.swift
       - path: Sources/Shared/Shell/DeletePageRules.swift
-      - path: Sources/Shared/Shell/InviteExtrasRules.swift
+      - path: Sources/Shared/Shell/NotebookReorder.swift
       # The task-view cases every app runs (tests/contracts/README.md).
       - path: ../../tests/contracts/task-views.json
         buildPhase: resources

@@ -77,6 +77,17 @@ class PaletteTest {
         assertEquals(listOf("Recent pages"), PaletteModel.sections(recent, "zzz").map { it.title })
     }
 
+    @Test fun `ctrl enter completes only a task line`() {
+        val task = com.notivelo.app.ui.palette.PaletteItem(com.notivelo.app.data.SearchRow(com.notivelo.app.data.SearchKind.Task, "t1", "Call"), null)
+        val page = com.notivelo.app.ui.palette.PaletteItem(com.notivelo.app.data.SearchRow(com.notivelo.app.data.SearchKind.Page, "p1", "Plan"), null)
+        val create = com.notivelo.app.ui.palette.PaletteItem(com.notivelo.app.data.SearchRow(com.notivelo.app.data.SearchKind.Create, "create", "x"), null)
+        assertEquals("t1", PaletteModel.altTask(task))
+        assertEquals(null, PaletteModel.altTask(page))
+        assertEquals(null, PaletteModel.altTask(create))
+        assertEquals(null, PaletteModel.altTask(PaletteModel.sections(emptyList(), "").firstOrNull()?.items?.firstOrNull()))
+        assertEquals(null, PaletteModel.altTask(null))
+    }
+
     @Test fun `highlight wraps at both ends`() {
         assertEquals(1, PaletteModel.move(0, 1, 3))
         assertEquals(0, PaletteModel.move(2, 1, 3))
