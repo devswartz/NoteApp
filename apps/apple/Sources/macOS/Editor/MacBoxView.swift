@@ -2349,7 +2349,10 @@ final class MacBoxView: NSTextView, EditorTarget {
         guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
         let ids = s.selectedTaskIds()
         guard !ids.isEmpty else { return false }
-        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+        guard session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil else { return false }
+        // The selected text around the task lines is cut now (it is on the task clipboard), or the paste would double it.
+        if cut { _ = taskCall { $0.cutAroundTasks() } }
+        return true
     }
 
     /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
