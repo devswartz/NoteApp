@@ -237,8 +237,15 @@ internal sealed partial class TasksView
                 break;
             case VirtualKey.A when ctrl:
                 _sel.SelectAll(_order); Redraw(); e.Handled = true; break;
-            case VirtualKey.Delete:
+            case VirtualKey.Delete or VirtualKey.Back:   // the web's Delete and Backspace: to the Trash
                 if (PickCursorIfNone()) { BulkDelete(); e.Handled = true; }
+                break;
+            case VirtualKey.G when shift:   // the web's Shift+G: the rows of the keyboard's row's group
+                if (_sel.Cursor is { } inGroup && _groupRows.TryGetValue(inGroup, out var groupRows))
+                {
+                    _sel.ToggleMany(groupRows.Where(_order.Contains).ToList());
+                    Redraw(); e.Handled = true;
+                }
                 break;
             case VirtualKey.Number1 or VirtualKey.Number2 or VirtualKey.Number3 or VirtualKey.Number4 or VirtualKey.NumberPad1 or VirtualKey.NumberPad2 or VirtualKey.NumberPad3 or VirtualKey.NumberPad4:
             {
