@@ -70,7 +70,7 @@ How to read it:
 
 | # | Gap | Platforms | Evidence | Fix |
 |---|-----|-----------|----------|-----|
-| 33 | Task-list keys missing: Delete/Backspace to Trash, Shift+arrows, Shift+G, M, Ctrl+Z (Android); Backspace and Shift+G (Windows). | Android, Windows | `K/ui/tasks/TaskKeys.kt:50-64,76-80`, `W/Views/TasksView.Left4.cs:214-215,234`; web `web:src/pages/tasks/commands.tsx:96-100` | S–M |
+| 33 | Task-list keys missing: Delete/Backspace to Trash, Shift+arrows, Shift+G, M, Ctrl+Z (Android); Backspace and Shift+G (Windows). | Android, Windows | `K/ui/tasks/TaskKeys.kt:50-64,76-80`, `W/Views/TasksView.Left4.cs:214-215,234`; web `web:src/pages/tasks/commands.tsx:96-100`. Fixed in #562: Android has Delete/Backspace, Shift+arrows, Shift+G and M (its Ctrl+Z was already in `K/ui/palette/ShellKeys.kt`); Windows has Backspace and Shift+G | S–M |
 | 34 | Bulk bar lacks Make subtask of…, Promote and move to workspace (Apple: move to workspace only). | Windows, Android, Apple *(not re-read)* | `W/Views/TaskBulkBar.cs:137-193`, `K/ui/tasks/TaskSelectBar.kt:99-148`, `A/Shared/Shell/Bulk.swift:219-361`; web `web:src/pages/tasks/BulkActions.tsx:57-161` | M |
 | 35 | Tags are thinner: no pills on page task lines on tablets, no way into the picker from a row without tags, no create in tag settings. | Android *(not re-read)* | `K/ui/page/Blocks.kt:812-877`, `K/ui/tasks/TaskRow.kt:258`, `K/ui/workspace/TeamsSection.kt:214-257` | M |
 | 36 | Pasting tasks copied from another account is refused. Web recreates them. | Core | `core/task_model.rs:1220-1231`; web `web:src/store/taskClipboard.ts:202-217` | M |

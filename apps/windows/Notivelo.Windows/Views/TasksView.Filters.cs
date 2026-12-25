@@ -221,6 +221,7 @@ internal sealed partial class TasksView
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
         _rows.Clear();
         _groupOf.Clear();
+        _groupRows.Clear();
         _sel.Prune(_order);
         if (team is not null && _sel.Active) _sel.Clear();
         UpdateBulkBar();
