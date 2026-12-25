@@ -110,7 +110,7 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
     val page = env.pageId
     val ops = TaskBarOps(actions, on, listOf(task.id), page)
     var rows by remember(task.id) { mutableStateOf<String?>(null) } // "due", "assign", "priority": their rows in the menu
-    var dialog by remember(task.id) { mutableStateOf<String?>(null) } // "date", "move"
+    var dialog by remember(task.id) { mutableStateOf<String?>(null) } // "date", "move", "tags"
     fun shut() {
         rows = null
         close()
@@ -134,6 +134,8 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
                     MenuRow("Due", false, icon = Ic.calendarDays, hint = "›") { rows = "due" }
                     if (state != null) MenuRow("Assign", false, icon = Ic.userRound, hint = "›") { rows = "assign" }
                     MenuRow("Priority", false, icon = Ic.flag, hint = "›") { rows = "priority" }
+                    // Tags…: the tag picker (docs/design/task-tag-picker.md), also the way in for a line with no tags yet.
+                    if (state != null) MenuRow("Tags…", false, icon = Ic.tag) { shut(); dialog = "tags" }
                     if (on && state != null) MenuRow("Move…", false, icon = Ic.folderInput) { shut(); dialog = "move" }
                 }
                 if (on) {
@@ -159,20 +161,38 @@ fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Bool
             val state = LocalTaskMenuState.current
             if (state != null) TaskMovePicker(state, page) { to -> dialog = null; if (to != null) ops.move(to) }
         }
+        "tags" -> {
+            val state = LocalTaskMenuState.current
+            if (state != null) {
+                // The newest copy of the task: the picker stays open while tags are ticked.
+                val now = state.tasks.firstOrNull { it.id == task.id } ?: task
+                com.notivelo.app.ui.tasks.TagPicker(
+                    state, now.tagIds,
+                    { ids -> actions.updateTask(task.id, com.notivelo.core.TaskChanges(tagIds = ids)) },
+                    { dialog = null },
+                    { name -> actions.createTag(task.id, name) },
+                    task.workspaceId,
+                )
+            }
+        }
     }
 }
 
 /**
- * Over a note: the bar while task lines are picked (Complete · Move… · Break free · Cut · Copy · Delete, `NoteBulkBar.tsx`), else the
- * Undo toast of the last task change.
+ * Over a note: the bar while task lines are picked (Complete · Move… · Break free · Cut · Copy · Delete, `NoteBulkBar.tsx`), and the
+ * Undo toast of the last task change, above the bar (never over its Done).
  */
 @Composable
 fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone: Boolean, modifier: Modifier = Modifier) {
     val ids = state.taskModel.picks(pageId)
     val undo = state.undoLabel
     // The same bar, at the same place, as the Tasks screen's selection (ui/tasks/TaskSelectBar.kt, BulkBar.kt `BulkLayer`).
-    Box(modifier.selectBarInsets(phone), contentAlignment = Alignment.BottomCenter) {
-        if (ids.isNotEmpty() || state.taskModel.selectMode(pageId)) {
+    val bar = com.notivelo.app.ui.tasks.SelectBarRules.barShown(ids.size, state.taskModel.selectMode(pageId))
+    Column(modifier.selectBarInsets(phone), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (undo != null) {
+            Box(Modifier.padding(bottom = com.notivelo.app.ui.tasks.SelectBarRules.toastGap(bar).dp)) { UndoToast(undo, actions) }
+        }
+        if (bar) {
             val tm = actions.taskModel
             val all = state.tasks.filter { it.pageId == pageId && !it.locked }.map { it.id }
             com.notivelo.app.ui.tasks.TaskSelectBar(
@@ -180,7 +200,6 @@ fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone:
                 onPickAll = { tm.pickAll(all, pageId) }, onAfter = { tm.afterAction() }, onEnd = { tm.clearPicks() }, tag = "note-bulk-bar",
             )
         }
-        else if (undo != null) UndoToast(undo, actions)
     }
 }
 

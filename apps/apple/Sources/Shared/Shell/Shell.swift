@@ -89,7 +89,16 @@ final class Shell {
     /// The tree row being renamed in place: `page:<id>`, `section:<id>` or `notebook:<id>`.
     var renaming: String?
     /// A row being dragged in the tree (the iPad), see `TreeDrop.swift`.
-    var treeDrag: TreeDragState?
+    var treeDrag: TreeDragState? {
+        // Only on a change: the sidebar reads this and must not be redrawn on every move of the finger.
+        didSet {
+            let page = treeDrag?.payload.hasPrefix("page") == true
+            if page != pageDragActive { pageDragActive = page }
+        }
+    }
+    /// A page is being dragged, in the sidebar or the pages panel (the Mac: `watchPageDrag`; touch: `treeDrag`).
+    var pageDragActive = false
+    @ObservationIgnored var pageDragWatch: _Concurrency.Task<Void, Never>?
     /// Pages picked in the page list or tree to drag together (Cmd/Ctrl/Shift-click on the Mac, select mode on the iPad), see `PageSelection.swift`.
     var selectedPages: [String] = []
     /// The page a Shift-click range runs from.
@@ -604,6 +613,23 @@ struct AppShell: View {
             if !session.preview { AppBadge.set(n) }
         }
         .onDisappear { if !session.preview { AppBadge.set(0) } }
+        // While the locked pages are unlocked: only the person's activity keeps them so (a keep-alive at most once a minute), and
+        // after 5 minutes without any they lock (the web's rule, `LockIdleRule`). An open locked page no longer stays readable on a
+        // device left alone.
+        .task(id: session.locksOpen) {
+            guard session.locksOpen, !session.preview else { return }
+            LockIdleWatch.install()
+            LockIdleWatch.unlocked()
+            while !_Concurrency.Task.isCancelled {
+                try? await _Concurrency.Task.sleep(nanoseconds: UInt64(LockIdleRule.tick * 1_000_000_000))
+                if _Concurrency.Task.isCancelled || !session.locksOpen { break }
+                switch LockIdleWatch.step() {
+                case .lock: session.lockNow()
+                case .keepAlive: session.keepLocksAlive()
+                case .wait: break
+                }
+            }
+        }
         #if os(iOS)
         // Locked pages lock when the app goes to the background (as the web locks on background).
         .onChange(of: scenePhase) { _, phase in

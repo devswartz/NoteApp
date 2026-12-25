@@ -255,6 +255,8 @@ data class AppState(
 interface ShellActions {
     /** Focus a workspace (links, invites, Settings > Workspaces): no switching, every workspace shows at once. */
     fun selectWorkspace(id: String) {}
+    /** A link to a workspace alone: open the place kept for it (WorkspaceMemory.kt). False: none is kept. */
+    fun openWorkspacePlace(id: String): Boolean = false
 
     /** Unified workspaces: the task views' and the search's workspace chips (empty: all), the default workspace, a task's audience. */
     fun setTaskWorkspaces(ids: Set<String>) {}
@@ -481,6 +483,10 @@ interface ShellActions {
     /** Settings › "When opening a notebook". */
     fun setNotebookOpen(mode: NotebookOpen) {}
     fun undoBulk() {}
+
+    /** Undo / Redo on the Tasks views (Ctrl+Z, Ctrl+Shift+Z): the last batch task change made there, one step each. */
+    fun undoTasks() {}
+    fun redoTasks() {}
     fun clearUndo() {}
 
     /** The task detail's Reminders (read, add N minutes before the due time, remove) and "Create tag" (made and put on the task). */

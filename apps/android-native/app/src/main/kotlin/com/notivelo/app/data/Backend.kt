@@ -25,7 +25,17 @@ import com.notivelo.core.TaskDetail
 import com.notivelo.core.TaskRecurrence
 import com.notivelo.core.TaskTag
 import com.notivelo.core.TaskTeam
+import com.notivelo.core.NotesTarget
+import com.notivelo.core.WsExistence
+import com.notivelo.core.WsMemory
 import com.notivelo.core.parseQuickAdd
+import com.notivelo.core.wsMemoryKey
+import com.notivelo.core.wsMemoryLoad
+import com.notivelo.core.wsMemoryPatch
+import com.notivelo.core.wsMemoryResolveNotes
+import com.notivelo.core.wsNotesPath
+import com.notivelo.core.wsPagePath
+import com.notivelo.core.wsPathPage
 import com.notivelo.core.resolveMember
 import com.notivelo.core.resolveTeam
 import com.notivelo.core.Tree
@@ -39,6 +49,12 @@ const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
 /** What the app needs from the server, in the core's own record types. Blocking: call from `Dispatchers.IO`. */
 interface Backend {
+    /** The place kept per workspace (the core's ws_memory, pure: no server call): [json] with [place] kept for [workspaceId], or null when nothing changed. */
+    fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? = null
+
+    /** Where Notes opens in [workspaceId]: the place kept in [json] while it is still in [tree], else that page's section, else its notebook; null: nothing kept. */
+    fun keptPlace(json: String, user: String?, workspaceId: String, tree: Tree): WsPlace? = null
+
     fun signIn(server: String, email: String, password: String): SignedIn
 
     /** Create an account and sign in to it (the server may refuse: sign-ups closed, address taken). The address is confirmed by email: see [resendVerification]. */
@@ -381,6 +397,13 @@ interface Backend {
     fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
 
+    /**
+     * Move a notebook to another workspace with all it holds ([dryRun]: nothing changes; the answer says what the move would do, for
+     * the confirm step). A server from before the call answers [BackendError.Other] with status 404 and no code.
+     */
+    fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean): com.notivelo.core.NotebookWorkspaceMove =
+        throw BackendError.Other("Moving a notebook to another workspace is not available.")
+
     // Page sharing and version history (ui/share, ui/pages)
     fun pageShares(pageId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
     fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
@@ -620,6 +643,18 @@ interface PageHandle {
     fun canUndo(): Boolean = false
     fun canRedo(): Boolean = false
 
+    /**
+     * A number from the page's undo counter for a step the app keeps outside the page (a batch task change, data/TaskHistory.kt), so it is
+     * ordered with the page's own steps. [newChange]: a new change (earlier redo steps are stale); false: that step was undone or redone.
+     */
+    fun markUndoStep(newChange: Boolean): Long = 0
+
+    /** The number of the step undo (or, [redo], redo) of the page would take; null: the page has none. */
+    fun undoStamp(redo: Boolean): Long? = null
+
+    /** Whether the app's redo step numbered [stamp] still stands (no new change on the page since). */
+    fun redoStands(stamp: Long): Boolean = true
+
     /** The newest edits of [engines] (in the order made) undo and redo as one page step: a block taken from one box and put in another. */
     fun linkUndoSteps(engines: List<TextEngine>): Boolean = false
 
@@ -648,6 +683,28 @@ sealed class BackendError(message: String) : Exception(message) {
 
 /** The Rust core (crates/nv-core) behind [Backend]: one store file in the app's private files. */
 class CoreBackend(private val storePath: String) : Backend {
+    override fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? {
+        val path = when (place) {
+            is WsPlace.Page -> wsPagePath(workspaceId, place.id)
+            is WsPlace.Section -> wsNotesPath(workspaceId, place.id, null)
+            is WsPlace.Notebook -> wsNotesPath(workspaceId, null, place.id)
+        }
+        return wsMemoryPatch(json, wsMemoryKey(user, workspaceId), WsMemory("notes", path, null, notebookId, sectionId))
+    }
+
+    override fun keptPlace(json: String, user: String?, workspaceId: String, tree: Tree): WsPlace? {
+        val mem = wsMemoryLoad(json, wsMemoryKey(user, workspaceId)) ?: return null
+        val has = WsExistence(tree.pages.map { it.id }, tree.sections.map { it.id }, tree.notebooks.map { it.id })
+        return when (val to = wsMemoryResolveNotes(mem, workspaceId, has)) {
+            is NotesTarget.Section -> WsPlace.Section(to.id)
+            is NotesTarget.Notebook -> WsPlace.Notebook(to.id)
+            is NotesTarget.Path -> wsPathPage(to.path)?.let { WsPlace.Page(it) }
+                ?: mem.sec?.takeIf { to.path == wsNotesPath(workspaceId, it, null) }?.let { WsPlace.Section(it) }
+                ?: mem.nb?.takeIf { to.path == wsNotesPath(workspaceId, null, it) }?.let { WsPlace.Notebook(it) }
+            null -> null
+        }
+    }
+
     private var core: Core? = null
     private var coreServer: String? = null
 
@@ -990,6 +1047,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun deletePage(pageId: String) = call { current().queueDeletePage(pageId) }
     override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+    override fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean) =
+        call { current().moveNotebookToWorkspace(notebookId, workspaceId, dryRun) }
 
     override fun pageShares(pageId: String): com.notivelo.core.PageShares = call { current().pageShares(pageId) }
     override fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageWithMember(pageId, userId, canEdit) }
@@ -1124,6 +1183,9 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun redo(): Boolean = boxCall { page.redo() }
     override fun canUndo(): Boolean = page.canUndo()
     override fun canRedo(): Boolean = page.canRedo()
+    override fun markUndoStep(newChange: Boolean): Long = page.markUndoStep(newChange).toLong()
+    override fun undoStamp(redo: Boolean): Long? = page.undoStamp(redo)?.toLong()
+    override fun redoStands(stamp: Long): Boolean = page.redoStands(stamp.toULong())
     override fun linkUndoSteps(engines: List<TextEngine>): Boolean = try {
         page.linkUndoSteps(engines.mapNotNull { (it as? CoreTextEngine)?.session })
     } catch (e: Exception) {

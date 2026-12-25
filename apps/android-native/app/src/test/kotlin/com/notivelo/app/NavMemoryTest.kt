@@ -162,6 +162,48 @@ class NavMemoryTest {
         assertEquals("nb1", again.notebookId)
     }
 
+    private val tree2 = Tree(
+        notebooks = listOf(notebook("nbX", "Other", 0.0)),
+        sections = listOf(section("sX", "nbX", "Sec"), section("sY", "nbX", "More", 1.0)),
+        pages = listOf(page("pX", "sX", "Elsewhere")),
+    )
+
+    @Test
+    fun eachWorkspaceKeepsItsOwnPlace() {
+        store.refreshToken = "t"
+        backend.trees = mapOf("w1" to tree1, "w2" to tree2)
+        val vm = model()
+        vm.openPage("p1b")
+        vm.openPage("pX")
+        vm.openSection("sY")
+        // Back in the first workspace: the page left there. In the second: the section, with no page.
+        assertTrue(vm.openWorkspacePlace("w1"))
+        assertEquals("p1b", vm.state.value.pageId)
+        assertEquals("w1", vm.state.value.workspaceId)
+        assertTrue(vm.openWorkspacePlace("w2"))
+        assertEquals("sY", vm.state.value.sectionId)
+        assertNull(vm.state.value.pageId)
+        // It outlives a restart.
+        val again = model()
+        assertTrue(again.openWorkspacePlace("w1"))
+        assertEquals("p1b", again.state.value.pageId)
+    }
+
+    @Test
+    fun aKeptNotebookOpensItsSectionsAndNothingKeptOpensNothing() {
+        store.refreshToken = "t"
+        backend.trees = mapOf("w1" to tree1, "w2" to tree2)
+        val vm = model()
+        assertTrue(!vm.openWorkspacePlace("w2"))
+        vm.openPhoneNotebook("nbX")
+        vm.openPage("p1")
+        assertTrue(vm.openWorkspacePlace("w2"))
+        // As when the notebook is tapped on a phone: its sections, no page (#499).
+        assertEquals("nbX", vm.state.value.phoneNotebookId)
+        assertNull(vm.state.value.pageId)
+        assertNull(vm.state.value.sectionId)
+    }
+
     @Test
     fun relaunchOnNotesOpensThePage() {
         store.refreshToken = "t"

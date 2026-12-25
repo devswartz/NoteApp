@@ -126,9 +126,10 @@ impl Editor {
     }
 
     /// The list a plain paragraph could rejoin with Tab: the paragraph at the caret, when the block
-    /// just before it is a list (what is left after Shift+Tab or Enter took the line out of it).
-    /// The path of that list's parent, the paragraph's index and the list's item kind.
-    fn list_above(&self) -> Option<(Vec<usize>, usize, &'static str)> {
+    /// shown just before it is a list (what is left after Shift+Tab or Enter took the line out of
+    /// it; hidden tasks between the two are not on screen, so they don't keep the line out).
+    /// The path of that list's parent, the paragraph's index, the list's index and its item kind.
+    fn list_above(&self) -> Option<(Vec<usize>, usize, usize, &'static str)> {
         let (from, _) = self.range();
         let r = self.resolve(from);
         if !r.parent(&self.doc).is("paragraph") {
@@ -140,13 +141,14 @@ impl Editor {
         }
         let parent = r.path_to(d - 1);
         let i = r.index_at(d - 1);
-        let prev = self.doc.at(&parent).content.get(i.checked_sub(1)?)?;
+        let at = self.shown_sibling(&parent, i, true)?;
+        let prev = self.doc.at(&parent).content.get(at)?;
         let item = match prev.kind.as_str() {
             "bulletList" | "orderedList" => "listItem",
             "taskList" => "taskItem",
             _ => return None,
         };
-        Some((parent, i, item))
+        Some((parent, i, at, item))
     }
 
     /// Whether Tab would pull the line back into the list above it (`rejoin_list_above`).
@@ -157,15 +159,18 @@ impl Editor {
     /// Tab on a paragraph that sits just after a list (it left the list by Shift+Tab, or Enter on
     /// an empty item): it becomes the list's last top-level item again; Tab again nests it.
     fn rejoin_list_above(&mut self) -> bool {
-        let Some((parent, i, item)) = self.list_above() else {
+        let Some((parent, i, at, item)) = self.list_above() else {
             return false;
         };
         let kids = &mut self.doc.at_mut(&parent).content;
+        // The line also moves up past the hidden tasks between it and the list.
+        let passed: usize = kids[at + 1..i].iter().map(|n| n.node_size()).sum();
         let para = kids.remove(i);
-        if let Some(list) = kids.get_mut(i - 1) {
-            list.content.push(crate::node::Node::el(item, vec![para]));
-        }
-        self.sel = crate::editor::shift_sel(&self.sel, 1);
+        kids[at]
+            .content
+            .push(crate::node::Node::el(item, vec![para]));
+        // The item's opening takes the place of the list's closing, so the text only moves by those.
+        self.sel = crate::editor::shift_sel(&self.sel, -(passed as isize));
         true
     }
 
@@ -228,13 +233,49 @@ mod tests {
             show(&ed),
             "<bulletList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>two</paragraph></listItem></bulletList>"
         );
-        // The caret came along: Tab again nests it, Shift+Tab undoes that.
+        // The caret came along, where it was in the text: Tab again nests it, Shift+Tab undoes that.
+        ed.insert_text("x");
+        assert!(
+            show(&ed).contains("<paragraph>xtwo</paragraph>"),
+            "{}",
+            show(&ed)
+        );
         assert!(ed.key("Tab"));
         assert!(
-            show(&ed).contains("<paragraph>one</paragraph><bulletList><listItem><paragraph>two")
+            show(&ed).contains("<paragraph>one</paragraph><bulletList><listItem><paragraph>xtwo")
         );
         assert!(ed.key("Shift+Tab"));
-        assert!(!show(&ed).contains("<bulletList><listItem><paragraph>two"));
+        assert!(!show(&ed).contains("<bulletList><listItem><paragraph>xtwo"));
+    }
+
+    #[test]
+    fn tab_pulls_a_line_back_into_its_list_past_hidden_tasks() {
+        // On screen the line sits right under the list: the hidden tasks between don't keep it out.
+        let mut ed = editor(
+            "<bulletList><listItem><paragraph>one</paragraph></listItem></bulletList><taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef><taskRef taskId=\"i\"/><paragraph>two</paragraph>",
+            "two",
+        );
+        ed.hidden_tasks = vec!["h".into(), "i".into()];
+        assert!(ed.can_indent_at(ed.sel.head().unwrap()));
+        assert!(ed.key("Tab"));
+        assert_eq!(
+            show(&ed),
+            "<bulletList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>two</paragraph></listItem></bulletList><taskRef taskId=\"h\"><paragraph>n</paragraph></taskRef><taskRef taskId=\"i\"></taskRef>"
+        );
+        // The caret came along, at the start of "two".
+        ed.insert_text("x");
+        assert!(
+            show(&ed).contains("<paragraph>xtwo</paragraph>"),
+            "{}",
+            show(&ed)
+        );
+        // A shown task between does keep it out (Tab then goes into that task, not the list).
+        let mut ed = editor(
+            "<bulletList><listItem><paragraph>one</paragraph></listItem></bulletList><taskRef taskId=\"h\"/><paragraph>two</paragraph>",
+            "two",
+        );
+        ed.key("Tab");
+        assert_eq!(show(&ed).matches("<listItem>").count(), 1);
     }
 
     #[test]

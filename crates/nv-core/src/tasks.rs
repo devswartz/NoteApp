@@ -900,6 +900,15 @@ impl Core {
             .clone()
     }
 
+    /// Give task `to` the settings of task `from` as Enter on a task line does (assignee if still
+    /// a member, tags, team, priority, due date and time; not the title, done state, notes,
+    /// reminders or repeat). For an app with its own task store, after its create of `to` is
+    /// through (`EditorSession::take_task_copies`); the core's page store does this itself.
+    /// Nothing when `from` is not stored on this device. Blocking; queued offline like an edit.
+    pub fn copy_task_settings(&self, from: String, to: String) -> Result<(), CoreError> {
+        copy_settings(self, &from, &to)
+    }
+
     /// The editor's task store for a page, over this Core: pass it as `tasks` to
     /// `EditorSession::open` (or `open_live`). Its calls return at once (the session calls
     /// them with its lock held, on the caller's thread): titles come from the stored tasks and
@@ -970,8 +979,8 @@ pub(crate) fn set_parent_on_page(page_id: &str, id: &str, parent: Option<&str>) 
 }
 
 /// Enter on a task line made task `to` on the page: queue, after its create, the copy of `from`'s
-/// settings onto it. Nothing without such a store.
-pub(crate) fn copy_settings_on_page(page_id: &str, from: &str, to: &str) {
+/// settings onto it. False without such a store (nothing is queued).
+pub(crate) fn copy_settings_on_page(page_id: &str, from: &str, to: &str) -> bool {
     let tasks = {
         let mut list = BY_PAGE.lock().unwrap_or_else(|e| e.into_inner());
         list.retain(|(_, w)| w.strong_count() > 0);
@@ -980,12 +989,14 @@ pub(crate) fn copy_settings_on_page(page_id: &str, from: &str, to: &str) {
             .find(|(p, _)| p == page_id)
             .and_then(|(_, w)| w.upgrade())
     };
-    if let Some(t) = tasks {
-        t.send(Job::Copy {
-            from: from.to_string(),
-            to: to.to_string(),
-        });
-    }
+    let Some(t) = tasks else {
+        return false;
+    };
+    t.send(Job::Copy {
+        from: from.to_string(),
+        to: to.to_string(),
+    });
+    true
 }
 
 /// What a new task line takes from the task above it when Enter makes it: assignee, tags, team,

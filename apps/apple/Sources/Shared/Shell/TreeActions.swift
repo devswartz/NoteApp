@@ -80,6 +80,8 @@ struct TreeDialog: Equatable {
 
     var body: Body
     var op: TreeOp
+    /// "Move to…" from the row of one of several picked pages: all of them, moved together (`MoveSelection`). Else empty.
+    var pages: [String] = []
 }
 
 /// A starting structure for a new notebook (`notebookTemplates.ts`).
@@ -203,11 +205,13 @@ extension Shell {
         run(.duplicate(kind, id), session)
     }
 
-    func move(_ kind: TreeKind, _ id: String, _ session: SessionModel) {
+    /// `selection`: the picked pages, from a page row's menu. When that row is one of several picked, they all move.
+    func move(_ kind: TreeKind, _ id: String, _ session: SessionModel, selection: [String] = []) {
         menu = nil
         let op = TreeOp.move(kind, id)
         guard available(op, session) else { return }
-        dialog = TreeDialog(body: .move(kind, id), op: op)
+        let pages = kind == .page ? MoveSelection.pageIds(row: id, selection: selection) : []
+        dialog = TreeDialog(body: .move(kind, id), op: op, pages: pages.count > 1 ? pages : [])
     }
 
     /// The page menu's "Copy to…": the Move dialog's list of sections, making a copy of the page in the one picked.
@@ -279,6 +283,12 @@ extension Shell {
     /// The dialog's confirm button.
     func submit(_ dialog: TreeDialog, text: String = "", destination: String? = nil, _ session: SessionModel) {
         self.dialog = nil
+        // Several picked pages go the way a drag of them onto that section does: in list order, one toast with Undo, and the
+        // selection ends (`droppedPages`). Nothing happens when they are all there already.
+        if dialog.pages.count > 1, !session.preview, case .move = dialog.op, let destination {
+            _ = droppedPages(dialog.pages, on: .section(destination), place: .inside, session)
+            return
+        }
         run(dialog.op, session, name: text, to: destination)
     }
 

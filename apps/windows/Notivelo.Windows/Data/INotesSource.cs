@@ -46,6 +46,9 @@ public interface INotesSource
     string? UserId { get; }
     /// <summary>A task made from a box line (Ctrl+Enter, the Task button, the slash menu): the editor chose its id and wants it created in the workspace, on this page.</summary>
     void CreateTask(string id, string title, bool done, string? pageId);
+    /// <summary>Enter on a task line made task <paramref name="to"/>: it takes the settings of the task above it, <paramref name="from"/> (assignee, tags, team, priority,
+    /// due date and time; the core's rule, as on the web). Called after <see cref="CreateTask"/> for <paramref name="to"/>.</summary>
+    void CopyTaskSettings(string from, string to) { }
     /// <summary>The task line was removed from the box for good.</summary>
     void DeleteTask(string id);
     /// <summary>Pages whose title contains the query, for the [[ menu (at most <paramref name="max"/>).</summary>
@@ -163,6 +166,8 @@ public interface INotesSource
     /// <summary>Move with a place: a page into <paramref name="parentId"/> (a section), a section under <paramref name="parentId"/> (null: top level of <paramref name="notebookId"/>),
     /// a notebook among the notebooks, at <paramref name="index"/> among its new siblings without itself (null: last).</summary>
     Task<TreeResult> MoveTo(TreeKind kind, string id, string notebookId, string? parentId, int? index) => Task.FromResult(new TreeResult(Error: "Not available."));
+    /// <summary>Move several pages into a section, one after the other (PageSelectRules.Steps): each index is among the section's other pages at that moment.</summary>
+    Task<TreeResult> MovePages(string sectionId, IReadOnlyList<(string Id, int Index)> steps) => Task.FromResult(new TreeResult(Error: "Not available."));
     /// <summary>Who a notebook is shared with.</summary>
     Task<PageToolResult<NotebookSharesInfo>> LoadNotebookShares(string notebookId) => Task.FromResult(PageToolResult<NotebookSharesInfo>.Fail("Not available."));
     /// <summary>Make a notebook private (only its creator and the people picked) or shared with the workspace.</summary>
@@ -302,6 +307,10 @@ public interface INotesSource
     Task<string?> RemovePageLock(string pageId, string password) => Task.FromResult<string?>("Not available.");
     /// <summary>"Lock now": the locked pages lock again for this sign-in.</summary>
     Task<string?> LockNow() => Task.FromResult<string?>("Not available.");
+    /// <summary>A key, click or wheel turn in the window. Only this keeps unlocked pages unlocked: after the idle time without any they lock (as on the web).</summary>
+    void NoteActivity() { }
+    /// <summary>The PC locks or sleeps, or the window goes to the tray: unlocked pages lock at once.</summary>
+    void LockForAbsence() { }
 
     /// <summary>The page as Markdown (the core's page_markdown over the open page; the sample writes it from its blocks).</summary>
     Task<PageToolResult<string>> ExportMarkdown(string pageId) => Task.FromResult(PageToolResult<string>.Fail("Not available."));

@@ -1,8 +1,8 @@
 //! Live pages through the Core, against the stand-in collab server (crates/nv-sync/tests/support)
 //! with HTTP scripted: `open_live_page` returns at once and reconnects; edits made offline are
 //! kept in the store and sent by a new Core (an app restart); 4401 refreshes the session through
-//! the Core, a rejected refresh ends with `SignedOut`, 4403 with `NoAccess` (and forgets the
-//! queued edits); `open_page` reports drops the old way.
+//! the Core, a rejected refresh ends with `SignedOut`, 4403 with `NoAccess` (unsent
+//! edits are kept, as refused changes); `open_page` reports drops the old way.
 
 #[path = "../../nv-sync/tests/support/mod.rs"]
 mod support;
@@ -226,18 +226,22 @@ fn offline_edits_are_kept_across_a_restart_and_4401_refreshes_through_the_core()
     live.close();
 }
 
+/// The server refuses the page (4403) while edits made offline still wait: the page ends and its
+/// stored copy goes, but the edits are not deleted. They are listed as refused, counted as
+/// unsent (so sign-out asks), survive a restart, are not sent on every sync, and go to the server
+/// when access is back.
 #[test]
-fn no_access_ends_the_page_and_forgets_its_queued_edits() {
+fn no_access_ends_the_page_and_keeps_its_unsent_edits() {
     let server = TestServer::start(&["acc"]);
     server.set_offline(true);
     let dir = TempDir::new("forbidden");
     let s = Script::default();
-    let core = core(&server, &dir, &s, false);
+    let first = core(&server, &dir, &s, false);
     let ev = Arc::new(Events::default());
-    let live = core.open_live_page("page-1".into(), ev.clone()).unwrap();
+    let live = first.open_live_page("page-1".into(), ev.clone()).unwrap();
     wait_for("offline", || ev.reconnecting());
     edit(&live, "box:new", "typed offline");
-    wait_for("the edit to be kept", || !core.unsent_pages().is_empty());
+    wait_for("the edit to be kept", || !first.unsent_pages().is_empty());
 
     server.set_forbidden(true);
     server.set_offline(false);
@@ -251,9 +255,83 @@ fn no_access_ends_the_page_and_forgets_its_queued_edits() {
             ..
         })
     ));
-    assert!(core.unsent_pages().is_empty());
     live.close();
-    assert_eq!(core.cached_page_document("page-1".into()), None);
+    assert_eq!(first.cached_page_document("page-1".into()), None);
+    let kept = |core: &Core| {
+        // Not waiting to be sent on the next sync, but unsent, and listed with the reason.
+        assert!(core.unsent_pages().is_empty());
+        let pending = core.pending_changes();
+        assert_eq!(pending.pages_with_edits, ["page-1"]);
+        assert_eq!(pending.total, 1);
+        let refused = core.refused_changes();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].kind, "edits");
+        assert_eq!(refused[0].record_id, "page-1");
+        assert_eq!(refused[0].title, "Page");
+        assert_eq!(refused[0].reason, "No access to this page");
+    };
+    kept(&first);
+    // The app is told once, in the words its "couldn't be saved" notice shows.
+    let told = first.push_changes().unwrap().refused;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("edits page-1: No access to this page. Your edits to "),
+        "{told:?}"
+    );
+    assert!(first.push_changes().unwrap().refused.is_empty());
+    // Not tried again on every sync.
+    let before = server.connections();
+    assert!(!first.flush_page_edits("page-1".into(), 2_000).unwrap());
+    assert_eq!(server.connections(), before);
+    kept(&first);
+    drop(first);
+
+    // A restart tries once more; still refused: parked again, nothing lost, nothing said twice.
+    let again = core(&server, &dir, &s, true);
+    assert_eq!(again.unsent_pages(), ["page-1"]);
+    assert!(!again.flush_page_edits("page-1".into(), 5_000).unwrap());
+    kept(&again);
+    assert!(again.push_changes().unwrap().refused.is_empty());
+    drop(again);
+
+    // Access is back (re-shared, e-mail verified): the next start sends them.
+    server.set_forbidden(false);
+    let last = core(&server, &dir, &s, true);
+    assert!(last.flush_page_edits("page-1".into(), 10_000).unwrap());
+    assert_eq!(server.text("box:new"), "typed offline");
+    assert!(last.refused_changes().is_empty());
+    assert_eq!(last.pending_changes().total, 0);
+}
+
+/// The user gives the refused edits up: only then are they deleted.
+#[test]
+fn refused_page_edits_go_when_the_user_gives_them_up() {
+    let server = TestServer::start(&["acc"]);
+    server.set_offline(true);
+    let dir = TempDir::new("forbidden-discard");
+    let s = Script::default();
+    let core = core(&server, &dir, &s, false);
+    let ev = Arc::new(Events::default());
+    let live = core.open_live_page("page-1".into(), ev.clone()).unwrap();
+    wait_for("offline", || ev.reconnecting());
+    edit(&live, "box:new", "typed offline");
+    wait_for("the edit to be kept", || !core.unsent_pages().is_empty());
+    server.set_forbidden(true);
+    server.set_offline(false);
+    wait_for("the end", || {
+        matches!(ev.last(), Some(LiveStatus::Ended { .. }))
+    });
+    live.close();
+    let r = core.refused_changes().remove(0);
+    assert!(!core.discard_refused_change("page".into(), r.seq).unwrap());
+    assert!(!core
+        .discard_refused_change("edits".into(), r.seq + 1)
+        .unwrap());
+    assert_eq!(core.pending_changes().total, 1);
+    assert!(core.discard_refused_change(r.kind.clone(), r.seq).unwrap());
+    assert!(!core.discard_refused_change(r.kind, r.seq).unwrap());
+    assert!(core.refused_changes().is_empty());
+    assert_eq!(core.pending_changes().total, 0);
 }
 
 /// A core that also knows section s1 (so a page made offline goes to the queue).

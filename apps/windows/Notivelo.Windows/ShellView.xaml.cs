@@ -414,6 +414,7 @@ public sealed partial class ShellView : UserControl
     private void Refresh()
     {
         if (_restorePending) RestoreNotes();
+        OpenWorkspacePlace();
         if (_devPage is not null && _pageId is null)
         {
             var hit = _source.RecentPages(500).FirstOrDefault(r => r.Page.Title.Contains(_devPage, StringComparison.OrdinalIgnoreCase));
@@ -512,8 +513,8 @@ public sealed partial class ShellView : UserControl
             if (_page.Undo(undo) is not null) e.Handled = true;
             return;
         }
-        // the Tasks and Calendar views: undo/redo of the batch task changes made there
-        if (_route != AppRoute.Notes && (e.Key == global::Windows.System.VirtualKey.Z || e.Key == global::Windows.System.VirtualKey.Y)
+        // the Tasks and Calendar views (not Settings): undo/redo of the batch task changes made there
+        if (_route is (AppRoute.Tasks or AppRoute.Calendar) && !alt && (e.Key == global::Windows.System.VirtualKey.Z || e.Key == global::Windows.System.VirtualKey.Y)
             && !_overlay.IsOpen && e.OriginalSource is not TextBox)
         {
             if (_source.StepTasks(e.Key == global::Windows.System.VirtualKey.Z && !shift)) e.Handled = true;

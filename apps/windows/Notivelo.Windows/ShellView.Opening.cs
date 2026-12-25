@@ -41,6 +41,9 @@ public sealed partial class ShellView
             if (OpeningRules.NotebookOf(_source.Notebooks, page) is { } nb && nb.Id != _source.CurrentNotebookId) _source.SelectNotebook(nb.Id);
             return;
         }
+        // the page is gone: the section it was in, else its notebook (WorkspaceMemoryRules)
+        if (page is not null && WorkspaceMemoryRules.Fallback(AppSettings.WorkspaceMemory, AppSettings.Account, page,
+                _source.NotebookGroups.Select(g => (g.Id, g.Notebooks))) is { } kept) { ShowPlace(kept); return; }
         if (AppSettings.LastNotebook is not { } id || id == _source.CurrentNotebookId) return;
         if (_source.Notebooks.Any(n => n.Id == id)) _source.SelectNotebook(id);
         else if (_source.WorkspaceOfNotebook(id) is { } ws) _source.OpenNotebook(ws, id);
@@ -63,6 +66,7 @@ public sealed partial class ShellView
         }
         else AppSettings.LastNotebook = _source.CurrentNotebookId;
         AppSettings.LastPage = _pageId;
+        RememberWorkspacePlace();
     }
 
     /// <summary>A notebook picked in the sidebar's dropdown: it opens to its last page, its overview or its first page (Settings › Opening).</summary>

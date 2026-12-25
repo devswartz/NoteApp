@@ -282,7 +282,7 @@ struct MoveCard: View {
             ? tree.pages.first { $0.id == id }?.sectionId
             : tree.sections.first { $0.id == id }.map { $0.parentId ?? $0.notebookId }
         let copying: Bool = { if case .copyPage = dialog.op { return true } else { return false } }()
-        DialogCard(title: copying ? L10n.pageMenuCopyPageTo : kind == .page ? "Move page to…" : "Move section to…", width: width, close: { shell.dialog = nil }, hasFoot: false) {
+        DialogCard(title: copying ? L10n.pageMenuCopyPageTo : dialog.pages.count > 1 ? L10n.pageMenuMovePagesTo(count: dialog.pages.count) : kind == .page ? "Move page to…" : "Move section to…", width: width, close: { shell.dialog = nil }, hasFoot: false) {
             VStack(alignment: .leading, spacing: 12) {
                 DialogField(label: nil, placeholder: "Filter…", text: $query, icon: "search", focused: $focused)
                 ScrollView {

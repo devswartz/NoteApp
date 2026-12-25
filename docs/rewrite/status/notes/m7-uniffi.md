@@ -51,8 +51,9 @@ refetch), `offline: bool`, `sent: u32`, `waiting: u32`, `refused: [String]` ("ki
 `QueuedTreeChange`: `seq: i64`, `workspaceId: String`, `kind: String` (notebook|section|page),
 `nodeId: String`, `op: String` (create|update|move|delete).
 
-`RefusedChange`: `seq: i64`, `workspaceId: String`, `kind: String` (notebook|section|page|task),
-`recordId: String`, `op: String`, `reason: String` (the server's), `title: String` ("" when unknown).
+`RefusedChange`: `seq: i64`, `workspaceId: String`, `kind: String` (notebook|section|page|task, or `edits`:
+a page's unsent text edits, `recordId` the page, `op` "update"), `recordId: String`, `op: String`,
+`reason: String` (the server's), `title: String` ("" when unknown).
 
 `SyncListener` (foreign trait; called on the core's calling thread, keep it short, hop to the UI thread):
 `onIdsRemapped(remaps: [IdRemap])`, `onOfflineChanged(offline: bool)`.
@@ -185,6 +186,20 @@ void QueueDeletePage(string pageId);
   the server's record is shown. It is sent again by `retryRefusedChanges()`, by `resyncWorkspace` /
   `resyncAll`, after a new edit of it, and, creates only, when the app starts. `discardRefusedChange` gives it
   up, with everything that exists only because of it: ask the user first.
+- **Page edits the server refuses are kept too** (since 2026-12-24, pre-release review D6). When a page's
+  socket closes with 4403 (access ended, the page was deleted or moved out of reach, the e-mail isn't
+  verified) while edits made on this device never reached the server, the page still ends with `.noAccess`
+  and its stored copy is deleted, but the unsent edits stay on the device. They are a `RefusedChange` of kind
+  `edits`, are counted in `pendingChanges()` (`pagesWithEdits`, so sign-out asks and keeps them for the
+  account), and are announced once in `SyncSummary.refused` ("edits <pageId>: <reason>. Your edits to “<title>”
+  are kept on this device."). They leave `SyncSummary.queuedPages` and `unsentPages()`, and
+  `flushPageEdits` answers false for them without connecting, so nothing is retried on every sync. They are
+  sent again when the app starts, after sign-in, by `retryRefusedChanges()` and by `resyncWorkspace` /
+  `resyncAll` (flush the `queuedPages` of the next summary as usual). `discardRefusedChange("edits", seq)`
+  deletes them: ask the user first. Nothing changes in the apps' calls.
+  Still deleted, on purpose: unsent edits of a page that got **locked** (a locked page's text has to leave the
+  device), and everything of a workspace the account was removed from (counted in the removed-workspace
+  notice).
 - An answer that can't be read is not a refusal: the change waits and is sent again, and `syncError()` says so.
 - Creates carry the local id as `id`. A server with `"clientIds"` in its `/health` `features` makes the node
   under it and answers a repeat with the same node. On an older server a create whose answer couldn't be read

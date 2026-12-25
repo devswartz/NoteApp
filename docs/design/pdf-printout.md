@@ -104,6 +104,11 @@ inputs in the browser:
   top unchanged. Phones show the pages full width under the stacked boxes.
   Not yet native: insert (PDFKit render → upload → write entries), the chip's lock/remove and moving
   an unlocked printout, and export (PDFKit/CoreGraphics; the web's export works on any page).
+- **Fonts (native):** no font fix is needed, unlike the web's pdf-lib export (Helvetica only). Windows prints
+  the page HTML through WebView2 (Chromium), Apple draws through CoreText; both use the system's font
+  fallback and embed the fonts they used. Checked 2026-12-16 on Windows with `café ñ ł Ω Ж 日本語 😀`:
+  extracts intact, regular/bold/italic, Segoe UI + YaHei + Segoe UI Symbol (emoji in colour). Apple was not
+  run in that check.
 - **Windows (WinUI) and Android:** follow-ups. They need: read `printouts` through nv-core (already
   there), draw the images under boxes and ink with lazy loading (Windows `Image` with
   `DecodePixelWidth`; Android Coil/`BitmapRegionDecoder`), the chip with lock/unlock, and later insert

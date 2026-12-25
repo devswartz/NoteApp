@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AVATAR_COLORS
@@ -210,6 +211,25 @@ fun TeamsSection(state: AppState, actions: ShellActions) {
     }
 }
 
+/** Settings > Tags > New tag: a name; a name that is taken or too long says so under the field (the web's words). */
+@Composable
+private fun NewTagDialog(tags: List<TaskTag>, onAdd: (String) -> Unit, onClose: () -> Unit) {
+    val rules = com.notivelo.app.ui.tasks.NewTagRules
+    var text by remember { mutableStateOf("") }
+    SettingsDialog(
+        title = "New tag",
+        description = null,
+        onClose = onClose,
+        footer = {
+            SettingsButton("Cancel", onClose)
+            Box(Modifier.padding(start = 8.dp))
+            SettingsButton("Add tag", { onAdd(text) }, kind = ButtonKind.Primary, enabled = rules.ok(text, tags))
+        },
+    ) {
+        SettingsField("Tag name", text, { text = it }, error = rules.error(text, tags), ime = ImeAction.Done, onDone = { if (rules.ok(text, tags)) onAdd(text) })
+    }
+}
+
 /** Workspace settings > Tags (`TagsPanel`): the labels of the workspace's tasks; owners and admins rename, recolour and delete them. */
 @Composable
 fun TagsSection(state: AppState, actions: ShellActions) {
@@ -220,8 +240,16 @@ fun TagsSection(state: AppState, actions: ShellActions) {
     var renaming by remember { mutableStateOf<TaskTag?>(null) }
     var recoloring by remember { mutableStateOf<TaskTag?>(null) }
     var deleting by remember { mutableStateOf<TaskTag?>(null) }
+    // Anyone who can edit adds a tag here (the web's "New tag"); renaming, recolouring and deleting stay with owners and admins.
+    val canAdd = com.notivelo.app.ui.tasks.NewTagRules.canAdd(state.workspace?.role)
+    var adding by remember { mutableStateOf(false) }
+    if (canAdd) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.End) {
+            SettingsButton("New tag", { adding = true }, modifier = Modifier.testTag("new-tag"), icon = Ic.plus)
+        }
+    }
     if (state.tags.isEmpty()) {
-        SettingsCard(title = "No tags yet", description = "Add one from any task, e.g. “Waiting”.") {}
+        SettingsCard(title = "No tags yet", description = if (canAdd) "Add one with New tag, e.g. “Waiting”." else "Anyone who can edit can add one.") {}
     } else {
         SettingsCard {
             for ((i, t) in state.tags.withIndex()) {
@@ -242,6 +270,7 @@ fun TagsSection(state: AppState, actions: ShellActions) {
             }
         }
     }
+    if (adding) NewTagDialog(state.tags, { adding = false; actions.account.createTag(it) }, { adding = false })
     renaming?.let { t -> NameDialog("Rename tag", "Name", t.name, "Rename", TeamRules::tagNameOk, { renaming = null; actions.account.renameTag(t.id, it) }, { renaming = null }) }
     recoloring?.let { t -> ColorDialog(t.color, { recoloring = null; actions.account.recolorTag(t.id, it) }, { recoloring = null }) }
     deleting?.let { t ->

@@ -45,7 +45,8 @@ internal sealed record MenuEntry(string Text, string? Icon = null, Action? Click
 }
 
 /// <summary>The popover menu of LOOK 4.9, drawn on the <see cref="OverlayHost"/>: --bg-elevated, 1 pt border, radius 12, padding 6, min 220 wide;
-/// items 32 high, radius 6, icon column 18 wide; opens 6 pt below its anchor and stays 8 pt inside the window.</summary>
+/// items 32 high, radius 6, icon column 18 wide; opens 6 pt below its anchor and stays 8 pt inside the window. A menu taller than the window is
+/// as tall as the window allows and scrolls (<see cref="Notivelo.Windows.Text.MenuFitRules"/>).</summary>
 internal static class PopupMenu
 {
     private static TextBlock LetterOf(string name)
@@ -187,7 +188,21 @@ internal static class PopupMenu
             y = above ? Math.Max(8, tl.Y - height - 6) : tl.Y + anchor.ActualHeight + 6;
         }
         x = Math.Max(8, Math.Min(x, hw - width - 8));
-        if (y + height > hh - 8) y = Math.Max(8, hh - height - 8);
+        if (Notivelo.Windows.Text.MenuFitRules.Scrolls(height, hh))
+        {
+            // taller than the window: the card is as tall as the window allows and its rows scroll in it (the bottom rows were cut off with no way
+            // to reach them). The scroller takes the card's padding at the sides, so the separators still run edge to edge.
+            card.Padding = new Thickness(0, 6, 0, 6);
+            list.Margin = new Thickness(6, 0, 6, 0);
+            card.Child = null;   // the list moves into the scroller
+            card.Child = new ScrollViewer
+            {
+                Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled, IsTabStop = false,
+            };
+            card.MaxHeight = Notivelo.Windows.Text.MenuFitRules.MaxHeight(hh);
+        }
+        y = Notivelo.Windows.Text.MenuFitRules.Top(y, height, hh);
         layer = host.Show(card, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(x, y, 0, 0), dim: false);
         card.Loaded += (_, _) => { if (list.Children.OfType<Button>().FirstOrDefault() is { } first) first.Focus(FocusState.Programmatic); };
     }

@@ -34,14 +34,17 @@ internal static class TaskActions
     public static Func<string?>? ShownPage;
 
     /// <summary>A toast with Undo when there is something to take back; the change is then on Undo/Redo too, and <paramref name="again"/> makes it once more.</summary>
-    public static void Say(ShellHost? host, INotesSource src, string text, N.TaskUndo? undo, Func<Task<TaskOutcome>> again)
+    public static void Say(ShellHost? host, INotesSource src, string text, N.TaskUndo? undo, Func<Task<TaskOutcome>> again) =>
+        Say(host, src, text, undo, again, ShownPage?.Invoke());
+
+    private static void Say(ShellHost? host, INotesSource src, string text, N.TaskUndo? undo, Func<Task<TaskOutcome>> again, string? page)
     {
         if (text.Length == 0) return;
         Action? back = null;
         if (undo is not (null or N.TaskUndo.Nothing))
         {
             var token = undo;
-            back = Keep(host, src, async () => token is null ? null : await src.UndoTasks(token), async () =>
+            back = Keep(host, src, page, async () => token is null ? null : await src.UndoTasks(token), async () =>
             {
                 var r = await again();
                 if (!r.Ok) return r.Error;
@@ -54,14 +57,19 @@ internal static class TaskActions
 
     /// <summary>Put a batch change on the Undo of the view in hand; the result is its toast's Undo.</summary>
     public static Action Keep(ShellHost? host, INotesSource src, Func<Task<string?>> back, Func<Task<string?>> again) =>
-        src.KeepTaskStep(ShownPage?.Invoke(), back, again, err => host?.Toast(err, true));
+        Keep(host, src, ShownPage?.Invoke(), back, again);
+
+    private static Action Keep(ShellHost? host, INotesSource src, string? page, Func<Task<string?>> back, Func<Task<string?>> again) =>
+        src.KeepTaskStep(page, back, again, err => host?.Toast(err, true));
 
     /// <summary>Run a task change and say so with Undo.</summary>
     public static async void Run(ShellHost? host, INotesSource src, Func<Task<TaskOutcome>> work, string text)
     {
+        // the view the change was made on, not the one on screen when the server has answered
+        var page = ShownPage?.Invoke();
         var r = await work();
         if (!r.Ok) { host?.Toast(r.Error!, true); return; }
-        Say(host, src, NoteTaskPicks.WithNotes(text, r.Queued, r.Notes), r.Undo, work);
+        Say(host, src, NoteTaskPicks.WithNotes(text, r.Queued, r.Notes), r.Undo, work, page);
     }
 
     /// <summary>Break free from their pages (the notes go onto the tasks).</summary>

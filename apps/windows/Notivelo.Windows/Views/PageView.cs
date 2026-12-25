@@ -715,7 +715,13 @@ internal sealed partial class PageView : ThemedControl
             _gone[id] = true;
             _ui.TryEnqueue(() => _src.DeleteTask(id));
         }
-        public bool Restore(string id) { _gone.TryRemove(id, out _); return _titles.ContainsKey(id) || _src.FindTask(id) is not null; }
+        // Undo of a removed line: the task was sent to the Trash by Delete, so it is brought back from there too (the web's undoTasks)
+        public bool Restore(string id)
+        {
+            var was = _gone.TryRemove(id, out _);
+            if (was) _ui.TryEnqueue(() => _src.RestoreBoxTasks(new[] { id }));
+            return was || _titles.ContainsKey(id) || _src.FindTask(id) is not null;
+        }
         public string? Title(string id) => _gone.ContainsKey(id) ? null : _titles.TryGetValue(id, out var t) ? t : _src.FindTask(id)?.Title;
         public void SetTitle(string id, string title) => _titles[id] = title;
     }

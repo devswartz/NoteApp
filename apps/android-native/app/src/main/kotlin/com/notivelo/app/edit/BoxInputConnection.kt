@@ -23,6 +23,7 @@ class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(vi
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText = view.extracted(request, flags)
 
     override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+        com.notivelo.app.ui.workspace.LockIdle.note()   // typing on the screen keyboard is activity (it never reaches the activity's onUserInteraction)
         // Return or Tab on the software keyboard picks the row of an open `[[` or `@` menu.
         if ((text == "\n" || text == "\t") && !input.composing && view.ownMenuOpen() && view.pickOwnHighlight()) return true
         // ...and on the slash menu's Image, File attachment or Link, the picker or the link editor (Mac audit #23).
@@ -30,7 +31,10 @@ class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(vi
         return input.commitText(text, newCursorPosition)
     }
 
-    override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean = input.setComposingText(text, newCursorPosition)
+    override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+        com.notivelo.app.ui.workspace.LockIdle.note()
+        return input.setComposingText(text, newCursorPosition)
+    }
     override fun setComposingRegion(start: Int, end: Int): Boolean {
         trace("setComposingRegion($start,$end)")
         return input.setComposingRegion(start, end)
@@ -41,6 +45,7 @@ class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(vi
     }
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
         trace("deleteSurroundingText($beforeLength,$afterLength)")
+        com.notivelo.app.ui.workspace.LockIdle.note()
         return input.deleteSurrounding(beforeLength, afterLength)
     }
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =

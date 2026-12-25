@@ -4,14 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import com.notivelo.app.look.parseHex
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +32,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -74,6 +79,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
             onShareNotebook = { id -> pages.close(); actions.unified.openShare(id) },
             followLevel = if (dialog.kind == NodeKind.Notebook) com.notivelo.app.ui.notifications.CatchUpRules.followLevel(state.account.inbox.catchUp.count, state.account.inbox.catchUp.follow, dialog.id) else null,
             onFollow = { id -> pages.close(); actions.account.openFollow(id) },
+            canMoveWorkspace = dialog.kind == NodeKind.Notebook && !state.preview &&
+                NotebookMoveRules.canMove(state.canManage(dialog.id), state.workspaceOfNotebook(dialog.id), state.workspaces),
         )
         is TreeDialog.Create -> NameDialog(
             title = when (dialog.kind) {
@@ -95,6 +102,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         ) { pages.rename(dialog.kind, dialog.id, it) }
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
+        is TreeDialog.MoveNotebook -> MoveNotebookDialog(dialog, TreeRules.nameOf(index, NodeKind.Notebook, dialog.id) ?: return, state, pages)
+        is TreeDialog.MovePages -> MovePagesDialog(dialog, index, state.pages, pages)
         is TreeDialog.SaveTemplate -> SaveTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state.pages, pages)
         is TreeDialog.DefaultTemplate -> DefaultTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         is TreeDialog.NewFromTemplate -> NewFromTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
@@ -158,20 +167,33 @@ private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesSta
 internal fun MenuSurface(title: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val phone = LocalConfiguration.current.screenWidthDp < TABLET_MIN_WIDTH
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().tappable(onClose), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
-            MenuCardBox(title, phone, content)
+        BoxWithConstraints(Modifier.fillMaxSize().tappable(onClose), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
+            // No taller than the room there is (a phone in landscape or split screen): past that the rows scroll.
+            MenuCardBox(title, phone, MenuFit.maxHeight(maxHeight.value, phone).dp, content)
         }
     }
 }
 
-/** The menu's card itself (the dialog's content; the look shots draw it on its own). */
+/** How tall a menu's card may be in the [room] its dialog has (dp): a strip of the scrim stays free to tap the menu shut. */
+internal object MenuFit {
+    const val PHONE_MARGIN = 24f
+    const val TABLET_MARGIN = 16f
+
+    fun maxHeight(room: Float, phone: Boolean): Float = (room - if (phone) PHONE_MARGIN else 2 * TABLET_MARGIN).coerceAtLeast(0f)
+}
+
+/**
+ * The menu's card itself (the dialog's content; the look shots draw it on its own). As tall as its rows, up to [maxHeight]
+ * (none by default): past that the rows scroll under the title, which stays.
+ */
 @Composable
-internal fun MenuCardBox(title: String?, phone: Boolean, content: @Composable () -> Unit) {
+internal fun MenuCardBox(title: String?, phone: Boolean, maxHeight: Dp = Dp.Unspecified, content: @Composable () -> Unit) {
     val p = pal()
     val shape = if (phone) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(12.dp)
     Column(
         Modifier
             .then(if (phone) Modifier.fillMaxWidth() else Modifier.widthIn(max = 280.dp).fillMaxWidth(0.9f))
+            .heightIn(max = maxHeight)
             .tappable { }
             .background(p.bgElevated, shape)
             .border(1.dp, p.border, shape)
@@ -181,7 +203,7 @@ internal fun MenuCardBox(title: String?, phone: Boolean, content: @Composable ()
         if (title != null) {
             WText(title, 12f, p.textMuted, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), weight = 600)
         }
-        content()
+        Column(Modifier.verticalScroll(rememberScrollState())) { content() }
     }
 }
 
@@ -238,9 +260,10 @@ private fun TreeMenu(
     onShareNotebook: (String) -> Unit,
     followLevel: com.notivelo.core.FollowLevel?,
     onFollow: (String) -> Unit,
+    canMoveWorkspace: Boolean,
 ) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
-    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow, canEdit) }
+    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow, canEdit, canMoveWorkspace) }
 }
 
 /**
@@ -259,6 +282,8 @@ internal fun TreeMenuItems(
     followLevel: com.notivelo.core.FollowLevel? = null,
     onFollow: (String) -> Unit = {},
     canEdit: Boolean = true,
+    /** You manage the notebook and have another workspace to move it to: "Move to workspace…" shows. */
+    canMoveWorkspace: Boolean = false,
 ) {
     run {
         when (menu.kind) {
@@ -266,6 +291,7 @@ internal fun TreeMenuItems(
                 if (canEdit) MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
                 if (canManage) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
                 if (canManage) MenuItem("Share…", Ic.userPlus, "menu-share-notebook") { onShareNotebook(menu.id) }
+                if (canMoveWorkspace) MenuItem(NotebookMoveText.MENU, Ic.folderInput, "menu-move-workspace") { pages.open(TreeDialog.MoveNotebook(menu.id)) }
                 // Catch up: only for a notebook you share, with Catch up on (no icons or dots in the tree).
                 if (followLevel != null) MenuItem("Follow…", Ic.bell, "menu-follow") { onFollow(menu.id) }
                 MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Notebook, menu.id)) }
@@ -318,6 +344,9 @@ internal fun TreeMenuItems(
                 if (!locked) MenuItem("Print…", Ic.printer, "menu-print") { pages.printNode(NodeKind.Page, menu.id, true); pages.close() }
                 if (canEdit && !locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
                 if (canEdit) {
+                    // Several pages at once: select mode, then the bar's "Move to…" (Apple's iPad menu).
+                    val selecting = LocalPagePicks.current.selecting
+                    MenuItem(if (selecting) PageSelectRules.MENU_STOP else PageSelectRules.MENU_START, Ic.listChecks, "menu-select-pages") { pages.togglePageSelect(menu.id) }
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                     MenuDivider()
                     MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }

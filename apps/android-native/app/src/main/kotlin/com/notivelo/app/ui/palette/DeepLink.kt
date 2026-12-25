@@ -74,20 +74,29 @@ class DeepLinkFollower(private val actions: ShellActions, private val onNoAccess
         val ws = l.workspaceId
         if (ws != null && ws != s.workspaceId) {
             if (s.workspaces.none { it.id == ws }) { link = null; onNoAccess(); return true }
-            if (!asked) { asked = true; actions.selectWorkspace(ws) }
+            if (!asked) {
+                // A link to a workspace alone opens the place kept for it, before the switch: the notebook a switch shows would be kept in its stead.
+                if (l.target == DeepLink.Target.Notes) {
+                    if (s.tree == null) return false
+                    if (actions.openWorkspacePlace(ws)) { link = null; actions.closeSearch(); return true }
+                }
+                asked = true
+                actions.selectWorkspace(ws)
+            }
             return false
         }
         if (s.tree == null) return false
         link = null
-        follow(l.target)
+        follow(l.target, ws)
         return true
     }
 
-    private fun follow(t: DeepLink.Target) {
+    private fun follow(t: DeepLink.Target, ws: String?) {
         actions.closeSearch()
         when (t) {
             is DeepLink.Target.Page -> actions.openPage(t.id)
-            DeepLink.Target.Notes -> actions.goNotes()
+            // A link to a workspace alone: the place kept for it, else its overview.
+            DeepLink.Target.Notes -> if (ws == null || !actions.openWorkspacePlace(ws)) actions.goNotes()
             is DeepLink.Target.Tasks -> {
                 // The old Calendar link: My Tasks shown as a calendar (the web's fromOldCalendar).
                 if (t.view == "calendar") {

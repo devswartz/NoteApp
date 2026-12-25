@@ -66,6 +66,16 @@ public sealed partial class SampleNotesSource
         return Done();
     }
 
+    public async Task<TreeResult> MovePages(string sectionId, IReadOnlyList<(string Id, int Index)> steps)
+    {
+        foreach (var (id, index) in steps)
+        {
+            var r = await MoveTo(TreeKind.Page, id, "", sectionId, index);
+            if (!r.Ok) return r;
+        }
+        return new TreeResult();
+    }
+
     private NotebookSharesInfo NbSharesOf(string nb) =>
         new(Notebooks.FirstOrDefault(n => n.Id == nb)?.IsPrivate == true, Me, _nbShares.TryGetValue(nb, out var l) ? l.ToList() : new List<string>());
 

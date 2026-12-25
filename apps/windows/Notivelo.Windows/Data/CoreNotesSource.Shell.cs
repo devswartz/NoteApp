@@ -43,6 +43,12 @@ internal sealed partial class CoreNotesSource
         return null;
     });
 
+    public Task<TreeResult> MovePages(string sectionId, IReadOnlyList<(string Id, int Index)> steps) => Queue(c =>
+    {
+        foreach (var (id, index) in steps) c.QueueMovePage(id, sectionId, (uint)Math.Max(0, index));
+        return null;
+    });
+
     private static NotebookSharesInfo Map(N.NotebookShares s) => new(s.Visibility == "private", s.CreatedBy, s.UserIds);
 
     public Task<PageToolResult<NotebookSharesInfo>> LoadNotebookShares(string notebookId) =>

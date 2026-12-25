@@ -30,6 +30,18 @@ internal sealed class ShellHost
     /// <summary>Raised when a sidebar drag starts or ends (the tree and the pages panel are two instances): the empty Favourites group shows or hides.</summary>
     public event Action? PageDragChanged;
     public void RaisePageDragChanged() => PageDragChanged?.Invoke();
+    /// <summary>The pages picked in the page list with Ctrl-click and Shift-click (PageSelectRules; the tree and the pages panel share it). Empty: just the open page.</summary>
+    public PageSelectRules.Selection PageSel { get; private set; } = PageSelectRules.Selection.None;
+    /// <summary>Raised when the picked pages change, so both lists draw them again.</summary>
+    public event Action? PageSelChanged;
+    public void SetPageSel(PageSelectRules.Selection sel)
+    {
+        if (sel.Ids.SequenceEqual(PageSel.Ids) && sel.Anchor == PageSel.Anchor) return;
+        var shown = sel.Ids.Count > 0 || PageSel.Ids.Count > 0;
+        PageSel = sel;
+        if (shown) PageSelChanged?.Invoke();
+    }
+    public void ClearPageSel() => SetPageSel(PageSelectRules.Selection.None);
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
     /// <summary>Catch up: the bell's second tab and the follow levels (never part of the bell's badge or the taskbar badge).</summary>
@@ -241,7 +253,7 @@ internal sealed partial class TreeActions
                 new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
             });
             if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
-            items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title)));
+            items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title, pages: ActingPages(p.Id))));
             AddMoveSteps(items, TreeKind.Page, p.Id);
         }
         items.Add(MenuEntry.Sep());
@@ -398,6 +410,49 @@ internal sealed partial class TreeActions
         if (err is not null) _h.Toast(err, true);
     }
 
+    // ---- several picked pages (PageSelectRules; the web's movePages) ----
+
+    /// <summary>Every page of the notebooks on screen, in tree order.</summary>
+    private List<string> PageOrder() => Sections().SelectMany(x => x.S.Pages.Select(p => p.Id)).ToList();
+
+    /// <summary>The pages a drag of this row, or "Move to…" from its menu, acts on: the picked ones when it is one of several (in tree order), else just it.</summary>
+    internal IReadOnlyList<string> ActingPages(string rowId)
+    {
+        var order = PageOrder();
+        // picked pages that are gone, or were picked in another notebook, are left out
+        string? Home(string id) => SectionOfPage(id) is { } sec ? NotebookOf(sec) : null;
+        var nb = Home(rowId);
+        var sel = PageSelectRules.Keep(_h.PageSel, id => order.Contains(id) && Home(id) == nb && CanEditPage(id));
+        return PageSelectRules.Acting(sel, rowId, order);
+    }
+
+    /// <summary>Where a drop puts several dragged pages: the section and the index among its pages that are not moving (null: last), or null when the drop is
+    /// not allowed (onto one of the dragged pages, or not onto a page or section).</summary>
+    internal (string SectionId, int? Index)? DropPlanPages(IReadOnlyList<string> ids, TreeKind targetKind, string targetId, ShellRules.Zone zone)
+    {
+        if (targetKind == TreeKind.Section) return (targetId, null);
+        if (targetKind != TreeKind.Page || ids.Contains(targetId) || SectionOfPage(targetId) is not { } host) return null;
+        var sibs = PlaceOf(TreeKind.Page, targetId).Siblings.Where(x => !ids.Contains(x)).ToList();
+        return (host, ShellRules.DropIndex(sibs, targetId, zone != ShellRules.Zone.Before));
+    }
+
+    /// <summary>Move several pages into a section, kept together in the order given, at <paramref name="index"/> among its other pages (null: last). The picked
+    /// pages end (the web's movePages).</summary>
+    internal Task<string?> MovePages(IReadOnlyList<string> ids, string sectionId, int? index, Action? ok = null)
+    {
+        var target = Sections().FirstOrDefault(x => x.S.Id == sectionId).S?.Pages.Select(p => p.Id).ToList() ?? new List<string>();
+        var steps = PageSelectRules.Steps(target, ids, index);
+        _h.ClearPageSel();
+        return Run(S.MovePages(sectionId, steps), _ => ok?.Invoke());
+    }
+
+    /// <summary>A drop of several dragged pages in the tree.</summary>
+    public async void DropPages(IReadOnlyList<string> ids, string sectionId, int? index)
+    {
+        var err = await MovePages(ids, sectionId, index);
+        if (err is not null) _h.Toast(err, true);
+    }
+
     /// <summary>A notebook dropped before or after another in the notebook picker (the same move as Move up / Move down, with a place).</summary>
     public void DropNotebook(string dragId, string targetId, bool after)
     {
@@ -486,6 +541,13 @@ internal sealed partial class TreeActions
     public void DeleteDialog(TreeKind kind, string id, string name)
     {
         var what = kind.ToString().ToLowerInvariant();
+        // as the web: only a notebook asks first; a page or section goes to the Trash at once, and the toast's Undo brings it back
+        if (kind != TreeKind.Notebook)
+        {
+            async void Go() { if (await Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))) is { } err) _h.Toast(err, true); }
+            Go();
+            return;
+        }
         Dialogs.Confirm(O, $"Delete {what}?", $"“{name}” moves to the Trash. You can restore it from there for 60 days.", "Delete", true,
             () => Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))));
     }
@@ -500,8 +562,10 @@ internal sealed partial class TreeActions
         if (err is not null) _h.Toast(err, true);
     }
 
-    public void MoveDialog(TreeKind kind, string id, string name, bool copy = false)
+    /// <summary><paramref name="pages"/>: "Move to…" from the row of one of several picked pages moves them all (the title says how many; no Copy to).</summary>
+    public void MoveDialog(TreeKind kind, string id, string name, bool copy = false, IReadOnlyList<string>? pages = null)
     {
+        if (kind == TreeKind.Page && !copy && pages is { Count: > 1 }) { MovePagesDialog(pages); return; }
         var dests = new List<Dialogs.Dest>();
         string? currentSection = Sections().FirstOrDefault(x => kind == TreeKind.Page ? x.S.Pages.Any(p => p.Id == id) : x.S.Id == id).ParentId;
         string? currentPageSection = kind == TreeKind.Page ? Sections().FirstOrDefault(x => x.S.Pages.Any(p => p.Id == id)).S?.Id : null;
@@ -525,5 +589,28 @@ internal sealed partial class TreeActions
             ? d => d.SectionId is { } sid ? Run(S.CopyPageTo(id, sid), _ => _h.Toast("Copied")) : Task.FromResult<string?>(null)
             : null;
         Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copyTo, $"Copy “{name}” to…", startCopying: copy);
+    }
+
+    /// <summary>"Move N pages to…": the sections of every notebook; the one they are all in already is marked as where they are.</summary>
+    private void MovePagesDialog(IReadOnlyList<string> pages)
+    {
+        var homes = pages.Select(SectionOfPage).Distinct().ToList();
+        var home = homes.Count == 1 ? homes[0] : null;
+        var dests = new List<Dialogs.Dest>();
+        void Walk(IEnumerable<Section> list, string nb, int depth)
+        {
+            foreach (var s in list)
+            {
+                dests.Add(new Dialogs.Dest(s.Name, depth, true, nb, s.Id, Current: s.Id == home));
+                Walk(s.Children, nb, depth + 1);
+            }
+        }
+        foreach (var n in S.Notebooks)
+        {
+            dests.Add(new Dialogs.Dest(n.Name, 0, false, n.Id, null));
+            Walk(n.Sections, n.Id, 1);
+        }
+        Dialogs.Pick(O, L10n.PageMenuMovePagesTo(pages.Count), dests,
+            d => d.SectionId is { } sid ? MovePages(pages, sid, null, () => _h.Toast($"{pages.Count} pages moved")) : Task.FromResult<string?>(null));
     }
 }

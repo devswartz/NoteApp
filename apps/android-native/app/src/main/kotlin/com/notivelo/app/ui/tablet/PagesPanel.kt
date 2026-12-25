@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -115,6 +116,11 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
                     }
                 }
                 if (canEdit) {
+                    // Select / Done: pick several pages to move together (Apple's PagesPanel.swift).
+                    val selecting = state.pages.selecting
+                    Box(Modifier.height(24.dp).tappable { actions.pages.togglePageSelect(null) }.padding(horizontal = 6.dp).testTag("pages-select"), contentAlignment = Alignment.Center) {
+                        WText(if (selecting) "Done" else "Select", 13f, p.accent, weight = 500, lineHeight = 1f)
+                    }
                     val newLabel = stringResource(R.string.sidebar_newPage)
                     Box(Modifier.size(24.dp).tappable { actions.pages.newPage(section.id) }.semantics { contentDescription = newLabel }, contentAlignment = Alignment.Center) {
                         LIcon(Ic.filePlus, 15.dp, p.text2)

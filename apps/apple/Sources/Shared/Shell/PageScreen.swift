@@ -53,9 +53,6 @@ struct PageScreen: View {
     /// Whether the page's row is known yet.
     private var metaKnown: Bool { meta != nil }
 
-    /// The locked-page keep-alive runs while this is true.
-    private var keepsLockAlive: Bool { session.locksOpen && meta?.locked == true }
-
     /// Who else is on the page (ids), to end following someone who left.
     private var peopleIds: [String] {
         guard let people = live?.people else { return [] }
@@ -141,15 +138,6 @@ struct PageScreen: View {
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
         // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.
         .onChange(of: metaKnown) { _, known in if known, live == nil { openPage() } }
-        // While a locked page is open, ask the server about once a minute so it stays unlocked.
-        .task(id: keepsLockAlive) {
-            guard session.locksOpen, meta?.locked == true else { return }
-            while !_Concurrency.Task.isCancelled {
-                try? await _Concurrency.Task.sleep(nanoseconds: 60_000_000_000)
-                if _Concurrency.Task.isCancelled { break }
-                session.keepLocksAlive()
-            }
-        }
         .onDisappear { pageGone() }
     }
 

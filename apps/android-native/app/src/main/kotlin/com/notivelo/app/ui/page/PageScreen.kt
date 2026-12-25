@@ -148,7 +148,7 @@ fun PageScreen(
         val media = LocalMedia.current
         val tm = state.taskModel
         val hideDone = meta.id in com.notivelo.app.ui.palette.LocalShellUi.current.hideDoneTasks
-        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview, hideDone) {
+        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview, hideDone, state.tags, state.tagsBy) {
             PageEnv(
                 palette = p, phone = phone,
                 tasks = state.tasks.associateBy { it.id },
@@ -157,6 +157,7 @@ fun PageScreen(
                 today = today, media = media,
                 cut = tm.cut, picked = tm.picks(meta.id).toSet(), pageId = meta.id, taskModel = tm.supported && !state.preview && !meta.locked,
                 selecting = tm.selectMode(meta.id), hideDone = hideDone,
+                tags = (state.tagsBy.values.flatten() + state.tags).distinctBy { it.id },
             )
         }
         // Entering the Task menu's "Select tasks" suspends editing: the box being edited closes (no caret, no selected title, no

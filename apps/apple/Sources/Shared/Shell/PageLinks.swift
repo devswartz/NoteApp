@@ -115,7 +115,8 @@ extension Shell {
                 return true
             }
             session.selectWorkspace(ws)
-            return false
+            // One tree holds every workspace: carry on when it is the open one already.
+            if session.workspaceId != ws { return false }
         }
         guard session.tree != nil else { return false }
         menu = nil
@@ -124,7 +125,10 @@ extension Shell {
         case let .page(id):
             open(page: id)
             if let thread = link.thread { CommentsModel.shared.reveal(thread, pageId: id) }
-        case .notes: route = .notes
+        case .notes:
+            // A link to a workspace alone: the place kept for it (`WorkspaceMemory`), else its overview.
+            if let ws = link.workspaceId, openWorkspacePlace(ws, session) { break }
+            route = .notes
         case let .tasks(view):
             // An old Calendar link (/tasks/calendar): My Tasks shown as a calendar.
             if view == "calendar" {

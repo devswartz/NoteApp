@@ -143,10 +143,10 @@ fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -
     val p = pal()
     val tags = state.tagsIn(workspaceId)
     // Several can be ticked; the field filters the list and, when no tag has that name, offers to create it (the web's TagMenu).
+    // The rules are the core's (TagRules.kt, docs/design/task-tag-picker.md).
     var query by remember { mutableStateOf("") }
-    val q = query.trim().removePrefix("#").trim()
-    val shown = if (q.isEmpty()) tags else tags.filter { it.name.contains(q, ignoreCase = true) }
-    val exact = tags.any { it.name.equals(q, ignoreCase = true) }
+    val shown = TagPickRules.filter(query, tags)
+    val create = if (onCreate != null) TagPickRules.createName(query, tags) else null
     PickerDialog("Tags", onDismiss) {
         if (tags.isNotEmpty() || onCreate != null) {
             val shape = RoundedCornerShape(8.dp)
@@ -157,35 +157,39 @@ fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -
                 cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
-                    val hit = tags.firstOrNull { it.name.equals(q, ignoreCase = true) } ?: shown.singleOrNull()
-                    if (hit != null) {
-                        if (hit.id !in current) onChange(current + hit.id)
-                        query = ""
-                    } else if (q.isNotEmpty() && onCreate != null) {
-                        onCreate(q)
-                        query = ""
+                    // Enter: the tag with exactly this name is ticked or unticked; no such tag: it is created.
+                    when (val e = TagPickRules.enter(query, tags)) {
+                        is TagEnterDo.Toggle -> {
+                            onChange(if (e.tagId in current) current - e.tagId else current + e.tagId)
+                            query = ""
+                        }
+                        is TagEnterDo.Create -> if (onCreate != null) {
+                            onCreate(e.name)
+                            query = ""
+                        }
+                        TagEnterDo.Nothing -> {}
                     }
                 }),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("tag-filter")
                     .background(p.bgSubtle, shape).border(1.dp, p.border, shape).padding(horizontal = 10.dp, vertical = 9.dp),
                 decorationBox = { inner ->
                     Box {
-                        if (query.isEmpty()) WText(if (onCreate != null) "Filter or create a tag" else "Filter tags", 15f, p.textPlaceholder, lineHeight = 1.3f)
+                        if (query.isEmpty()) WText(if (onCreate != null) "Find or create a tag…" else "Find a tag…", 15f, p.textPlaceholder, lineHeight = 1.3f)
                         inner()
                     }
                 },
             )
         }
-        if (tags.isEmpty() && q.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
+        if (tags.isEmpty() && create == null) WText(if (onCreate != null) "No tags yet. Type a name to create one." else "No tags yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
         for (t in shown) {
             val on = t.id in current
             PickerRow(t.name, on, { onChange(if (on) current - t.id else current + t.id) }) {
                 Box(Modifier.size(9.dp).background(parseHex(t.color), CircleShape))
             }
         }
-        if (onCreate != null && q.isNotEmpty() && !exact) {
-            PickerRow("Create “$q”", false, {
-                onCreate(q)
+        if (onCreate != null && create != null) {
+            PickerRow("Create tag “$create”", false, {
+                onCreate(create)
                 query = ""
             }) { LIcon(Ic.plus, 16.dp, p.text2) }
         }

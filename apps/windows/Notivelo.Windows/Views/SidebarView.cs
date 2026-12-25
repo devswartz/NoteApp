@@ -50,9 +50,9 @@ internal sealed class SidebarView : ThemedControl
         get => _host;
         set
         {
-            if (_host is not null) _host.PageDragChanged -= ShowPinHint;
+            if (_host is not null) { _host.PageDragChanged -= ShowPinHint; _host.PageSelChanged -= Rebuild; }
             _host = value;
-            if (_host is not null) _host.PageDragChanged += ShowPinHint;
+            if (_host is not null) { _host.PageDragChanged += ShowPinHint; _host.PageSelChanged += Rebuild; }
         }
     }
     /// <summary>The empty Favourites group ("Drop a page here to pin it"): built when nothing is pinned, shown only while a page is dragged.</summary>
@@ -88,16 +88,23 @@ internal sealed class SidebarView : ThemedControl
 
     // ---- row helper -------------------------------------------------------------------------------------------
 
-    private Border Row(double height, double radius, bool selected, Action? click, UIElement content, Thickness padding)
+    /// <summary><paramref name="picked"/>: one of several picked pages (the web's .sb-row.is-multi): the soft accent fill with an accent line on its left edge.</summary>
+    private Border Row(double height, double radius, bool selected, Action? click, UIElement content, Thickness padding, bool picked = false)
     {
         var normal = new SolidColorBrush(Colors.Transparent);
         var hover = B("BgHover");
         var row = new Border
         {
             Height = height, CornerRadius = new CornerRadius(radius), Padding = padding,
-            Background = selected ? B("BgActive") : normal, Child = content,
+            Background = picked ? B("AccentSoft") : selected ? B("BgActive") : normal, Child = content,
         };
-        if (!selected)
+        if (picked)
+        {
+            row.BorderBrush = B("Accent");
+            row.BorderThickness = new Thickness(2, 0, 0, 0);
+            row.Padding = new Thickness(Math.Max(0, padding.Left - 2), padding.Top, padding.Right, padding.Bottom);
+        }
+        else if (!selected)
         {
             row.PointerEntered += (_, _) => row.Background = hover;
             row.PointerExited += (_, _) => row.Background = normal;
@@ -154,6 +161,7 @@ internal sealed class SidebarView : ThemedControl
             case VirtualKey.Right when t.SectionId is { } sid && t.Expanded == false: e.Handled = true; Fold(sid, false, t.Key); break;
             case VirtualKey.Left when t.SectionId is { } sid && t.Expanded == true: e.Handled = true; Fold(sid, true, t.Key); break;
             case VirtualKey.Left when t.ParentRow is { } p: e.Handled = true; p.Focus(FocusState.Keyboard); break;
+            case VirtualKey.Escape when Host is { PageSel.Ids.Count: > 0 } h: e.Handled = true; _focusKey = t.Key; h.ClearPageSel(); FocusRow(t.Key); break;
         }
     }
 
@@ -172,20 +180,25 @@ internal sealed class SidebarView : ThemedControl
     // The drag is shared by the tree and the pages panel (two instances), so a page from the panel drops on a section of the tree.
 
     private static (TreeKind Kind, string Id, bool Favourite)? _drag;
+    /// <summary>The drag is of several picked pages (PageSelectRules.Acting, in tree order): they all move. Null: just <see cref="_drag"/>'s.</summary>
+    private static IReadOnlyList<string>? _dragPages;
     private Border? _hot;
     private Brush? _hotBg;
+    private Brush? _hotEdge;
+    private Thickness _hotEdgeWidth;
 
     private void ClearHot()
     {
         if (_hot is null) return;
-        _hot.BorderThickness = new Thickness(0);
+        _hot.BorderThickness = _hotEdgeWidth;   // a picked page's row has an edge of its own
+        _hot.BorderBrush = _hotEdge;
         if (_hotBg is not null) _hot.Background = _hotBg;
-        _hot = null; _hotBg = null;
+        _hot = null; _hotBg = null; _hotEdge = null;
     }
 
     private void ShowHot(Border row, ShellRules.Zone zone)
     {
-        if (!ReferenceEquals(_hot, row)) { ClearHot(); _hot = row; _hotBg = row.Background; }
+        if (!ReferenceEquals(_hot, row)) { ClearHot(); _hot = row; _hotBg = row.Background; _hotEdge = row.BorderBrush; _hotEdgeWidth = row.BorderThickness; }
         row.BorderBrush = B("Accent");
         switch (zone)
         {
@@ -202,12 +215,13 @@ internal sealed class SidebarView : ThemedControl
         row.DragStarting += (_, e) =>
         {
             _drag = (kind, id, favourite);
+            _dragPages = kind == TreeKind.Page && !favourite && Host?.Tree.ActingPages(id) is { Count: > 1 } several ? several : null;
             e.Data.SetText("notivelo:" + kind.ToString().ToLowerInvariant() + ":" + id);
             e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
             // one turn later (as the web): the hint pushes the tree down, which must not happen while the drag is still starting
             DispatcherQueue.TryEnqueue(() => Host?.RaisePageDragChanged());
         };
-        row.DropCompleted += (_, _) => { _drag = null; ClearHot(); Host?.RaisePageDragChanged(); };
+        row.DropCompleted += (_, _) => { _drag = null; _dragPages = null; ClearHot(); Host?.RaisePageDragChanged(); };
     }
 
     private static bool PinHintWanted() => _drag is { } d && Left9Rules.OffersPinHint(d.Kind == TreeKind.Page, d.Favourite);
@@ -232,7 +246,9 @@ internal sealed class SidebarView : ThemedControl
         {
             if (Where(e) is not { } zone) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; if (ReferenceEquals(_hot, row)) ClearHot(); return; }
             e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
-            e.DragUIOverride.IsCaptionVisible = false;
+            // several pages: "3 pages" by the pointer (the web's drag badge)
+            e.DragUIOverride.IsCaptionVisible = _dragPages is not null;
+            if (_dragPages is { } several) e.DragUIOverride.Caption = PageSelectRules.Badge(several.Count);
             ShowHot(row, zone);
             e.Handled = true;
         };
@@ -244,6 +260,7 @@ internal sealed class SidebarView : ThemedControl
             ClearHot(); _drag = null;
             e.Handled = true;
             if (zone is { } z && d is { } dd) drop(dd, z);
+            _dragPages = null;
             Host?.RaisePageDragChanged();
         };
     }
@@ -254,13 +271,22 @@ internal sealed class SidebarView : ThemedControl
         if (!_canEdit || Host is null) return;
         (string, string?, int?)? Plan((TreeKind Kind, string Id, bool Favourite) d, ShellRules.Zone zone)
         {
-            if (Host is null) return null;
+            if (Host is null || !Left9Rules.MovesInTree(d.Favourite)) return null;
             if (d.Kind == TreeKind.Page && kind == TreeKind.Section) zone = ShellRules.Zone.Into;   // a page can only go into a section
+            // several picked pages: not onto one of them; the index is among the pages that stay
+            if (d.Kind == TreeKind.Page && _dragPages is { } several) return Host.Tree.DropPlanPages(several, kind, id, zone) is { } m ? ("", m.SectionId, m.Index) : null;
             return Host.Tree.DropPlan(d.Kind, d.Id, kind, id, zone) is { } p ? (p.NotebookId, p.ParentId, p.Index) : null;
         }
         DropOn(row, kind == TreeKind.Section, (d, z) => Plan(d, z) is not null, (d, z) =>
         {
             if (Plan(d, z) is not { } p) return;
+            if (d.Kind == TreeKind.Page && _dragPages is { } several && p.Item2 is { } to)
+            {
+                // the open page among them: the panes stay on the section it came from
+                if (SelectedPageId is { } open && several.Contains(open) && Left9Rules.KeepSection(open, open, Left9Rules.SectionOfPage(_source.Notebooks, open), to) is { } kept) SectionKept?.Invoke(kept);
+                Host!.Tree.DropPages(several, to, p.Item3);
+                return;
+            }
             if (d.Kind == TreeKind.Page && Left9Rules.KeepSection(d.Id, SelectedPageId, Left9Rules.SectionOfPage(_source.Notebooks, d.Id), p.Item2) is { } from) SectionKept?.Invoke(from);
             Host!.Tree.Drop(d.Kind, d.Id, p.Item1, p.Item2, p.Item3);
         });
@@ -710,6 +736,9 @@ internal sealed class SidebarView : ThemedControl
     {
         var selected = p.Id == SelectedPageId;
         var fav = idPrefix == "fav-row-";
+        // Ctrl-click and Shift-click pick several pages (editors, in the page list: not the Favourites or Recent rows)
+        var picks = _canEdit && Host is not null && idPrefix == "page-row-";
+        var picked = picks && Host!.PageSel.Has(p.Id);
         var g = Cols(Px(14), Star, Auto, Auto);
         g.ColumnSpacing = 6;
         g.Children.Add(PageGlyph(p.Emoji, selected));
@@ -730,9 +759,10 @@ internal sealed class SidebarView : ThemedControl
             Grid.SetColumn(c, 2);
             g.Children.Add(c);
         }
-        var row = Row(28, 6, selected, () => PageSelected?.Invoke(p.Id), g, new Thickness(lead ?? 6 + 14 * (depth + 1) + 20, 0, 4, 0));
+        var row = Row(28, 6, selected, () => { if (!picks || !PickPage(p.Id, idPrefix + p.Id)) PageSelected?.Invoke(p.Id); }, g, new Thickness(lead ?? 6 + 14 * (depth + 1) + 20, 0, 4, 0), picked);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, idPrefix + p.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, p.Title);
+        if (picked) Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(row, "selected");
         if (Host is not null)
         {
             if (fav) { Draggable(row, TreeKind.Page, p.Id, favourite: true); FavouriteTarget(row, p.Id); }
@@ -749,7 +779,22 @@ internal sealed class SidebarView : ThemedControl
             row.PointerExited += (_, _) => more.Opacity = selected ? 1 : 0;
             row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.PageMenu(null, p, e.GetPosition(null)); };
         }
-        return Focusable(row, idPrefix + p.Id, () => PageSelected?.Invoke(p.Id), p.Title.Length == 0 ? "Untitled" : p.Title, parent);
+        return Focusable(row, idPrefix + p.Id, () => { Host?.ClearPageSel(); PageSelected?.Invoke(p.Id); }, p.Title.Length == 0 ? "Untitled" : p.Title, parent);
+    }
+
+    /// <summary>A click on a page row of the page list (the web's selectPageClick): with Ctrl it adds or removes the page, with Shift it picks the range from the
+    /// anchor (the rows of this list, top to bottom); the row takes the keyboard, so Escape ends it. A plain click ends the picking and is not handled here.</summary>
+    private bool PickPage(string id, string rowKey)
+    {
+        if (Host is not { } h) return false;
+        static bool Down(VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift);
+        if (!ctrl && !shift) { h.ClearPageSel(); return false; }
+        var visible = _rows.Where(r => r.Key.StartsWith("page-row-", StringComparison.Ordinal)).Select(r => r.Key["page-row-".Length..]).ToList();
+        _focusKey = rowKey;
+        h.SetPageSel(shift ? PageSelectRules.Range(h.PageSel, id, SelectedPageId, visible) : PageSelectRules.Toggle(h.PageSel, id, SelectedPageId));
+        FocusRow(rowKey);
+        return true;
     }
 
     // ---- the pages panel (the web's NotesPanel PagesPanel, Apple's PagesPanel) ----------------------------------------------------------------------

@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: linux-uno-spike-draw-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   draw:
     # Hosted runners: only on the spike's own branch (its push or a dispatch there). Once the repo is private every other ref

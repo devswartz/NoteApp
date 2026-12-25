@@ -50,7 +50,7 @@ enum NavMemory {
     /// Whose memory was written last: launch reopens that person's place before the session says who is signed in.
     static let lastUserKey = "noteapp.navUser"
     /// Every key this file writes (cleared when the account is deleted).
-    static let allKeys = [areaKey, notesKey, notebookPagesKey, areaByUserKey, notesByUserKey, notebookPagesByUserKey, lastUserKey, TaskViewMemory.key, TaskViewMemory.byUserKey]
+    static let allKeys = [areaKey, notesKey, notebookPagesKey, areaByUserKey, notesByUserKey, notebookPagesByUserKey, lastUserKey, WorkspaceMemory.key, TaskViewMemory.key, TaskViewMemory.byUserKey]
 
     /// Off in corpus mode (look shots and UI tests start where their state says).
     static var enabled: Bool { !UserDefaults.standard.bool(forKey: "previewSignedIn") }
@@ -267,7 +267,9 @@ extension Shell {
             if tree.pages.contains(where: { $0.id == id }) {
                 if let ws = session.workspaceOf(page: id) { session.focusWorkspace(ws) }
             } else if !session.sharedPages.contains(where: { $0.id == id }) {
+                // The page is gone: the section it was in, else its notebook (`WorkspaceMemory`), else the overview.
                 route = .notes
+                if let ws = WorkspaceMemory.workspace(keeping: id, session) { openWorkspacePlace(ws, session) }
             }
         case let .section(id):
             if tree.sections.contains(where: { $0.id == id }) {
@@ -280,6 +282,94 @@ extension Shell {
         }
         if let nb = phoneNotebook, !tree.notebooks.contains(where: { $0.id == nb }) { phoneNotebook = nil }
         if let nb = notebookId, !tree.notebooks.contains(where: { $0.id == nb }) { notebookId = nil }
+    }
+}
+
+/// The place last visited in each workspace, per person, on this device (docs/design/remember-page-per-workspace.md; the
+/// web's `wsMemory.ts`). The rules and the stored JSON are the core's (`ws_memory.rs`), the same on every platform. A link to
+/// a workspace alone opens the place kept for it, and a page that is gone at launch falls back to its section, then its
+/// notebook. Picking a notebook, Back and Forward and links to a page are not changed by this.
+enum WorkspaceMemory {
+    static let key = "noteapp.wsMemory"
+
+    /// Keep the Notes place that just opened for its workspace (only a change is written).
+    static func record(_ route: Shell.Route, notebook: String?, session: SessionModel) {
+        guard NavMemory.enabled, let user = session.user?.id, let tree = session.tree else { return }
+        var nb: String?
+        var sec: String?
+        let path: (String) -> String
+        switch route {
+        case let .page(id):
+            guard let page = tree.pages.first(where: { $0.id == id }) else { return }
+            sec = page.sectionId
+            nb = tree.sections.first(where: { $0.id == page.sectionId })?.notebookId
+            path = { wsPagePath(workspaceId: $0, pageId: id) }
+        case let .section(id):
+            guard let section = tree.sections.first(where: { $0.id == id }) else { return }
+            sec = id
+            nb = section.notebookId
+            path = { wsNotesPath(workspaceId: $0, sectionId: id, notebookId: nil) }
+        case .notes:
+            guard let notebook else { return }
+            nb = notebook
+            path = { wsNotesPath(workspaceId: $0, sectionId: nil, notebookId: notebook) }
+        default:
+            return
+        }
+        guard let ws = session.workspaceOf(notebook: nb) else { return }
+        let d = UserDefaults.standard
+        let patch = WsMemory(view: "notes", notes: path(ws), tasks: nil, nb: nb, sec: sec)
+        if let json = wsMemoryPatch(allJson: d.string(forKey: key) ?? "", key: wsMemoryKey(userId: user, workspaceId: ws), patch: patch) {
+            d.set(json, forKey: key)
+        }
+    }
+
+    private static func memory(_ ws: String, _ session: SessionModel) -> WsMemory? {
+        guard NavMemory.enabled, let user = session.user?.id else { return nil }
+        return wsMemoryLoad(allJson: UserDefaults.standard.string(forKey: key) ?? "", key: wsMemoryKey(userId: user, workspaceId: ws))
+    }
+
+    /// Where Notes opens in a workspace: the place kept for it while it is still there, else that page's section, else its
+    /// notebook; nil when nothing is kept, all of it is gone, or the tree is not known yet.
+    static func target(workspace ws: String, _ session: SessionModel) -> NotesTarget? {
+        guard let mem = memory(ws, session), let tree = session.tree else { return nil }
+        let notebooks = Set(tree.notebooks.map(\.id).filter { session.workspaceOf(notebook: $0) == ws })
+        let sections = Set(tree.sections.filter { notebooks.contains($0.notebookId) }.map(\.id))
+        let pages = tree.pages.filter { sections.contains($0.sectionId) }.map(\.id)
+        return wsMemoryResolveNotes(mem: mem, workspaceId: ws, has: WsExistence(pages: pages, sections: Array(sections), notebooks: Array(notebooks)))
+    }
+
+    /// The workspace whose kept place is this page (nil: none).
+    static func workspace(keeping page: String, _ session: SessionModel) -> String? {
+        session.workspaces.map(\.id).first { ws in
+            guard let path = memory(ws, session)?.notes else { return false }
+            return wsPathPage(path: path) == page
+        }
+    }
+}
+
+extension Shell {
+    /// Open the place kept for a workspace (a link to the workspace alone). False: nothing is kept for it. A notebook opens
+    /// as when it is picked, so on a phone it shows its sections.
+    @discardableResult
+    func openWorkspacePlace(_ ws: String, _ session: SessionModel) -> Bool {
+        guard let to = WorkspaceMemory.target(workspace: ws, session) else { return false }
+        switch to {
+        case let .path(path):
+            let query = URLComponents(string: path)?.queryItems
+            if let page = wsPathPage(path: path) {
+                open(page: page)
+            } else if let sec = query?.first(where: { $0.name == "sec" })?.value {
+                route = .section(sec)
+            } else if let nb = query?.first(where: { $0.name == "nb" })?.value {
+                openNotebook(nb, session, phone: phoneLayout)
+            } else {
+                return false
+            }
+        case let .section(id): route = .section(id)
+        case let .notebook(id): openNotebook(id, session, phone: phoneLayout)
+        }
+        return true
     }
 }
 

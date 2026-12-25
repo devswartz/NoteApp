@@ -29,4 +29,21 @@ class HiddenTasksTest {
     @Test fun aTaskNotKnownHereNeitherHidesNorKeeps() {
         assertEquals(setOf("d1"), hidden(task("x1"), task("d1", task("x2"))))
     }
+
+    // Tab on a task (the core's Tab, #497 and #514). The box being typed in draws every task line, completed ones too (BoxTextView
+    // has no hidden lines, so the editor is told of none): the task above the caret is always on screen. When that task is a
+    // completed one, the page afterwards still shows both.
+    @Test fun aTaskTabbedUnderACompletedTaskStaysOnThePageWithIt() {
+        // Before: d1 is hidden, o1 follows it. After Tab on o1: o1 is under d1.
+        assertEquals(setOf("d1"), hidden(task("d1"), task("o1")))
+        assertEquals(emptySet<String>(), hidden(task("d1", task("o1"))))
+        // The same below a completed subtask: every task above the open one stays, a completed sibling is still hidden.
+        assertEquals(setOf("d3"), hidden(task("o0", task("d1", task("d2", task("o1"))), task("d3"))))
+    }
+
+    @Test fun aNoteLineTabbedUnderACompletedTaskIsHiddenWithItOnlyWhenNoOpenTaskIsThere() {
+        // Notes carry no state: a completed task with only notes under it is hidden as one.
+        assertEquals(setOf("d1"), hidden(task("d1", block(NodeKind.Paragraph), block(NodeKind.BulletList, block(NodeKind.ListItem)))))
+        assertEquals(emptySet<String>(), hidden(task("d1", block(NodeKind.Paragraph), task("o1"))))
+    }
 }

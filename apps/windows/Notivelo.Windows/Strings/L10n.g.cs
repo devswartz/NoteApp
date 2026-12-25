@@ -221,6 +221,7 @@ public static class L10n
     public static string PageMenuCopyTo => Get("pageMenu_copyTo", "Copy to…");
     public static string PageMenuImportPdf => Get("pageMenu_importPdf", "Import PDF…");
     public static string PageMenuLockNow => Get("pageMenu_lockNow", "Lock now");
+    public static string PageMenuMovePagesTo(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("pageMenu_movePagesTo", "Move {0} pages to…"), count);
     public static string PageMenuMoveTo => Get("pageMenu_moveTo", "Move to…");
     public static string PageMenuPrintPageColour => Get("pageMenu_printPageColour", "Print page colour");
     public static string PageMenuRemoveLock => Get("pageMenu_removeLock", "Remove lock…");
@@ -389,6 +390,7 @@ public static class L10n
     public static string TaskDetailPlaceOnPage => Get("taskDetail_placeOnPage", "Place on page…");
     public static string TaskDetailPromote => Get("taskDetail_promote", "Promote to a task");
     public static string TaskDetailSetTime => Get("taskDetail_setTime", "Set time");
+    public static string TaskLineTags(object tags) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskLine_tags", "Tags: {0}"), tags);
     public static string TaskRowAddTags => Get("taskRow_addTags", "Add tags");
     public static string TaskRowAssign => Get("taskRow_assign", "Assign");
     public static string TaskRowAssignedNamed(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_assignedNamed", "Assigned: {0}"), name);

@@ -5,13 +5,15 @@ using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Data;
 using Notivelo.Windows.Text;
 using VirtualKey = Windows.System.VirtualKey;
+using N = Notivelo.Native;
 
 namespace Notivelo.Windows.Controls;
 
 /// <summary>A task line's title edited in place (the web's TaskRef title input; Apple's title field): a plain press on the title puts the caret where
 /// it was pressed, in that one press, and the title is typed in a field over the line in the same font and place, so the text doesn't move (Devon,
 /// 1.99.615: a click on a title selected the task line instead). Selecting a task line is its circle with Ctrl/Shift, the line menu, or select mode.
-/// Enter or leaving the field saves the title; Escape puts it back.</summary>
+/// Leaving the field saves the title; Escape puts it back. Enter saves it and starts the next task under it with the same settings (the web's
+/// taskEnter.ts, the Mac's title field).</summary>
 internal sealed partial class BoxTextView
 {
     /// <summary>The task whose title is being typed in, its text so far and the caret in it (kept while the box is drawn again).</summary>
@@ -123,7 +125,7 @@ internal sealed partial class BoxTextView
         tb.SelectionChanged += (_, _) => { if (_titleBox == tb) _titleEditCaret = tb.SelectionStart; };
         tb.KeyDown += (_, e) =>
         {
-            if (e.Key == VirtualKey.Enter) { e.Handled = true; FinishTitleEdit(taskId, save: true, refocus: true); }
+            if (e.Key == VirtualKey.Enter) { e.Handled = true; TitleEnter(taskId); }
             else if (e.Key == VirtualKey.Escape) { e.Handled = true; FinishTitleEdit(taskId, save: false, refocus: true); }
         };
         tb.LostFocus += (_, _) => tb.DispatcherQueue.TryEnqueue(() =>
@@ -168,7 +170,44 @@ internal sealed partial class BoxTextView
         _titleBox = null;
         var before = _source.FindTask(taskId)?.Title ?? "";
         if (save && text.Trim().Length > 0 && text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
+        // a title the engine focused (the task Enter made): the keyboard goes back to the box's text with the field, so typing isn't sent to the closed title
+        try { if (_session.State() is { FocusTaskId: { } f, Selection: N.EditorSelection.Text sel } && f == taskId) _session.SetSelection(sel.Anchor, sel.Head); }
+        catch (Exception ex) { Log("title focus", ex); }
         Relaid();
         if (refocus) Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Enter in the title field: the title is saved and the engine's Enter on a task title makes the next task line (a first subtask when the
+    /// task shows notes or subtasks, else the line after it) with the settings of this one (assignee, tags, team, priority, due: <see cref="SendTaskCopies"/>);
+    /// the field moves to the new, empty title. With the field empty it only closes, as before: the title is kept and no task is made.</summary>
+    private void TitleEnter(string taskId)
+    {
+        if (_titleEditId != taskId) return;
+        var text = _titleEditText;
+        if (text.Trim().Length == 0 || !Interactive) { FinishTitleEdit(taskId, save: true, refocus: true); return; }
+        _titleEditId = null;
+        _titleBox = null;
+        var before = _source.FindTask(taskId)?.Title ?? "";
+        if (text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
+        string? made = null;
+        try
+        {
+            if (_composing || _r?.View.Marked is not null) { _session.FinishComposition(); _composing = false; _ime.Clear(); }
+            made = TitleEnterRules.NextTask(_session, taskId, text);
+        }
+        catch (Exception ex) { Log("title enter", ex); }
+        if (made is null)
+        {
+            Relaid();
+            Focus(FocusState.Programmatic);
+            return;
+        }
+        // the new task reaches the task list a moment later (its create is queued): its line then draws with the field in it, which takes the
+        // keyboard. Until then the box holds it, so it doesn't land on whatever control comes next.
+        _titleEditId = made;
+        _titleEditText = "";
+        _titleEditCaret = 0;
+        Relaid();
+        Focus(FocusState.Programmatic);
     }
 }

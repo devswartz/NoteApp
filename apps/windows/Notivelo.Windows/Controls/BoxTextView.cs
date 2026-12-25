@@ -148,6 +148,21 @@ internal sealed partial class BoxTextView : UserControl
         try { RenderCore(); } catch (Exception e) { Log("render", e); }
     }
 
+    /// <summary>Enter on a task line made a new task: it takes the settings of the one above it (assignee, tags, priority, due...), as on the web and the Mac.
+    /// The session names the pairs; they are sent after the queued create of the new task (the same queue, so in order).</summary>
+    private void SendTaskCopies()
+    {
+        try
+        {
+            foreach (var c in _session.TakeTaskCopies())
+            {
+                var (from, to) = (c.From, c.To);
+                DispatcherQueue.TryEnqueue(() => _source.CopyTaskSettings(from, to));
+            }
+        }
+        catch (Exception e) { Log("task copies", e); }
+    }
+
     private void RenderCore()
     {
         Trace("render w=" + _width);
@@ -157,7 +172,7 @@ internal sealed partial class BoxTextView : UserControl
         catch { return; }
         var prev = _r;
         _r = r;
-        if (prev is null || prev.Revision != r.Revision) RefreshPicks();
+        if (prev is null || prev.Revision != r.Revision) { RefreshPicks(); SendTaskCopies(); }
         _dark = ActualTheme == ElementTheme.Dark;
         if (r.TextRevision != _textRev)
         {

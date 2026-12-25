@@ -1403,6 +1403,7 @@ final class BoxTextView: UIView, UITextInput {
     var hasText: Bool { text.length > 0 }
 
     func insertText(_ s: String) {
+        LockIdleWatch.note()   // typing keeps unlocked locked pages unlocked (the screen keyboard's touches are not in our windows)
         // Return or Tab on the software keyboard picks the row of an open `[[` or `@` menu.
         if (s == "\n" || s == "\t") && ownMenuOpen && marked == nil {
             pickMenuRow(menuHighlight)
@@ -1435,6 +1436,7 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     func deleteBackward() {
+        LockIdleWatch.note()
         if PagePicks.handle("Backspace", in: self) { return }
         engine(fromProtocol: true) { _ = $0.key(chord: "Backspace") }
     }
@@ -1828,6 +1830,7 @@ final class BoxTextView: UIView, UITextInput {
     /// Alt chords go to `key()`; what the engine doesn't take goes on to UIKit (arrows move the
     /// caret there). Plain Return, Tab and Backspace come through `insertText` / `deleteBackward`.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        LockIdleWatch.note()
         guard editor != nil, isFirstResponder, marked == nil else {
             super.pressesBegan(presses, with: event)
             return

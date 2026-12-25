@@ -18,8 +18,22 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/rewrite.yml'
+  # Pull requests: only when something this suite can depend on changes (wider than the push list: all of src/ and the
+  # build configuration). A native-only pull request (apps/, crates/, docs/) starts no run at all; this is not a required check.
   pull_request:
     branches: ['rewrite/**']
+    paths:
+      - 'tests/editor/**'
+      - 'tests/contracts/**'
+      - 'tests/helpers/**'
+      - 'scripts/check-task-cases.mjs'
+      - 'src/**'
+      - 'shared/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - '.github/workflows/rewrite.yml'
   workflow_dispatch:
 
 permissions:
