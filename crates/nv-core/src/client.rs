@@ -400,6 +400,8 @@ pub struct Core {
     pub(crate) maybe_unlocked: AtomicBool,
     /// Local-first sync of tree and tasks (M7, `feed.rs`).
     pub(crate) feed: crate::feed::FeedState,
+    /// The live pages the app has open (`prepare_sign_out` asks them what only memory holds).
+    open_pages: Mutex<Vec<std::sync::Weak<LivePage>>>,
 }
 
 impl Core {
@@ -417,6 +419,7 @@ impl Core {
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
             feed: Default::default(),
+            open_pages: Default::default(),
         })
     }
 
@@ -515,7 +518,7 @@ impl Core {
         forbidden: Arc<AtomicBool>,
         live: LiveDoc,
     ) -> Arc<LivePage> {
-        Arc::new(LivePage {
+        let page = Arc::new(LivePage {
             page_id,
             me: self.user(),
             doc,
@@ -528,7 +531,28 @@ impl Core {
             ink_model: Mutex::new(None),
             page_undo: Default::default(),
             presence: Default::default(),
-        })
+        });
+        let mut open = self.open_pages.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain(|p| p.strong_count() > 0);
+        open.push(Arc::downgrade(&page));
+        page
+    }
+
+    /// Open pages with edits the server hasn't confirmed and this device can't keep (an
+    /// unlocked locked page, or no store): signing out loses them.
+    pub(crate) fn unkept_pages(&self) -> Vec<String> {
+        let open: Vec<Arc<LivePage>> = {
+            let mut open = self.open_pages.lock().unwrap_or_else(|e| e.into_inner());
+            open.retain(|p| p.strong_count() > 0);
+            open.iter().filter_map(|p| p.upgrade()).collect()
+        };
+        let mut pages = Vec::new();
+        for p in open {
+            if p.unkept_updates() > 0 && !pages.contains(&p.page_id) {
+                pages.push(p.page_id.clone());
+            }
+        }
+        pages
     }
 
     pub(crate) fn signed_in(&self, s: nv_api::AuthSession) -> SignedIn {
@@ -619,6 +643,7 @@ impl Core {
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
             feed: Default::default(),
+            open_pages: Default::default(),
         })
     }
 
@@ -635,6 +660,7 @@ impl Core {
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
             feed: Default::default(),
+            open_pages: Default::default(),
         })
     }
 
@@ -716,22 +742,36 @@ impl Core {
 
     /// Before `sign_out`: try to send what is waiting, for at most `max_ms`, and answer what still
     /// isn't sent. When `total` isn't 0, warn before signing out ("You have N unsynced changes");
-    /// `sign_out` keeps them for this account. Returns at once when nothing is waiting. Blocks.
+    /// `sign_out` keeps them for this account, except those of `unkept_pages` (edits on an
+    /// unlocked locked page are in memory only): for those, say that they will be lost. Call it
+    /// with the pages still open: an open page sends its own edits, and this waits while it
+    /// can. Returns at once when nothing is waiting. Blocks.
     pub fn prepare_sign_out(self: Arc<Self>, max_ms: u32) -> crate::feed::PendingChanges {
         let waiting = self.pending_changes();
-        if waiting.total == 0 {
+        let unkept = self.unkept_pages();
+        if waiting.total == 0 && unkept.is_empty() {
             return waiting;
         }
         let end = Instant::now() + Duration::from_millis(max_ms as u64);
-        // On its own thread: a request may take longer than this may wait.
-        let (done, finished) = std::sync::mpsc::channel();
-        let core = self.clone();
-        std::thread::spawn(move || {
-            core.send_waiting(end);
-            let _ = done.send(());
-        });
-        let _ = finished.recv_timeout(end.saturating_duration_since(Instant::now()));
-        self.pending_changes()
+        if waiting.total > 0 {
+            // On its own thread: a request may take longer than this may wait.
+            let (done, finished) = std::sync::mpsc::channel();
+            let core = self.clone();
+            std::thread::spawn(move || {
+                core.send_waiting(end);
+                let _ = done.send(());
+            });
+            let _ = finished.recv_timeout(end.saturating_duration_since(Instant::now()));
+        }
+        // Edits only memory holds go out on their page's own connection: wait for the server's
+        // receipt while it can be reached.
+        while Instant::now() < end && !self.is_offline() && !self.unkept_pages().is_empty() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut left = self.pending_changes();
+        left.unkept_pages = self.unkept_pages();
+        left.total += left.unkept_pages.len() as u32;
+        left
     }
 
     /// Sign out here, revoke the session on the server, and clear the on-device store. Changes the
@@ -1376,6 +1416,7 @@ impl LivePage {
     }
 
     /// Local edits the server hasn't confirmed yet (0 when everything is on the server).
+    /// `Core::prepare_sign_out` says which of them this device can't keep.
     pub fn unsent_updates(&self) -> u32 {
         self.live
             .lock()
@@ -1395,6 +1436,30 @@ impl LivePage {
             if !self.forbidden.load(Ordering::SeqCst) {
                 save_page(&self.store, &self.page_id, &self.doc);
             }
+        }
+    }
+}
+
+impl LivePage {
+    /// Unconfirmed local edits that are in memory only, so closing the page (or signing out)
+    /// loses them: the store refused them (the page is locked, or access ended), or there is
+    /// no store.
+    pub(crate) fn unkept_updates(&self) -> usize {
+        let Some((refused, fresh)) = self.live.lock().unwrap().as_ref().map(|l| l.unkept()) else {
+            return 0;
+        };
+        // Edits the page's thread hasn't taken yet: kept when it does, if the store keeps this page.
+        let storable = || {
+            !self.forbidden.load(Ordering::SeqCst)
+                && self
+                    .store
+                    .as_ref()
+                    .is_some_and(|s| matches!(s.is_locked(&self.page_id), Ok(false)))
+        };
+        if fresh > 0 && !storable() {
+            refused + fresh
+        } else {
+            refused
         }
     }
 }

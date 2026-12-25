@@ -447,12 +447,17 @@ internal sealed partial class AppSession
         }
     }
 
-    /// <summary>Before <see cref="SignOut"/>: send what is waiting (a few seconds at most) and answer how many changes are still unsent; null when the session ended meanwhile.</summary>
-    public async Task<int?> PrepareSignOut()
+    /// <summary>Before <see cref="SignOut"/>: send what is waiting (a few seconds at most) and answer what is still unsent; null when the session ended meanwhile.
+    /// The open page stays open meanwhile: it sends its own edits, and the core waits for it.</summary>
+    public async Task<Unsent?> PrepareSignOut()
     {
-        if (Preview) return 0;
+        if (Preview) return new Unsent(0);
         var core = _core;
-        var left = await Task.Run(() => (int)core.PrepareSignOut(SignOutFlow.SyncMs).Total);
+        var left = await Task.Run(() =>
+        {
+            var p = core.PrepareSignOut(SignOutFlow.SyncMs);
+            return new Unsent((int)p.Total, p.UnkeptPages.Any());
+        });
         return core == _core ? left : null;
     }
 

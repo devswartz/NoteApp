@@ -7,6 +7,7 @@ import com.notivelo.app.data.InkShape
 import com.notivelo.app.data.PageEvents
 import com.notivelo.app.data.PageHandle
 import com.notivelo.app.data.SessionStore
+import com.notivelo.app.data.Unsent
 import com.notivelo.core.Notebook
 import com.notivelo.core.PageMeta
 import com.notivelo.core.Section
@@ -388,7 +389,9 @@ class FakeBackend : Backend {
     override fun pendingChanges(): Int = pending
     /** What is left after signing out tried to send it; null: nothing could be sent. */
     var leftAfterSync: Int? = null
-    override fun prepareSignOut(): Int = leftAfterSync ?: pending
+    /** Some of what is left are edits on a locked page (they can't be kept). */
+    var lockedLeft = false
+    override fun prepareSignOut(): Unsent = Unsent(leftAfterSync ?: pending, lockedLeft)
     override fun isOffline(): Boolean = offline
     override fun isLocalNode(nodeId: String): Boolean = nodeId in localNodes
     override fun flushPageEdits(pageId: String): Boolean {

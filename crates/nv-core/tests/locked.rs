@@ -365,7 +365,27 @@ fn live_editing_an_unlocked_locked_page_stays_in_memory() {
     edit("SECRETOFFLINE-aa11");
     assert_eq!(live.unsent_updates(), 1, "held in memory");
     assert!(core.unsent_pages().is_empty(), "not in the store's outbox");
+
+    // Signing out now would lose that edit: it is counted, and named as one that can't be kept
+    // (the offline pill's count is of what the device keeps, so it doesn't change).
+    assert_eq!(core.pending_changes().total, 0);
+    let left = core.clone().prepare_sign_out(300);
+    assert_eq!(left.unkept_pages, ["page-1"]);
+    assert_eq!(left.total, 1);
+    assert!(left.pages_with_edits.is_empty());
+
+    // The server is back: signing out waits for the page to send it, and then nothing is left.
+    server.set_offline(false);
+    let left = core.clone().prepare_sign_out(5000);
+    assert_eq!(left, PendingChanges::default());
+    assert!(server.text("box:main").contains("SECRETOFFLINE-aa11"));
+
+    // Once the page is closed it no longer counts (what it held went with it).
+    server.set_offline(true);
+    server.kick(None);
+    edit("SECRETCLOSED-bb22");
     live.close();
+    assert_eq!(core.clone().prepare_sign_out(300).total, 0);
 
     assert!(core.cached_page_document("page-1".into()).is_none());
     for marker in [BODY, TYPED, "SECRETOFFLINE-aa11"] {

@@ -511,11 +511,12 @@ final class SessionModel {
         }
         // Off the serial queue: a sync running there must not hold the question back.
         DispatchQueue.global(qos: .userInitiated).async {
-            let unsent = Int(core.prepareSignOut(maxMs: SignOutStep.syncMs).total)
+            // The open page is still open here: it sends its own edits, and the core waits for it.
+            let left = core.prepareSignOut(maxMs: SignOutStep.syncMs)
             DispatchQueue.main.async {
                 guard core === self.core else { return }   // the session ended meanwhile
                 self.preparingSignOut = false
-                self.signOutStep = SignOutStep.after(unsent: unsent)
+                self.signOutStep = SignOutStep.after(unsent: Int(left.total), locked: !left.unkeptPages.isEmpty)
                 if self.signOutStep == nil { self.endSignIn() }
             }
         }

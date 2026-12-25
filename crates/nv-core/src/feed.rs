@@ -331,7 +331,11 @@ pub struct PendingChanges {
     pub task_changes: u32,
     /// Pages with queued text/ink edits.
     pub pages_with_edits: Vec<String>,
-    /// `tree_changes + task_changes + pages_with_edits.len()`: 0 means everything is sent.
+    /// Open pages with unsent edits this device can't keep (an unlocked locked page: its edits
+    /// are in memory only), so signing out loses them. Only `prepare_sign_out` fills it.
+    pub unkept_pages: Vec<String>,
+    /// `tree_changes + task_changes + pages_with_edits.len() + unkept_pages.len()`: 0 means
+    /// everything is sent.
     pub total: u32,
 }
 
@@ -548,6 +552,7 @@ impl Core {
             task_changes,
             total: tree_changes + task_changes + pages_with_edits.len() as u32,
             pages_with_edits,
+            unkept_pages: Vec::new(),
         }
     }
 

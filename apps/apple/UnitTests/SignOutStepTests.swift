@@ -7,7 +7,12 @@ final class SignOutStepTests: XCTestCase {
     }
 
     func testUnsentChangesAreAskedAbout() {
-        XCTAssertEqual(SignOutStep.after(unsent: 1), .unsynced(1))
-        XCTAssertEqual(SignOutStep.after(unsent: 12), .unsynced(12))
+        XCTAssertEqual(SignOutStep.after(unsent: 1), .unsynced(1, locked: false))
+        XCTAssertEqual(SignOutStep.after(unsent: 12), .unsynced(12, locked: false))
+    }
+
+    func testEditsOnALockedPageAreAskedAboutAsLost() {
+        XCTAssertEqual(SignOutStep.after(unsent: 1, locked: true), .unsynced(1, locked: true))
+        XCTAssertNil(SignOutStep.after(unsent: 0, locked: false))
     }
 }

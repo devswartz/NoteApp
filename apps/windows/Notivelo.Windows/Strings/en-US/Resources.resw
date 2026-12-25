@@ -319,6 +319,7 @@
   <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
   <data name="signOut_syncing" xml:space="preserve"><value>Syncing your changes…</value></data>
   <data name="signOut_unsynced_confirm" xml:space="preserve"><value>Sign out</value></data>
+  <data name="signOut_unsynced_locked" xml:space="preserve"><value>Changes on locked pages can’t be kept and will be lost.</value></data>
   <data name="signOut_unsynced_message" xml:space="preserve"><value>Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.</value></data>
   <data name="signOut_unsynced_title" xml:space="preserve"><value>You have {0} unsynced changes</value></data>
   <data name="signOut_unsynced_titleOne" xml:space="preserve"><value>You have 1 unsynced change</value></data>
