@@ -515,8 +515,9 @@ internal sealed partial class TreeActions
     {
         var wsName = _h.Source.Workspaces.FirstOrDefault(w => w.Id == nb.WorkspaceId)?.Name ?? "this workspace";
         var owner = nb.OwnerName ?? "its owner";
-        Dialogs.Confirm(O, nb.Name, $"Notebook in {wsName} · not shared with you.\n\nOwner: {owner}\n\nAs an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {owner} to share it with you.",
-            "OK", false, () => Task.FromResult<string?>(null));
+        var body = $"Notebook in {wsName} · not shared with you.\n\nOwner: {owner}\n\nAs an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {owner} to share it with you.";
+        // the web's notebook access dialog: the same words, and "Request access" under them
+        AccessRequestDialogs.NotebookByName(_h, nb.Id, nb.Name, body);
     }
 
     public void NewSection(string notebookId, string? parentId) =>
