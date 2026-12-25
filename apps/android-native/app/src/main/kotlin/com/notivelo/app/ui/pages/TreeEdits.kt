@@ -150,6 +150,9 @@ interface PagesActions {
     fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {}
     /** A notebook dragged in the notebook dropdown: its place among the other notebooks of its workspace. */
     fun placeNotebook(id: String, index: Int?) {}
+
+    /** A drag of several picked pages: [ids] (in order, kept together) into [sectionId] at [index] among its other pages (null: last). */
+    fun placePages(ids: List<String>, sectionId: String, index: Int?) {}
     fun copyPage(id: String, sectionId: String) {}
 
     /**
