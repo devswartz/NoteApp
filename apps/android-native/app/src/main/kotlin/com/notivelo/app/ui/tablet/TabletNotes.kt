@@ -157,7 +157,7 @@ private fun NotebookHead(state: com.notivelo.app.data.AppState, index: TreeIndex
                     open = false
                     actions.openSettings()
                     actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
-                })
+                }, onPlace = { id, at -> actions.pages.placeNotebook(id, at) })
             }
         }
         Spacer(Modifier.width(6.dp))

@@ -24,6 +24,14 @@ class TeamsBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     var tagList = mutableListOf(TaskTag("g1", "waiting", "#ef4444"))
     val calls = mutableListOf<String>()
 
+    /** Tag id to how many tasks carry it, as the server would count; null: the server can't be reached. */
+    var usage: Map<String, Int>? = mapOf("g1" to 3)
+
+    override fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> {
+        val counts = usage ?: throw com.notivelo.app.data.BackendError.Offline("Network error")
+        return tagList.map { com.notivelo.core.TagUsage(it.id, counts[it.id]?.toUInt()) }
+    }
+
     override fun teams(workspaceId: String): List<TaskTeam> = teamList.toList()
     override fun tags(workspaceId: String): List<TaskTag> = tagList.toList()
 
@@ -162,5 +170,45 @@ class TeamsTest {
         m.account.deleteTag("g1")
         assertTrue(m.state.value.tags.isEmpty())
         assertEquals("Tag deleted", m.state.value.notice)
+    }
+
+    @Test
+    fun aTagIsAddedFromSettingsWithTheColourPickedThere() {
+        val m = model()
+        m.account.createTagColored(" #Blocked ", "#ec4899")
+        assertEquals(listOf("newtag:w1:Blocked:#ec4899"), backend.calls)
+        assertEquals("Tag added", m.state.value.notice)
+        // A name that is taken (any case), empty or too long is never sent.
+        backend.calls.clear()
+        m.account.createTagColored("WAITING", "#ec4899")
+        m.account.createTagColored("#", "#ec4899")
+        m.account.createTagColored("x".repeat(41), "#ec4899")
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun aRenameToAnotherTagsNameIsNeverSentButItsOwnNameInAnotherCaseIs() {
+        backend.tagList.add(TaskTag("g2", "Home", "#10b981"))
+        val m = model()
+        m.account.renameTag("g2", "#Waiting")
+        assertTrue(backend.calls.isEmpty())
+        m.account.renameTag("g2", "HOME")
+        assertEquals(listOf("tag:g2:HOME"), backend.calls)
+    }
+
+    @Test
+    fun theTaskCountsOfTheTagsAreAskedFromTheServer() {
+        backend.tagList.add(TaskTag("g2", "Home", "#10b981"))
+        val m = model()
+        var got: Map<String, Int>? = null
+        m.account.loadTagUsage { got = it }
+        // A tag the server gave no count for is left out: the screen reads that as none.
+        assertEquals(mapOf("g1" to 3), got)
+        // The server can't be asked: the answer is null, and what the screen showed stays.
+        backend.usage = null
+        var asked = false
+        m.account.loadTagUsage { asked = true; got = it }
+        assertTrue(asked)
+        assertEquals(null, got)
     }
 }
