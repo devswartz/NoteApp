@@ -320,3 +320,30 @@ fn a_local_authority_server_keeps_the_old_routes() {
     assert_eq!(policy.authority, "server");
     assert_eq!(policy.blocked_reason, None);
 }
+
+#[test]
+fn teams_and_notebooks_on_an_invite_are_not_dropped_at_the_core() {
+    // The core keeps no Teams or notebooks for an invitation: nothing is offered, and an invite
+    // that names some is refused before anyone is invited.
+    let (core, mock) = core_with(Some("core"), "oidc1.r1");
+    let e = core
+        .invite_member_with(
+            "ws1".into(),
+            "bo@example.test".into(),
+            None,
+            vec!["t1".into()],
+            vec![],
+        )
+        .unwrap_err();
+    assert_eq!(code(&e).as_deref(), Some("invite_extras_unavailable"));
+    assert!(core_lines(&mock).is_empty());
+    // Nothing picked: the plain invitation.
+    let r = core
+        .invite_member_with("ws1".into(), "bo@example.test".into(), None, vec![], vec![])
+        .unwrap();
+    assert_eq!(r.status, "invited");
+    assert_eq!(
+        core_lines(&mock),
+        vec![format!("POST /orgs/{ORG}/invitations")]
+    );
+}

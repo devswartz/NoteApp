@@ -105,6 +105,13 @@ interface Backend {
     /** Invite by email with a role (member when null). The result says if they were added or invited, and carries the invite link. */
     fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = throw BackendError.Other("Invites are not available.")
 
+    /** What an invite can carry besides the role (core `invite_extras`): the workspace's Teams and the notebooks you manage. Both empty: no pickers. */
+    fun inviteExtras(workspaceId: String): com.notivelo.core.InviteExtras = com.notivelo.core.InviteExtras(emptyList(), emptyList())
+
+    /** [inviteMember], also naming Teams to add the person to and notebooks to give them on joining (core `invite_member_with`). */
+    fun inviteMemberWith(workspaceId: String, email: String, role: String?, teamIds: List<String>, notebooks: List<com.notivelo.core.InviteNotebook>): InviteResult =
+        throw BackendError.Other("Invites are not available.")
+
     /** Send a pending invite again with a fresh link. */
     fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
 
@@ -818,6 +825,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
     override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
+    override fun inviteExtras(workspaceId: String) = call { current().inviteExtras(workspaceId) }
+    override fun inviteMemberWith(workspaceId: String, email: String, role: String?, teamIds: List<String>, notebooks: List<com.notivelo.core.InviteNotebook>): InviteResult =
+        call { current().inviteMemberWith(workspaceId, email, role, teamIds, notebooks) }
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
     override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
     override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }

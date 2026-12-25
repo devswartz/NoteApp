@@ -412,6 +412,8 @@ interface ShellActions {
     fun openMembers() {}
     fun closeMembers() {}
     fun inviteMember(email: String, role: String) {}
+    /** [inviteMember], also adding the person to Teams and giving them notebooks on joining. */
+    fun inviteMemberWith(email: String, role: String, teamIds: List<String>, notebooks: List<InviteGive>) {}
     fun resendInvite(email: String) {}
     fun setMemberRole(userId: String, role: String) {}
     fun removeMember(userId: String) {}

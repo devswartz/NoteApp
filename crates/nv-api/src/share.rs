@@ -37,6 +37,38 @@ impl Client {
         )
     }
 
+    /// `invite_member`, also naming Teams to join and notebooks to give on joining (the same
+    /// route's `teamIds` and `notebooks: [{ id, role }]`, role view, edit or manage; an empty
+    /// list is left out, as the web does). Teams must be the workspace's; each notebook one the
+    /// caller manages (403) that holds no locked page (400).
+    pub fn invite_member_with(
+        &self,
+        workspace_id: &str,
+        email: &str,
+        role: Option<&str>,
+        team_ids: &[String],
+        notebooks: &[(String, &str)],
+    ) -> Result<InviteResult, ApiError> {
+        let mut body = json!({ "email": email });
+        if let Some(r) = role {
+            body["role"] = json!(r);
+        }
+        if !team_ids.is_empty() {
+            body["teamIds"] = json!(team_ids);
+        }
+        if !notebooks.is_empty() {
+            body["notebooks"] = notebooks
+                .iter()
+                .map(|(id, role)| json!({ "id": id, "role": role }))
+                .collect();
+        }
+        self.call(
+            "POST",
+            &format!("/workspaces/{}/members", encode_component(workspace_id)),
+            Some(&body),
+        )
+    }
+
     /// Send a pending invite again with a fresh link; the old link stops working
     /// (POST /workspaces/:id/invites/:email/resend; owners and admins).
     pub fn resend_invite(&self, workspace_id: &str, email: &str) -> Result<InviteResult, ApiError> {

@@ -31,6 +31,7 @@ mod images;
 mod inbox;
 pub mod ink;
 pub mod ink_model;
+mod invite_extras;
 mod locked;
 mod markdown_import;
 mod memberships;
@@ -78,6 +79,7 @@ pub use ink::{
     InkError, InkMovedStroke, InkStrokeBuilder, InkStrokeInfo,
 };
 pub use ink_model::*;
+pub use invite_extras::*;
 pub use locked::*;
 pub use markdown_import::*;
 pub use memberships::{MembershipPolicy, RemovedWorkspaceNotice};
