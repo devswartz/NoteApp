@@ -613,6 +613,23 @@ struct AppShell: View {
             if !session.preview { AppBadge.set(n) }
         }
         .onDisappear { if !session.preview { AppBadge.set(0) } }
+        // While the locked pages are unlocked: only the person's activity keeps them so (a keep-alive at most once a minute), and
+        // after 5 minutes without any they lock (the web's rule, `LockIdleRule`). An open locked page no longer stays readable on a
+        // device left alone.
+        .task(id: session.locksOpen) {
+            guard session.locksOpen, !session.preview else { return }
+            LockIdleWatch.install()
+            LockIdleWatch.unlocked()
+            while !_Concurrency.Task.isCancelled {
+                try? await _Concurrency.Task.sleep(nanoseconds: UInt64(LockIdleRule.tick * 1_000_000_000))
+                if _Concurrency.Task.isCancelled || !session.locksOpen { break }
+                switch LockIdleWatch.step() {
+                case .lock: session.lockNow()
+                case .keepAlive: session.keepLocksAlive()
+                case .wait: break
+                }
+            }
+        }
         #if os(iOS)
         // Locked pages lock when the app goes to the background (as the web locks on background).
         .onChange(of: scenePhase) { _, phase in

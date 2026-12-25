@@ -96,18 +96,25 @@ fun LockedPageGate(state: AppState, actions: ShellActions, title: String, p: Pal
 }
 
 /**
- * Keeps the unlock alive while a locked page is on screen (the core's advice: about every minute) and locks again when the app
- * goes to the background (the web's `noteapp:background`). Draws nothing.
+ * While the locked pages are unlocked: the person's activity keeps them so (a keep-alive at most once a minute), and after the idle
+ * time without any they lock again ([LockIdle], the web's rule). They also lock when the app goes to the background (the web's
+ * `noteapp:background`). Draws nothing.
  */
 @Composable
 fun LockedPagesHost(state: AppState, actions: ShellActions) {
-    val onLockedPage = state.pageId?.let { id -> state.tree?.pages?.firstOrNull { it.id == id }?.locked == true } == true
     val unlocked = state.extras.unlocked
-    LaunchedEffect(onLockedPage && unlocked) {
-        if (onLockedPage && unlocked) {
+    LaunchedEffect(unlocked) {
+        if (unlocked) {
+            LockIdle.note()   // unlocking is activity
+            var lastKeepAlive = LockIdle.now()
             while (true) {
-                delay(LockText.KEEPALIVE_MS)
-                actions.extras.lockKeepalive()
+                delay(LockIdle.TICK_MS)
+                val now = LockIdle.now()
+                when (LockIdle.next(now, LockIdle.lastActivity, lastKeepAlive)) {
+                    LockIdle.Step.Lock -> actions.extras.relock()
+                    LockIdle.Step.KeepAlive -> { lastKeepAlive = now; actions.extras.lockKeepalive() }
+                    LockIdle.Step.Wait -> {}
+                }
             }
         }
     }
