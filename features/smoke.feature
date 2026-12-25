@@ -29,7 +29,7 @@ Feature: Smoke: open the app and work with pages
     Then the page "Fresh page" is open
     And the page list has a page "Fresh page"
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Typed text stays after leaving and reopening the page
     Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Given I am signed in with sample data

@@ -6,7 +6,7 @@ Feature: Editing around images and blank lines
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Typing right after an image adds text after it
     Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Given I open the page "Image page"
@@ -15,7 +15,7 @@ Feature: Editing around images and blank lines
     Then the line after the image reads "After the image"
     And the page has 1 image
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Enter after an image starts a new line under it
     Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Given I open the page "Image page"
@@ -26,7 +26,7 @@ Feature: Editing around images and blank lines
     And the page has 1 image
     And the page contains the text "Before the image"
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: Backspace on a blank line removes the line
     Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Pending on iPad (driver, run 49055872016): the caret placement (click at a line end, then Right) does not land on the blank line yet.

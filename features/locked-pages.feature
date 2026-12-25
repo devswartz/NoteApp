@@ -15,7 +15,7 @@ Feature: Locked pages
     When I unlock the page with the sample locked-notes password
     Then the page contains the text "Secret plans"
 
-  @smoke @known-gap-android @pending-mac
+  @smoke @known-gap-android
   Scenario: The page menu of a locked page hides Duplicate and Save as template
     Known gap android: PARITY.md §11 "Lock / unlock a private page" (opening a locked page is not built on Android).
     Pending on Mac (driver, run 49055872016): XCUITest reports the page options button not hittable (title bar area).
@@ -26,7 +26,7 @@ Feature: Locked pages
     And the open menu does not have "Duplicate"
     And the open menu does not have "Save as template…"
 
-  @pending-mac
+  @discovery
   Scenario: An unlocked page's menu still has Duplicate and Save as template
     The control for the scenario above, so a menu that lost both everywhere is caught.
     Pending on Mac (driver, run 49055872016): XCUITest reports the page options button not hittable (title bar area).

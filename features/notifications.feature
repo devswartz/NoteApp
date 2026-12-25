@@ -24,7 +24,7 @@ Feature: Notifications inbox
     And the notifications list shows "Ana Lima mentioned you on Task page"
     And the notifications bell shows 2 unread
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Dismiss one notification
     Pending on Mac (driver, run 49120045657): the hover-only Dismiss button is clicked before it shows, so the click opens the
     row instead (the popover closes and the other rows are gone); the driver needs to wait for the button after the hover.

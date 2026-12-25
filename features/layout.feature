@@ -6,7 +6,7 @@ Feature: Resizing the sidebar and the page list
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-mac
+  @smoke
   Scenario: The sidebar width follows a drag and is kept after a restart
     Pending on Mac (driver, run 49055872016): the resizer's accessibility value (its width) is empty on the Mac.
     Given I note the width of the "sidebar"
@@ -16,7 +16,7 @@ Feature: Resizing the sidebar and the page list
     And I restart the app
     Then the width of the "sidebar" is as noted
 
-  @smoke @pending-ipad @pending-mac
+  @smoke @pending-ipad
   Scenario: The page list width follows a drag and is kept after a restart
     Pending on iPad: the separate pages panel shows from a 1200 pt wide window (web FOLD_QUERY); the iPad simulator in
     landscape is 1180 pt, so the pages fold into the tree and there is no page list edge to drag.

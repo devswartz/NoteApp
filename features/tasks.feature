@@ -8,7 +8,7 @@ Feature: Tasks on a page
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: One click on a task's text puts the caret there
     Pending on Mac (driver, run 49055872016): the readout does not see the caret in a task title yet.
     Pending on iPad (driver, run 49055872016): the readout does not see the caret in a task title yet.
@@ -18,7 +18,7 @@ Feature: Tasks on a page
     When I type " now"
     Then the page shows a task "Review the launch checklist now"
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: Ticking a task does not scroll the page
     Pending on Mac (driver, run 49055872016): the page scroll view is not found by its id on the Mac yet.
     Pending on iPad (driver, run 49055872016): the scroll mark reads the wrong box (the old document's default fragment) yet.
@@ -49,7 +49,7 @@ Feature: Tasks on a page
     When I open the page "Welcome"
     Then the page tasks badge shows no count
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Ticking a task lowers the page Tasks badge
     Pending on Mac (driver, run 49055872016): the click on a task's checkbox (equal-height line estimate) misses it on the Mac.
     Given I open the page "Task page"
