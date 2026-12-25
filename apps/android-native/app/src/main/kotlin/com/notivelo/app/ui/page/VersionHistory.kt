@@ -373,7 +373,7 @@ private fun PageOptionItems(pageId: String, p: Palette, actions: ShellActions, s
         OptionRow(Ic.folderInput, stringResource(R.string.pageMenu_moveTo), "page-option-move", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Move(pageKind, pageId, false)) } }
         OptionRow(Ic.copy, stringResource(R.string.pageMenu_copyTo), "page-option-copy", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Move(pageKind, pageId, true)) } }
         OptionSeparator(p)
-        OptionRow(Ic.trash, "Delete page", "page-option-delete", p, danger = true) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Delete(pageKind, pageId)) } }
+        OptionRow(Ic.trash, "Delete page", "page-option-delete", p, danger = true) { go { pages.askDelete(pageKind, pageId) } }
     }
 }
 
