@@ -28,7 +28,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.ui.pages.pickedLook
 import com.notivelo.app.R
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -229,12 +231,17 @@ fun PageRow(
 ) {
     val p = pal()
     val edits = LocalPageActions.current.pages
+    // Select mode: a tap picks the page (or lets it go) instead of opening it.
+    val picks = com.notivelo.app.ui.pages.LocalPagePicks.current
+    val picked = page.id in picks.ids
     Row(
         Modifier
             .fillMaxWidth()
             .height(metrics.pageHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .rowTap(onClick, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
+            .pickedLook(picked, p.bgActive, p.accent)
+            .semantics { this.selected = picked }
+            .rowTap({ if (picks.selecting) edits.pickPage(page.id) else onClick() }, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
             .testTag("page-row-${page.id}")
             .treeDrag(drag, NodeKind.Page, page.id) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .dropMark(drag, NodeKind.Page, page.id, p.accent)

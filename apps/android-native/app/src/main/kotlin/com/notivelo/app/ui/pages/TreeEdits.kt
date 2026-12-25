@@ -30,6 +30,9 @@ sealed interface TreeDialog {
     /** "Move to workspace…" on a notebook: pick a workspace, then confirm what the move changes ([PagesState.notebookMove]). */
     data class MoveNotebook(val id: String) : TreeDialog
 
+    /** "Move to…" for the pages picked in select mode ([PagesState.selectedPages]): the sections they can go to. */
+    data class MovePages(val ids: List<String>) : TreeDialog
+
     /** Page sharing: people, invites and the public link. */
     data class Share(val pageId: String) : TreeDialog
 
@@ -86,7 +89,13 @@ data class PagesState(
     val pdfRequest: String? = null,
     /** "Move to workspace…": the workspace picked and what the dry run said the move changes (the confirm step); null: the picker. */
     val notebookMove: NotebookMovePlan? = null,
-)
+    /** Select mode of the page lists (a tap picks a page instead of opening it) and the pages picked, in the order they were picked. */
+    val selecting: Boolean = false,
+    val selectedPages: List<String> = emptyList(),
+) {
+    /** Everything transient dropped (dialog, busy, error, lists): what stays is the favourites and the page selection. */
+    fun cleared(dialog: TreeDialog? = null) = PagesState(dialog = dialog, favourites = favourites, selecting = selecting, selectedPages = selectedPages)
+}
 
 /** A text file ready to share. */
 @Immutable
@@ -122,6 +131,15 @@ interface PagesActions {
 
     /** Move a page into [sectionId], or a section into notebook [notebookId] (under [parentSectionId] or at the top). */
     fun movePage(id: String, sectionId: String) {}
+
+    /**
+     * Several pages at once: start select mode (with [pageId] picked) or stop it, pick or let go a page, end the mode, and move the
+     * picked [ids] to the end of [sectionId] in the order the lists show them.
+     */
+    fun togglePageSelect(pageId: String? = null) {}
+    fun pickPage(id: String) {}
+    fun endPageSelection() {}
+    fun movePages(ids: List<String>, sectionId: String) {}
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
 
     /** Drag to reorder: the same moves with the place among the new siblings (`index`, 0 first; null: last). */

@@ -62,9 +62,9 @@ class PagesController(
         pages { it.copy(favourites = next) }
     }
 
-    override fun open(dialog: TreeDialog) = pages { PagesState(dialog = dialog, favourites = it.favourites) }
+    override fun open(dialog: TreeDialog) = pages { it.cleared(dialog) }
 
-    override fun close() = pages { if (it.busy) it else PagesState(favourites = it.favourites) }
+    override fun close() = pages { if (it.busy) it else it.cleared() }
 
     private fun index(): TreeIndex? = state.value.tree?.let(::TreeIndex)
 
@@ -87,10 +87,10 @@ class PagesController(
                 // Tree writes are queued (M7): what waits to be sent, and whether the core found the server unreachable.
                 val (waiting, offline) = withContext(io) { try { backend.pendingChanges() to backend.isOffline() } catch (e: Exception) { 0 to false } }
                 state.update { if (it.waiting == waiting && it.syncOffline == offline) it else it.copy(waiting = waiting, syncOffline = offline) }
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 done(answer)
             } catch (e: BackendError.SignedOut) {
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onSignedOut()
             } catch (e: Exception) {
                 val message = when (e) {
@@ -264,6 +264,36 @@ class PagesController(
         write("Could not move the page.", { backend.movePage(id, sectionId, null) }) { state.update { it.copy(notice = "Page moved") } }
     }
 
+    override fun togglePageSelect(pageId: String?) {
+        if (state.value.pages.busy) return
+        if (state.value.pages.selecting) return endPageSelection()
+        // Only pages you can move are picked: a viewer's "Select pages" starts with nothing picked.
+        val first = pageId?.takeIf { state.value.canEditPage(it) }
+        pages { it.cleared().copy(selecting = true, selectedPages = listOfNotNull(first)) }
+    }
+
+    override fun pickPage(id: String) {
+        if (!state.value.pages.selecting) return
+        if (!state.value.canEditPage(id)) {
+            state.update { it.copy(notice = it.viewOnlyNotice(id) ?: "You can only view this page.") }
+            return
+        }
+        pages { it.copy(selectedPages = PageSelectRules.toggle(it.selectedPages, id)) }
+    }
+
+    override fun endPageSelection() = pages { it.copy(selecting = false, selectedPages = emptyList(), dialog = if (it.dialog is TreeDialog.MovePages && !it.busy) null else it.dialog) }
+
+    override fun movePages(ids: List<String>, sectionId: String) {
+        val index = index() ?: return
+        // In list order, each to the end of the section: they keep their order there (as Apple; the core has no batch move).
+        val moving = PageSelectRules.toMove(index, ids, sectionId).filter { state.value.canEditPage(it.id) }
+        if (moving.isEmpty()) return close()
+        write("Could not move the pages.", { for (page in moving) backend.movePage(page.id, sectionId, null) }) {
+            endPageSelection()
+            state.update { it.copy(notice = PageSelectRules.moved(moving.size)) }
+        }
+    }
+
     override fun moveSection(id: String, notebookId: String, parentSectionId: String?) {
         write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, null) }) { state.update { it.copy(notice = "Section moved") } }
     }
@@ -295,7 +325,7 @@ class PagesController(
                 val plan = withContext(io) { backend.moveNotebookToWorkspace(notebookId, workspaceId, true) }
                 pages { if (it.dialog == TreeDialog.MoveNotebook(notebookId)) it.copy(busy = false, notebookMove = NotebookMovePlan(workspaceId, plan)) else it.copy(busy = false) }
             } catch (e: BackendError.SignedOut) {
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onSignedOut()
             } catch (e: Exception) {
                 pages { it.copy(busy = false, error = moveFailure(e)) }
@@ -320,11 +350,11 @@ class PagesController(
                     listOfNotNull(workspaceId, from).distinct().mapNotNull { ws -> try { ws to backend.treeAfterWrite(ws) } catch (e: BackendError.SignedOut) { throw e } catch (e: BackendError) { null } }
                 }
                 for ((ws, tree) in trees) applyTree(ws, tree)
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onNotebookMoved(notebookId, workspaceId)
                 state.update { it.copy(notice = NotebookMoveText.moved(name, to, done.removedAccess.size)) }
             } catch (e: BackendError.SignedOut) {
-                pages { PagesState(favourites = it.favourites) }
+                pages { it.cleared() }
                 onSignedOut()
             } catch (e: Exception) {
                 pages { it.copy(busy = false, error = moveFailure(e)) }
@@ -399,7 +429,7 @@ class PagesController(
         }
     }
 
-    override fun requestImport(pageId: String?, sectionId: String?) = pages { PagesState(importRequest = ImportRequest(pageId, sectionId), favourites = it.favourites) }
+    override fun requestImport(pageId: String?, sectionId: String?) = pages { it.cleared().copy(importRequest = ImportRequest(pageId, sectionId)) }
 
     override fun clearImportRequest() = pages { it.copy(importRequest = null) }
 
@@ -411,7 +441,7 @@ class PagesController(
         if (sectionId == null) return say("Create a notebook first")
         if (state.value.preview) return say("Import PDF isn’t available in the preview.")
         if (!state.value.canEditSection(sectionId)) return say("You can only view this workspace.")
-        pages { PagesState(pdfRequest = sectionId, favourites = it.favourites) }
+        pages { it.cleared().copy(pdfRequest = sectionId) }
     }
 
     override fun clearPdfRequest() = pages { it.copy(pdfRequest = null) }
