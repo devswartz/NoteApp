@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.122
+
+### Changed
+- TODO: what changed, for users (#PR).
+
 ## v1.5.121
 
 A web-only release; the desktop and App Store apps are unchanged.
