@@ -1,10 +1,15 @@
 name: Apple BDD (test Mac)
 # The full Apple BDD suite (XCUITest, iPad simulator + Mac) on the dedicated self-hosted test Mac (docs/ci/mac-runner.md).
-# Starts on every push to rewrite/native that touches the Apple app, the core, the scenarios or the BDD kit, next to (never
+# Starts on a push to rewrite/native that touches the Apple app, the core, the scenarios or the BDD kit, next to (never
 # inside) the TestFlight build of apple-native.yml: TestFlight is not gated on this and does not wait for it.
+# NOT on every such push: at most one suite per APPLE_BDD_MIN_HOURS (repository variable, default 6). The suite holds the one UI
+# Mac for up to 2 hours (bdd.yml's job timeout), and with a merge every 20-40 minutes it ran back to back: the Mac was in BDD
+# for about 8 of 12 hours and the pull requests' Apple builds waited 2-5 hours. Job `gate` (Linux, seconds) skips the suite when
+# another one is waiting or running, or started on the Mac less than that many hours ago; the next push after the window runs
+# it on the then newest commit. A push that is skipped is not tested later by itself: for a given commit, run it by hand.
 # Runs queue on the one Mac (group apple-bdd-self-hosted-mac in bdd.yml); a failed scenario, a missing result or a setup failure
 # turns the job red, and the job summary lists each failure with its device (ipad / mac).
-# By hand: Actions -> BDD -> Run workflow, platforms=apple (always this Mac; there is no hosted fallback).
+# By hand (never gated): Actions -> BDD -> Run workflow, platforms=apple (always this Mac; there is no hosted fallback).
 on:
   push:
     branches: [rewrite/native]
@@ -12,9 +17,55 @@ on:
 
 permissions:
   contents: read
+  actions: read # job `gate` reads this workflow's earlier runs
 
 jobs:
+  # Decides whether this push runs the suite (see the top of this file). Any error here runs the suite (fail open).
+  gate:
+    name: gate (one suite per window)
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - name: Has a suite run lately?
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIN_HOURS: ${{ vars.APPLE_BDD_MIN_HOURS || '6' }}
+        run: |
+          run=true
+          if ! [[ "$MIN_HOURS" =~ ^[0-9]+$ ]]; then echo "::warning::APPLE_BDD_MIN_HOURS is not a number: using 6"; MIN_HOURS=6; fi
+          since="$(date -u -d "-$MIN_HOURS hours" +%Y-%m-%dT%H:%M:%SZ)"
+          # The Mac job of the newest earlier runs (20 at most): still waiting or running, or started on the Mac inside the window.
+          # (A run this gate skipped has no such job; a job that was cancelled while it waited has no runner.)
+          ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apple-bdd.yml/runs?per_page=20" \
+                   --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id")" || ids=error
+          if [ "$ids" = error ]; then
+            echo "::warning::could not list the earlier runs: running the suite"
+          else
+            for id in $ids; do
+              hit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq "
+                [.jobs[] | select(.name | startswith(\"bdd / apple\"))
+                 | select(.conclusion != \"skipped\")
+                 | select(.status != \"completed\" or ((.runner_name // \"\") != \"\" and .started_at >= \"$since\"))
+                 | \"\(.status) since \(.started_at)\"] | first // empty")" \
+                || { echo "::warning::could not read run $id: running the suite"; break; }
+              if [ -n "$hit" ]; then
+                run=false
+                echo "Apple BDD skipped for this push: run $id's suite is $hit (at most one suite per $MIN_HOURS h, variable APPLE_BDD_MIN_HOURS). For this commit, run it by hand: Actions -> BDD -> Run workflow, platforms=apple." | tee -a "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+            done
+          fi
+          [ "$run" = true ] && echo "Apple BDD runs for this push (no suite waiting, running or started in the last $MIN_HOURS h)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   bdd:
+    needs: gate
+    # Fail open: only an explicit "false" from the gate skips the suite.
+    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
     uses: ./.github/workflows/bdd.yml
     with:
       platforms: apple
