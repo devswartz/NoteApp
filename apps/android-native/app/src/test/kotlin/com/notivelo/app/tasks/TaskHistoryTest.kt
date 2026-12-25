@@ -218,4 +218,12 @@ class TaskHistoryTest {
         assertEquals(8, SelectBarRules.toastGap(true))
         assertEquals(0, SelectBarRules.toastGap(false))
     }
+
+    /** A plain notice ("Link copied…") is lifted clear of the select bar's layer, and stays in its own place without one. */
+    @Test
+    fun aNoticeSitsAboveTheSelectBarToo() {
+        assertEquals(0f, SelectBarRules.noticeLift(0f))
+        assertEquals(64f, SelectBarRules.noticeLift(56f))
+        assertEquals(112f, SelectBarRules.noticeLift(104f))
+    }
 }

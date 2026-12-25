@@ -361,6 +361,8 @@ class AccountController(
     override fun renameTag(id: String, name: String) = teamsCalls.renameTag(id, name)
     override fun recolorTag(id: String, color: String) = teamsCalls.recolorTag(id, color)
     override fun deleteTag(id: String) = teamsCalls.deleteTag(id)
+    override fun createTagColored(name: String, color: String) = teamsCalls.createTagColored(name, color)
+    override fun loadTagUsage(done: (Map<String, Int>?) -> Unit) = teamsCalls.tagUsage(done)
 
     // Admin stats
 

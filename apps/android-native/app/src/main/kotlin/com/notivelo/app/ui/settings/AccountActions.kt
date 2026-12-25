@@ -123,6 +123,12 @@ interface AccountActions {
     fun recolorTag(id: String, color: String) {}
     fun deleteTag(id: String) {}
 
+    /** Settings > Tags > New tag with the colour picked there (the web's tag editor). */
+    fun createTagColored(name: String, color: String) {}
+
+    /** Settings > Tags: how many tasks carry each tag (tag id to count), asked fresh; null when it could not be asked. */
+    fun loadTagUsage(done: (Map<String, Int>?) -> Unit) = done(null)
+
     /** Send feedback: open or close the dialog, keep the draft, send it with the app version. */
     fun openFeedback() {}
     fun closeFeedback() {}

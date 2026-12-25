@@ -5,6 +5,7 @@ import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.ui.pages.DeletePageRules
+import com.notivelo.app.ui.pages.DeleteUndo
 import com.notivelo.app.ui.pages.Favourites
 import com.notivelo.app.ui.pages.NodeKind
 import com.notivelo.app.ui.pages.TreeColors
@@ -84,6 +85,25 @@ class TreeBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     override fun deletePage(pageId: String, keepOpenTasks: Boolean) {
         check(if (keepOpenTasks) "deletePage:$pageId:keepOpenTasks" else "deletePage:$pageId")
         put(tree().copy(pages = tree().pages.filter { it.id != pageId }))
+    }
+
+    /** The server is reachable: deletes go to the Trash at once, and come back from it. */
+    var direct = false
+    private val trashedPages = mutableListOf<com.notivelo.core.PageMeta>()
+
+    override fun deleteNow(kind: com.notivelo.core.TrashKind, id: String, keepOpenTasks: Boolean): Boolean {
+        if (!direct || kind != com.notivelo.core.TrashKind.PAGE) return false
+        check("deleteNow:$id")
+        trashedPages += tree().pages.filter { it.id == id }
+        put(tree().copy(pages = tree().pages.filter { it.id != id }))
+        return true
+    }
+
+    override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? {
+        check("restore:$workspaceId:$id")
+        put(tree().copy(pages = tree().pages + trashedPages.filter { it.id == id }))
+        trashedPages.removeAll { it.id == id }
+        return null
     }
 
     override fun copyPage(pageId: String, sectionId: String?): String {
@@ -189,6 +209,27 @@ class TreeEditsTest {
     }
 
     @Test
+    fun theMoveFilterLooksInTheWholePath() {
+        val index = TreeIndex(tree)
+        val all = TreeRules.targets(index, NodeKind.Page, "p1")
+        assertEquals(all, TreeRules.filterTargets(index, all, "  "))
+        // A section's path is "Notebook › Section › Sub": its notebook's and its parents' names find it too, in any case.
+        val deep = all.first { it.sectionId == "s4" }
+        val path = TreeRules.targetPath(index, deep)
+        assertEquals(3, path.split(" › ").size - 1)
+        assertTrue(path.endsWith(deep.label))
+        assertEquals(listOf(deep), TreeRules.filterTargets(index, all, " ${deep.label.uppercase()} "))
+        val parent = all.first { it.sectionId == "s3" }
+        assertTrue(TreeRules.filterTargets(index, all, parent.label).map { it.sectionId }.containsAll(listOf("s3", "s4")))
+        assertTrue(TreeRules.filterTargets(index, all, "no such place").isEmpty())
+        // A notebook's own row (a section's "top level") is found by the notebook's name.
+        val forSection = TreeRules.targets(index, NodeKind.Section, "s5")
+        val nb = forSection.first { it.sectionId == null }
+        assertEquals(nb.label, TreeRules.targetPath(index, nb))
+        assertTrue(nb in TreeRules.filterTargets(index, forSection, nb.label))
+    }
+
+    @Test
     fun aPageGoesIntoAnySection() {
         val t = TreeRules.targets(TreeIndex(tree), NodeKind.Page, "p1")
         assertEquals(5, t.size)
@@ -241,6 +282,39 @@ class TreeEditsTest {
         assertNull(m.state.value.pageId)
         assertEquals("Hello moved to the Trash", m.state.value.notice)
         assertTrue(m.state.value.tree!!.pages.none { it.id == "p1" })
+    }
+
+    @Test
+    fun aDeleteSentAtOnceOffersUndoWhichRestoresIt() {
+        backend.direct = true
+        val m = model()
+        m.pages.delete(NodeKind.Page, "p1")
+        assertEquals("deleteNow:p1", backend.calls.last { it.startsWith("delete") })
+        val s = m.state.value
+        assertTrue(TreeRules.undoShown(s.notice, s.pages.deleteUndo))
+        m.pages.undoDelete()
+        assertTrue(backend.calls.last().startsWith("restore:") && backend.calls.last().endsWith(":p1"))
+        assertEquals("Restored", m.state.value.notice)
+        assertNull(m.state.value.pages.deleteUndo)
+        assertTrue(m.state.value.tree!!.pages.any { it.id == "p1" })
+    }
+
+    @Test
+    fun aQueuedDeleteOffersNoUndo() {
+        val m = model()
+        m.pages.delete(NodeKind.Page, "p1")
+        assertEquals("deletePage:p1", backend.calls.last { it.startsWith("delete") })
+        assertNull(m.state.value.pages.deleteUndo)
+        assertFalse(TreeRules.undoShown(m.state.value.notice, m.state.value.pages.deleteUndo))
+    }
+
+    @Test
+    fun undoGoesWithItsOwnToastOnly() {
+        val undo = DeleteUndo("Hello moved to the Trash", com.notivelo.core.TrashKind.PAGE, "p1", "w1")
+        assertTrue(TreeRules.undoShown("Hello moved to the Trash", undo))
+        assertFalse(TreeRules.undoShown("Page moved", undo))
+        assertFalse(TreeRules.undoShown(null, undo))
+        assertEquals("Restored to Work / Plans", TreeRules.restored("Work / Plans"))
     }
 
     @Test

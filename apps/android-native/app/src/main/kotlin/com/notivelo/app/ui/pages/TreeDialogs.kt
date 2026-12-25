@@ -362,6 +362,11 @@ internal fun TreeMenuItems(
                 val locked = index.page(menu.id)?.locked == true
                 val fav = favourite
                 MenuItem(if (fav) "Remove from favourites" else "Add to favourites", Ic.star, "menu-favourite") { pages.toggleFavourite(menu.id); pages.close() }
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                MenuItem("Copy link", Ic.link2, "menu-copy-link") {
+                    pages.pageLink(menu.id)?.let { clipboard.setText(androidx.compose.ui.text.AnnotatedString(it)); pages.linkCopied() }
+                    pages.close()
+                }
                 if (!locked) MenuItem("Share…", Ic.userPlus, "menu-share") { pages.open(TreeDialog.Share(menu.id)) }
                 if (canEdit) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Page, menu.id)) }
                 if (locked) {

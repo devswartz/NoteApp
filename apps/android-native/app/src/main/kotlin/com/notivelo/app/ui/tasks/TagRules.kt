@@ -77,3 +77,44 @@ object NewTagRules {
     /** Who may add a tag: anyone who can edit in the workspace (not a viewer). */
     fun canAdd(role: String?): Boolean = role != null && role != "viewer"
 }
+
+/** Why a typed name can't be a tag's name in Settings > Tags (the web's `tagNameProblem`). */
+enum class TagNameFault { Empty, TooLong, Duplicate }
+
+/**
+ * The tag editor in Settings > Tags (docs/design/tag-editor.md): the core's `tag_editor.rs`, and the same rules here where the
+ * core's library is not loaded (JVM tests, the look scenes).
+ */
+object TagEditorRules {
+    /** The nine colours a tag can take, in the web editor's order; a new tag starts on the next one of the cycle. */
+    val colours = listOf("#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#14b8a6", "#64748b")
+
+    fun nextColour(existing: Int): String = colours[existing.mod(colours.size)]
+
+    /** The name as the server keeps it: leading # dropped, trimmed. */
+    fun clean(raw: String): String = raw.trim().trimStart('#').trim()
+
+    /** Why [raw] can't be a tag's name, or null. [exceptId]: the tag being renamed (its own name is fine). Any case, like the server. */
+    fun problem(raw: String, tags: List<TaskTag>, exceptId: String?): TagNameFault? = runCatching {
+        when (com.notivelo.core.tagEditorNameProblem(raw, tags, exceptId)) {
+            com.notivelo.core.TagNameProblem.EMPTY -> TagNameFault.Empty
+            com.notivelo.core.TagNameProblem.TOO_LONG -> TagNameFault.TooLong
+            com.notivelo.core.TagNameProblem.DUPLICATE -> TagNameFault.Duplicate
+            null -> null
+        }
+    }.getOrElse { plainProblem(raw, tags, exceptId) }
+
+    fun plainProblem(raw: String, tags: List<TaskTag>, exceptId: String?): TagNameFault? {
+        val name = clean(raw)
+        if (name.isEmpty()) return TagNameFault.Empty
+        if (name.length > TagPickRules.NAME_MAX) return TagNameFault.TooLong
+        return if (tags.any { it.id != exceptId && it.name.equals(name, ignoreCase = true) }) TagNameFault.Duplicate else null
+    }
+
+    /** The fault to say under the field: an empty name is not one (the button is just off). */
+    fun shown(fault: TagNameFault?): TagNameFault? = fault.takeIf { it == TagNameFault.TooLong || it == TagNameFault.Duplicate }
+
+    /** Tag id to how many tasks carry it, from the server's list; a tag the server gave no count for is left out. */
+    fun counts(usage: List<com.notivelo.core.TagUsage>): Map<String, Int> =
+        usage.mapNotNull { u -> u.taskCount?.let { u.tagId to it.toInt() } }.toMap()
+}
