@@ -83,7 +83,7 @@ How to read it:
 | 43 | The phone notebook screen shows no page counts and ignores the sort order; Favourites cannot be reordered; no drag in the tablet pages panel. | Android | `K/ui/phone/PhoneNotes.kt:176,206-223,230,246`, `K/ui/pages/SidebarGroups.kt:77`, `K/ui/tablet/PagesPanel.kt:152-153` | M |
 | 44 | No find-in-page. | iPhone, iPad | Mac only: `A/Shared/Shell/PageScreen.swift:709-722` | M |
 | 45 | Ctrl/Cmd+Enter in the palette does not complete the highlighted task. | Windows, Android | `W/Views/SearchPalette.cs:89,124`, `K/ui/Search.kt:173-181`; web `web:src/components/CommandPalette.tsx:223-228` | S |
-| 46 | No Activity screen, so "G then V" does nothing. | Mac, iPad | `A/Shared/Shell/ShellKeys.swift:101` | M |
+| 46 | No Activity screen, so "G then V" does nothing. | Mac, iPad | `A/Shared/Shell/ShellKeys.swift:101`. Fixed in #569: G then V and the palette's "Go to Activity" open the open workspace's Activity (Settings > Workspaces) | M |
 | 47 | No print (Ctrl+P). | Android | `K/ui/palette/ShellKeys.kt:26-37` | M |
 | 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796` | S |
 | 49 | Paste drops a picture when text is also on the clipboard. | iPhone, iPad | `A/iOS/BoxTextView.swift:1960-1976`; web `web:src/editor/NoteEditor.tsx:262-267` | S |
