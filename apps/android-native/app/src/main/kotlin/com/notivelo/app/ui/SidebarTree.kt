@@ -117,6 +117,9 @@ fun SectionTree(
             is TreeMove.Section -> pages.placeSection(m.id, m.notebookId, m.parentId, m.index)
         }
     }
+    // Select mode: a drag of one of several picked pages moves them all (the web's multi-page drag).
+    drag.picked = com.notivelo.app.ui.pages.LocalPagePicks.current.ids
+    drag.onMovePages = { m -> pages.placePages(m.ids, m.sectionId, m.index) }
     Column {
         for (section in index.sections(notebook)) {
             SectionNode(index, section, 0, collapsed, if (canEdit) drag else null, selectedSectionId, selectedPageId, taskCounts, metrics, openSection, onPage, onNotYet, canEdit, pagesInTree)

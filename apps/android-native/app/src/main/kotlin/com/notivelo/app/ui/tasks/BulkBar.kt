@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
@@ -63,6 +66,29 @@ object SelectBarRules {
 
     /** The space under the toast, in dp: 8 above a bar, none when it sits alone at the bottom. */
     fun toastGap(bar: Boolean): Int = if (bar) 8 else 0
+
+    /**
+     * The height, in px, of what the layer shows now (the bar, with the Undo toast above it): 0 when it shows nothing. The shell's
+     * plain notices ("Link copied…", "Could not change the tasks.") read it to sit above the bar instead of on it.
+     */
+    var layerPx by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** How far a notice is lifted from its own place, in dp, over a layer [layerDp] high: clear of it with 8 between, or not at all. */
+    fun noticeLift(layerDp: Float): Float = if (layerDp > 0f) layerDp + 8f else 0f
+}
+
+/** Tells the shell how high the select bar's layer is ([SelectBarRules.layerPx]) while it is on screen. */
+@Composable
+fun Modifier.reportsSelectLayer(): Modifier {
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { SelectBarRules.layerPx = 0 } }
+    return onSizeChanged { SelectBarRules.layerPx = it.height }
+}
+
+/** A notice's own bottom padding plus the lift over the select bar's layer. */
+@Composable
+fun noticeBottom(base: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+    val layerDp = with(androidx.compose.ui.platform.LocalDensity.current) { SelectBarRules.layerPx.toDp() }
+    return base + SelectBarRules.noticeLift(layerDp.value).dp
 }
 
 /**
@@ -91,7 +117,7 @@ fun BulkLayer(state: AppState, actions: ShellActions, phone: Boolean, modifier: 
     val ids = BulkUndo.selectable(state)
     val mode = state.taskSelectMode
     val bar = SelectBarRules.barShown(ids.size, mode)
-    Column(modifier.selectBarInsets(phone), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.selectBarInsets(phone).reportsSelectLayer(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (undo != null) {
             val shape = RoundedCornerShape(10.dp)
             Row(
