@@ -74,7 +74,8 @@ class TaskModelRulesTest {
     fun pasteToastsSayWhatHappened() {
         val r = TaskChangeResult(emptyList(), emptyList(), false, TaskUndo.Nothing)
         assertEquals("Task moved", TaskModelRules.pasted(TaskPasteKind.MOVED, 1, r))
-        assertEquals("2 tasks copied", TaskModelRules.pasted(TaskPasteKind.DUPLICATED, 2, r))
+        assertEquals("Pasted 2 copies", TaskModelRules.pasted(TaskPasteKind.DUPLICATED, 2, r))
+        assertEquals("Pasted 1 copy", TaskModelRules.pasted(TaskPasteKind.DUPLICATED, 1, r))
         assertEquals("2 tasks taken off their pages", TaskModelRules.pasted(TaskPasteKind.DETACHED, 2, r))
         assertEquals("", TaskModelRules.pasted(TaskPasteKind.LINKED, 1, r))
         val queued = TaskChangeResult(emptyList(), listOf("Shared with Design"), true, TaskUndo.Nothing)

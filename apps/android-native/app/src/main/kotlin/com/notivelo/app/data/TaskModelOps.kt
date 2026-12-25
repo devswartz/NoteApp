@@ -108,7 +108,7 @@ object TaskModelRules {
         val text = when (kind) {
             TaskPasteKind.MOVED -> "${what(n)} moved"
             TaskPasteKind.DETACHED -> "${what(n)} taken off ${if (n == 1) "its page" else "their pages"}"
-            TaskPasteKind.DUPLICATED -> "${what(n)} copied"
+            TaskPasteKind.DUPLICATED -> "Pasted ${if (n == 1) "1 copy" else "$n copies"}"   // the web's words (taskPlacement.ts)
             TaskPasteKind.LINKED -> return ""
         }
         return text + tail(r)

@@ -285,7 +285,7 @@ extension SessionModel {
                 switch r.kind {
                 case .moved: text = "\(what) moved"
                 case .detached: text = "\(what) taken off \(n == 1 ? "its page" : "their pages")"
-                case .duplicated: text = "\(what) copied"
+                case .duplicated: text = "Pasted \(n == 1 ? "1 copy" : "\(n) copies")"   // the web's words (taskPlacement.ts)
                 case .linked: text = ""
                 }
                 if r.result.queued { text += " · will sync when online" }
