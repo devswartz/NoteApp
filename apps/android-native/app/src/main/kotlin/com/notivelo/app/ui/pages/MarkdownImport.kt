@@ -76,6 +76,12 @@ private fun readFile(context: Context, uri: Uri): ImportFile? = try {
 fun oneNoteImportUrl(server: String, workspaceId: String): String =
     server.trimEnd('/') + "/w/" + java.net.URLEncoder.encode(workspaceId, "UTF-8").replace("+", "%20") + "/settings?s=workspace"
 
+/** "Copy link" in a page's menu (the web's notesRows.tsx): the page's web address, `{origin}/w/{workspace}/p/{page}`, on the server in use. */
+fun pageLinkUrl(server: String, workspaceId: String, pageId: String): String {
+    fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    return server.trimEnd('/') + "/w/" + enc(workspaceId) + "/p/" + enc(pageId)
+}
+
 /** The Notes ribbon's Import menu: "Markdown files…" and "From OneNote…" (opens the web's workspace settings, where the importer is). */
 @Composable
 internal fun ImportMenu(d: TreeDialog.Import, state: com.notivelo.app.data.AppState, pages: PagesActions) {
