@@ -124,8 +124,10 @@ class PageEnv(
     val selecting: Boolean = false,
     /** The Task menu's "Show completed tasks" is off for this page: completed task lines and their notes are not drawn. */
     val hideDone: Boolean = false,
+    /** Every tag the user's workspaces have (a task line shows its own as pills, TaskLineTags.kt). */
+    val tags: List<com.notivelo.core.TaskTag> = emptyList(),
 ) {
-    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel, selecting, hideDone)
+    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel, selecting, hideDone, tags)
     /** 16, phones 16.5 (LOOK.md 2.3); headings are em-based and scale with it. */
     val body: Float get() = if (phone) 16.5f else 16f
 }
@@ -759,6 +761,9 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
             if (!env.phone || priority < 4) meta += 26f + 4f
             meta += (if (dueWords == null) 26f else 30f + dueWords.length * 6.5f) + 4f
             if (!env.phone) meta += 20f + 4f + 96f + 4f else meta += 25f + 4f
+            // The tag pills after the assignee (tablets; the web hides them on a phone).
+            val lineTags = if (env.phone) null else remember(task.tagIds, env.tags) { LineTagRules.of(task.tagIds, env.tags) }.takeIf { it.shown.isNotEmpty() }
+            if (lineTags != null) meta += LineTagRules.width(lineTags) + 4f
             meta += 24f + 4f
             if (env.pageId != null) meta += 24f + (if (canSubtask) 28f else 0f)
             val dropSubtask = canSubtask && 34f + meta > lineW - 6f
@@ -845,6 +850,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                                 )
                             })
                         }
+                        if (lineTags != null) TaskLineTagPills(task, lineTags, env, actions, canChange = env.pageId != null && !env.selecting && !task.locked)
                         if (compactChecklist) {
                             Box(Modifier.size(25.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.listPlus, 13.dp, p.text2) }
                         } else {

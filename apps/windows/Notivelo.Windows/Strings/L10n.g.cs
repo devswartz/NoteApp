@@ -390,6 +390,7 @@ public static class L10n
     public static string TaskDetailPlaceOnPage => Get("taskDetail_placeOnPage", "Place on page…");
     public static string TaskDetailPromote => Get("taskDetail_promote", "Promote to a task");
     public static string TaskDetailSetTime => Get("taskDetail_setTime", "Set time");
+    public static string TaskLineTags(object tags) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskLine_tags", "Tags: {0}"), tags);
     public static string TaskRowAddTags => Get("taskRow_addTags", "Add tags");
     public static string TaskRowAssign => Get("taskRow_assign", "Assign");
     public static string TaskRowAssignedNamed(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_assignedNamed", "Assigned: {0}"), name);

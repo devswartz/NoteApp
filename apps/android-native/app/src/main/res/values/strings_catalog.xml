@@ -366,6 +366,7 @@
     <string name="taskDetail_placeOnPage" formatted="false">Place on page…</string>
     <string name="taskDetail_promote" formatted="false">Promote to a task</string>
     <string name="taskDetail_setTime" formatted="false">Set time</string>
+    <string name="taskLine_tags">Tags: %1$s</string>
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>
     <string name="taskRow_assignedNamed">Assigned: %1$s</string>
