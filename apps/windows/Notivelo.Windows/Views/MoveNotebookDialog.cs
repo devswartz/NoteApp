@@ -45,7 +45,7 @@ internal static class MoveNotebookDialog
             foreach (var w in targets)
             {
                 var ws = w;
-                var row = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 34, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = Ui.Text(ws.Name, 14, B("Text")) };
+                var row = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 34, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { WorkspaceIcons.Tile(src, ws.Id, 18, B), Ui.Text(ws.Name, 14, B("Text")) } } };
                 AutomationProperties.SetAutomationId(row, "move-notebook-to-" + PopupMenu.Slug(ws.Name));
                 AutomationProperties.SetName(row, ws.Name);
                 row.Click += (_, _) => Pick(ws);

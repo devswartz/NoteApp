@@ -79,7 +79,7 @@ class AppViewModel(
     /** An invite link opened the app (MainActivity): false when [link] is not one. */
     fun takeInvite(link: String): Boolean = invites.take(link)
 
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink, { refreshTasks() })
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink, { refreshTasks() }, onWorkspaceLooks = ::applyWorkspaceLooks)
 
     /** In-app links opened from inside the app (the mention notice): the same router as links from outside (MainActivity). */
     private val links by lazy { com.notivelo.app.ui.palette.DeepLinkFollower(this) { _state.update { it.copy(notice = "You don’t have access to that workspace.") } } }
@@ -175,6 +175,7 @@ class AppViewModel(
                     _state.update { it.copy(phase = Phase.SignedIn, server = store.server, error = null, offlineStart = true) }
                     loadNavMemory(null)
                     applyWorkspaces(cached)
+                    showWorkspaceLooks()
                     showStored()
                     listenForSync()
                     startSyncLoop()
@@ -400,11 +401,13 @@ class AppViewModel(
         val cached = blocking { backend.cachedWorkspaces() }
         if (!cached.isNullOrEmpty()) {
             applyWorkspaces(cached)
+            showWorkspaceLooks()
             showStored()
         }
         try {
             val fresh = blocking { backend.workspaces() }
             applyWorkspaces(fresh)
+            refreshWorkspaceLooks()
             takeRemovedWorkspaces()
             storeRefreshToken()
         } catch (e: BackendError.SignedOut) {
@@ -428,6 +431,26 @@ class AppViewModel(
                 s.copy(workspaces = list, defaultWorkspaceId = def, workspaceId = focus, taskWorkspaces = s.taskWorkspaces.filter { it in ids }.toSet(), ownTaskWorkspaces = s.ownTaskWorkspaces?.filter { it in ids }?.toSet(), searchWorkspaces = s.searchWorkspaces.filter { it in ids }.toSet()),
                 trees, s.treeLoading,
             )
+        }
+    }
+
+    /** Workspace icons, colours and the saved order (data/WorkspaceLooks.kt): the icons show, and the lists follow a changed order. */
+    private fun applyWorkspaceLooks(l: WsLooks) {
+        _state.update { it.copy(workspaceLooks = l.looks) }
+        val now = _state.value.workspaces
+        val sorted = WsLooks.inOrder(now, l.order) { it.id }
+        if (sorted.map { it.id } != now.map { it.id }) applyWorkspaces(sorted)
+    }
+
+    /** The looks stored on this device, at once. */
+    private suspend fun showWorkspaceLooks() {
+        try { applyWorkspaceLooks(blocking { backend.cachedWorkspaceLooks() }) } catch (e: Exception) { }
+    }
+
+    /** The looks from the server, beside the rest of the launch (offline: the stored ones stay). */
+    private fun refreshWorkspaceLooks() {
+        viewModelScope.launch {
+            try { applyWorkspaceLooks(blocking { backend.refreshWorkspaceLooks() }) } catch (e: Exception) { }
         }
     }
 

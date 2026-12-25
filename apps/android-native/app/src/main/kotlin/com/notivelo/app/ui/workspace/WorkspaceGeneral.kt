@@ -23,7 +23,7 @@ import com.notivelo.app.look.Ic
 import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
-import com.notivelo.app.ui.WorkspaceLogo
+import com.notivelo.app.ui.WorkspaceIcon
 import com.notivelo.app.ui.settings.ButtonKind
 import com.notivelo.app.ui.settings.ConfirmDialog
 import com.notivelo.app.ui.settings.SettingsButton
@@ -52,7 +52,7 @@ fun WorkspaceGeneralSection(state: AppState, actions: ShellActions) {
     }
     SettingsCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-            WorkspaceLogo(ws.name, 40.dp, 10.dp, 18f, Modifier.padding(bottom = 0.dp))
+            WorkspaceIcon(ws.id, 40.dp)
             SettingsField(
                 "Workspace name", name, { name = it }, modifier = Modifier.weight(1f), enabled = canRename && !admin.busy,
                 ime = ImeAction.Done, onDone = { if (WorkspaceRules.renameChanges(ws.name, name)) actions.account.renameWorkspace(ws.id, name) },
@@ -64,6 +64,14 @@ fun WorkspaceGeneralSection(state: AppState, actions: ShellActions) {
         }
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
         WText("Your role: ${MemberRules.label(ws.role)} — ${MemberRules.help(ws.role)}", 13f * k, p.textMuted, lineHeight = 1.45f, maxLines = 3)
+    }
+    SettingsCard(title = WorkspaceIconText.TITLE, description = WorkspaceIconText.help(canRename)) {
+        val look = state.workspaceLooks[ws.id]
+        androidx.compose.runtime.key(ws.id) {
+            WorkspaceIconPicker(look?.icon, look?.color, canRename, actions.account::workspaceEmojiIcon) { icon, color ->
+                actions.account.setWorkspaceLook(ws.id, icon, color)
+            }
+        }
     }
     BackupCard(state, actions)
     if (canLeave) {
@@ -117,6 +125,9 @@ fun NewWorkspaceDialog(state: AppState, actions: ShellActions) {
     val admin = state.account.workspace
     if (!admin.creating) return
     var name by rememberSaveable { mutableStateOf("") }
+    var icon by rememberSaveable { mutableStateOf<String?>(null) }
+    var color by rememberSaveable { mutableStateOf<String?>(null) }
+    val create = { actions.account.createWorkspaceWithLook(name, icon, color) }
     val close = { actions.account.newWorkspaceDialog(false) }
     SettingsDialog(
         title = "New team workspace",
@@ -125,12 +136,17 @@ fun NewWorkspaceDialog(state: AppState, actions: ShellActions) {
         footer = {
             SettingsButton("Cancel", { close() }, enabled = !admin.busy)
             Box(Modifier.padding(start = 8.dp))
-            SettingsButton("Create", { actions.account.createWorkspace(name) }, kind = ButtonKind.Primary, enabled = WorkspaceRules.nameOk(name) && !admin.busy)
+            SettingsButton("Create", { create() }, kind = ButtonKind.Primary, enabled = WorkspaceRules.nameOk(name) && !admin.busy)
         },
     ) {
         SettingsField(
             "Name", name, { name = it }, enabled = !admin.busy, error = admin.error,
-            ime = ImeAction.Done, onDone = { if (WorkspaceRules.nameOk(name) && !admin.busy) actions.account.createWorkspace(name) },
+            ime = ImeAction.Done, onDone = { if (WorkspaceRules.nameOk(name) && !admin.busy) create() },
         )
+        WText(WorkspaceIconText.TITLE, 13f * (if (LocalPhone.current) 15f / 14f else 1f), pal().text, Modifier.padding(top = 14.dp, bottom = 6.dp), weight = 500, lineHeight = 1.3f)
+        WorkspaceIconPicker(icon, color, !admin.busy, actions.account::workspaceEmojiIcon) { i, c ->
+            icon = i
+            color = c
+        }
     }
 }

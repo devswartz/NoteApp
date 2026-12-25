@@ -752,6 +752,16 @@ final class SessionModel {
                 if !(e is CancellationError) { self.loadError = CoreBridge.message(e) }
             }
         }
+        // Icons, colours and the user's own order (WorkspaceLook.swift).
+        loadWorkspaceLooks()
+    }
+
+    /// The workspaces in the user's order again (Move up / Move down, or the account's order arrived): the stored copy, which
+    /// the core keeps in that order; no server read, so it works offline too.
+    func showWorkspaceOrder() {
+        guard !preview, let cached = core.cachedWorkspaces(), !cached.isEmpty else { return }
+        setWorkspaces(cached)
+        setTrees(workspaceTrees)
     }
 
     /// A new workspace list: the default and the open workspace kept when still there.

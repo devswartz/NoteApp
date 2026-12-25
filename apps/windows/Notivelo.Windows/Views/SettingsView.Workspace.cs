@@ -59,11 +59,9 @@ internal sealed partial class SettingsView
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(new Border
-        {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(9), Background = B("AccentSolid"),
-            Child = Ui.Text(ws.Initial, 16, B("TextOnAccent"), 700).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }),
-        });
+        var focused = _source.FocusedWorkspaceId;
+        var tileAt = new Border { Child = WorkspaceIcons.Tile(_source, focused, 36, B) };
+        row.Children.Add(tileAt);
         var name = Box(ws.Name);
         name.IsEnabled = admin;
         AutomationProperties.SetAutomationId(name, "ws-name");
@@ -86,6 +84,16 @@ internal sealed partial class SettingsView
         }
         rename.Click += (_, _) => Go();
         name.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter) { e.Handled = true; Go(); } };
+        // the icon and colour (the web's "Icon" setting): owners and admins pick, everyone else sees it
+        card.Children.Add(Ui.Text(WorkspaceLookRules.Title, 13, B("Text"), 600).With(t => t.Margin = new Thickness(0, 4, 0, -8)));
+        card.Children.Add(Sentence(admin ? WorkspaceLookRules.Help : WorkspaceLookRules.HelpLocked, "ws-icon-help"));
+        card.Children.Add(WorkspaceIcons.Picker(focused is not null && _source.WorkspaceLooks.TryGetValue(focused, out var had) ? had : null, admin && focused is not null, B, _source.WorkspaceEmojiIcon, async look =>
+        {
+            if (focused is null) return;
+            tileAt.Child = WorkspaceIcons.Tile(look, 36, B);
+            var err = await _source.SetWorkspaceLook(focused, look.Icon, look.Color);
+            if (err is not null) Say(status, err, B("Danger"));
+        }));
         card.Children.Add(Ui.Text("Your role: " + role + " — " + RoleHelp(role), 13, B("TextMuted"), lineHeight: 19).With(t =>
         {
             t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None;
@@ -159,13 +167,16 @@ internal sealed partial class SettingsView
     };
 
     /// <summary>The "New workspace" form (the workspace menu and Settings share it).</summary>
-    internal static void NewWorkspace(ShellHost host, Action? done = null) =>
+    internal static void NewWorkspace(ShellHost host, Action? done = null)
+    {
+        var look = new WsLook(null, null);
         Dialogs.Prompt(host.Overlay, "New workspace", "Workspace name", "", "Create", async name =>
         {
-            var err = await host.Source.CreateWorkspace(name);
+            var err = await host.Source.CreateWorkspace(name, look.Icon, look.Color);
             if (err is null) { host.Toast("Workspace created"); done?.Invoke(); }
             return err;
-        });
+        }, below: WorkspaceIcons.Picker(null, true, k => ThemeBrushes.Get(k, host.Overlay), host.Source.WorkspaceEmojiIcon, l => look = l));
+    }
 
     private void NewWorkspace() { if (Host is { } h) NewWorkspace(h, Rebuild); }
 

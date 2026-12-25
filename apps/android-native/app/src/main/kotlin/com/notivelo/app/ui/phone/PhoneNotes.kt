@@ -81,7 +81,11 @@ private fun NotebooksScreen(state: com.notivelo.app.data.AppState, index: TreeIn
             val groups = state.workspaceTrees.ifEmpty { listOf(com.notivelo.app.data.WsTree(state.workspace ?: com.notivelo.core.Workspace("", "My notebooks", "member", ""), state.tree ?: com.notivelo.core.Tree(emptyList(), emptyList(), emptyList()))) }
             groups.forEachIndexed { i, g ->
                 if (i > 0) Spacer(Modifier.height(22.dp))
-                WText(g.workspace.name, 15f, p.text, weight = 700, lineHeight = 1.45f)
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    com.notivelo.app.ui.WorkspaceIcon(g.workspace.id, 22.dp)
+                    Spacer(Modifier.width(8.dp))
+                    WText(g.workspace.name, 15f, p.text, weight = 700, lineHeight = 1.45f)
+                }
                 Spacer(Modifier.height(4.dp))
                 Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
                     for (nb in com.notivelo.app.ui.sortedNotebooks(g)) NotebookRow(nb, nb.id in g.onlyMe) { actions.openPhoneNotebook(nb.id) }

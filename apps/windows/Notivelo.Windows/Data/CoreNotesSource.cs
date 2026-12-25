@@ -82,6 +82,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var cached = await Task.Run(() => _session.Core.CachedWorkspaces());
                 if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; await LoadAllStored(true); PickWorkspace(); }
             }
+            try { ShowLooks(await Task.Run(() => _session.Core.CachedWorkspaceLooks())); } catch (Exception) { }   // the stored icons and colours, also offline
             if (_session.Unconfirmed || _disposed) { Raise(); return; }
             var list = await _session.CallAsync(c => c.Workspaces());
             _workspaces = list;
@@ -93,6 +94,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             _ = ShowRemovedWorkspacesAsync();   // workspaces the fresh list no longer has: "You no longer have access to …"
             _ = SyncNow(false);   // every workspace at once (unified workspaces)
             _ = LoadPageToolsAsync();
+            _ = RefreshWorkspaceLooks();   // icons, colours and the account's workspace order
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is N.CoreException.Network && _workspaces.Length > 0)

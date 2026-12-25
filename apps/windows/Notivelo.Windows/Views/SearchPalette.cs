@@ -107,7 +107,7 @@ internal sealed class SearchPalette
     /// <summary>The workspace chips under the search box (more than one workspace only): a change searches again.</summary>
     private void DrawChips()
     {
-        var row = WorkspaceChips.Row(_h.Source.Workspaces, _ws, ids => { _ws = ids.Count == _h.Source.Workspaces.Count ? Array.Empty<string>() : ids; DrawChips(); if (_query.Length > 0) _ = SearchCore(); }, B, "search-ws");
+        var row = WorkspaceChips.Row(_h.Source.Workspaces, _ws, ids => { _ws = ids.Count == _h.Source.Workspaces.Count ? Array.Empty<string>() : ids; DrawChips(); if (_query.Length > 0) _ = SearchCore(); }, B, "search-ws", _h.Source.WorkspaceLooks);
         _chipsHost.Child = row;
         _chipsHost.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
         _chipsHost.Padding = new Thickness(12, 8, 12, 8);

@@ -470,6 +470,19 @@ public interface INotesSource
 
     // ---- left3: workspaces, teams, tags, activity and other people's carets (the core's apple-left3 calls; online only: offline the core calls answer a sentence and change nothing) ----
     Task<string?> CreateWorkspace(string name) => Task.FromResult<string?>("Not available.");
+    // ---- workspace icon, colour and order (the core's workspace_look; parity gap 54) ----
+    /// <summary>Icon and colour by workspace id; a workspace without an entry is drawn as the plain folder.</summary>
+    IReadOnlyDictionary<string, WsLook> WorkspaceLooks => WorkspaceLookRules.None;
+    /// <summary>The icons, colours and order again from the server (at start and when Settings › Workspaces opens); a failure keeps what is shown.</summary>
+    Task RefreshWorkspaceLooks() => Task.CompletedTask;
+    /// <summary>A new workspace with an icon and colour (null: the folder, no colour).</summary>
+    Task<string?> CreateWorkspace(string name, string? icon, string? color) => CreateWorkspace(name);
+    /// <summary>Set a workspace's icon and colour (owners and admins; null resets). A sentence on failure.</summary>
+    Task<string?> SetWorkspaceLook(string workspaceId, string? icon, string? color) => Task.FromResult<string?>("Not available.");
+    /// <summary>Move a workspace one step up (-1) or down (+1) in your own order, kept on this device and with your account.</summary>
+    Task<string?> MoveWorkspace(string workspaceId, int delta) => Task.FromResult<string?>("Not available.");
+    /// <summary>What is typed as an icon: "emoji:…" for one emoji, else null.</summary>
+    string? WorkspaceEmojiIcon(string typed) => WorkspaceLookRules.EmojiIcon(typed);
     /// <summary>Rename the open workspace (owners and admins).</summary>
     Task<string?> RenameWorkspace(string name) => Task.FromResult<string?>("Not available.");
     /// <summary>Delete the open workspace and everything in it (owners only); the source then shows another one.</summary>
