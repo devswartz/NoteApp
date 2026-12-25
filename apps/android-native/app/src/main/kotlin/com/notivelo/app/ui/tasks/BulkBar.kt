@@ -36,6 +36,9 @@ const val UNDO_WINDOW_MS = 7000L
 /** The bulk bar's writes and their one Undo (the web's `bulkUpdate`). */
 object BulkUndo {
     /** The change that puts back what [c] changes on [before]. */
+    /** The toast of the row's swipe "Tomorrow" (the web's text). */
+    const val MOVED_TO_TOMORROW = "Moved to tomorrow"
+
     fun reverse(before: Task, c: TaskChanges): TaskChanges {
         val date = c.dueDate != null || c.clearDueDate
         val time = c.dueTime != null || c.clearDueTime

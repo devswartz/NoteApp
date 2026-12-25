@@ -76,6 +76,22 @@ class BulkTest {
     }
 
     @Test
+    fun theSwipeToTomorrowOffersUndo() {
+        val vm = model(task("a", 0), task("b", null))
+        vm.moveToTomorrow("a", day(1))
+        assertEquals("Moved to tomorrow", vm.state.value.undoLabel)
+        assertEquals(day(1), vm.state.value.tasks.first { it.id == "a" }.dueDate)
+        vm.undoBulk()
+        assertNull(vm.state.value.undoLabel)
+        assertEquals(day(0), vm.state.value.tasks.first { it.id == "a" }.dueDate)
+        // A task without a date goes back to none.
+        vm.moveToTomorrow("b", day(1))
+        vm.undoBulk()
+        assertNull(vm.state.value.tasks.first { it.id == "b" }.dueDate)
+        assertTrue(backend.updates.last().second.clearDueDate)
+    }
+
+    @Test
     fun bulkWriteAndUndo() {
         val vm = model(task("a", 0, priority = 3), task("b", null, priority = 4), task("c", 1))
         vm.toggleSelect("a")
