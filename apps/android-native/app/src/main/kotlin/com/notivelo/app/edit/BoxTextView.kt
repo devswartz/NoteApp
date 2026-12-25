@@ -175,6 +175,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private var builtWidth = -1
     private var builtEnv: PageEnv? = null
 
+    /** The hidden completed tasks the engine was told last (null: not told yet). */
+    private var toldHidden: List<String>? = null
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -235,6 +238,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         input = BoxInput(engine)
         wire(input)
         builtRevision = null
+        toldHidden = null
         spellIssues = emptyList()
         checkSpelling()
         requestLayout()
@@ -253,7 +257,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val r = input.render
         val g = geometry
         if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env) return g
-        val built = BoxLayoutBuilder.build(r, env, d, contentWidth)
+        // "Show completed tasks" off for this page: completed task lines are hidden here as in a box that isn't being edited,
+        // and the engine is told which, so Tab, Backspace and line moves pass over them (as on the web and the other apps).
+        val hide = if (env.hideDone) HiddenLines.of(r.view.lines) { env.tasks[it]?.done } else null
+        val hiddenTasks = hide?.tasks ?: emptyList()
+        if (hiddenTasks != toldHidden) {
+            toldHidden = hiddenTasks
+            input.engine.setHiddenTasks(hiddenTasks)
+        }
+        val built = BoxLayoutBuilder.build(r, env, d, contentWidth, hide?.hidden)
         geometry = built
         builtRevision = r.textRevision
         builtWidth = contentWidth
@@ -295,7 +307,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         drawPicks(canvas, g)
 
-        for (l in g.lines) drawLine(canvas, l, g)
+        for (l in g.lines) if (!l.hidden) drawLine(canvas, l, g)
         dropLineY?.let { y ->
             fill.style = Paint.Style.FILL
             fill.color = px(p.accent)
@@ -995,14 +1007,14 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The task line under (x, y) (view px), anywhere across its row: its task id, or null. */
     private fun taskLineAt(x: Float, y: Float): String? {
         val ly = y - padY
-        val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && ly >= it.top && ly <= it.top + it.height } ?: return null
+        val line = geo().lines.firstOrNull { !it.hidden && it.line.kind == "taskRef" && ly >= it.top && ly <= it.top + it.height } ?: return null
         return line.line.taskId
     }
 
     /** A task line's circle is under (x, y) (view px): the part of the line a tap ticks (`taskTapAt`). */
     private fun taskCircleAt(x: Float, y: Float): Boolean {
         val ly = y - padY
-        val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && ly >= it.top && ly <= it.top + it.height } ?: return false
+        val line = geo().lines.firstOrNull { !it.hidden && it.line.kind == "taskRef" && ly >= it.top && ly <= it.top + it.height } ?: return false
         return x - padX - line.x >= 0f && TaskLines.hit(x - padX - line.x, d) == TaskLines.Hit.Circle
     }
 
@@ -1059,7 +1071,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     /** This box's task lines in the order they are drawn (Shift+tap ranges in the editing view). */
-    private fun pageTaskOrder(): List<String> = geo().lines.mapNotNull { if (it.line.kind == "taskRef") it.line.taskId else null }
+    private fun pageTaskOrder(): List<String> = geo().lines.mapNotNull { if (it.line.kind == "taskRef" && !it.hidden) it.line.taskId else null }
 
     fun hideKeyboard() {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return

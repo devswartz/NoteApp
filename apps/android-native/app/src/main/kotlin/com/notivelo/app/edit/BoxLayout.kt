@@ -59,6 +59,8 @@ class LineBox(
     val markerDepth: Int,
     val markerText: String,
     val checked: Boolean,
+    /** Not shown ("Show completed tasks" off, [HiddenLines]): no height, never drawn or hit. */
+    val hidden: Boolean = false,
 )
 
 /** The box's lines in px, with the questions the view asks: where is the caret, what is at this point, what to highlight. */
@@ -95,9 +97,9 @@ class BoxGeometry(
     /** The offset nearest the point (box coordinates, px). */
     fun offsetAt(x: Float, y: Float): Int {
         if (lines.isEmpty()) return 0
-        var line = lines.last()
+        var line = lines.lastOrNull { !it.hidden } ?: lines.last()
         for (l in lines) {
-            if (y < l.top + l.height) {
+            if (!l.hidden && y < l.top + l.height) {
                 line = l
                 break
             }
@@ -274,7 +276,7 @@ object BoxLayoutBuilder {
      * A code block's lines are coloured as the web's highlight.js (LOOK 1.6) by the language the core puts on its first
      * line (`ViewLine.codeLanguage`); null or "" draws plain.
      */
-    fun build(render: ViewRender, env: PageEnv, density: Float, widthPx: Int): BoxGeometry {
+    fun build(render: ViewRender, env: PageEnv, density: Float, widthPx: Int, hidden: BooleanArray? = null): BoxGeometry {
         val view = render.view
         val text = view.text
         val d = density
@@ -290,6 +292,12 @@ object BoxLayoutBuilder {
             val kind = blockKind(first)
             var j = i + 1
             while (j < lines.size && sameBlock(lines[j], first)) j++
+            if (hidden != null && (i until j).all { hidden[it] }) {
+                // A block that is hidden whole takes no room: no margins either.
+                for (k in i until j) out += hiddenLine(k, lines[k], y, kind)
+                i = j
+                continue
+            }
             val (mt, mb) = margins(kind, first.level.toInt())
             val gap = if (kind == BlockKind.Table) prevBottom + mt else max(prevBottom, mt)
             y += gap * d
@@ -299,6 +307,10 @@ object BoxLayoutBuilder {
             val code = if (kind == BlockKind.Code && first.kind == "codeBlock") codeSpans(text, lines, i, j, first.codeLanguage) else null
             for (k in i until j) {
                 val line = lines[k]
+                if (hidden?.get(k) == true) {
+                    out += hiddenLine(k, line, y, kind)
+                    continue
+                }
                 val lb = lineBox(k, line, text, env, d, widthPx, y, kind, line.containers.contains("blockquote"), marked, code?.get(k - i))
                 out += lb
                 y += lb.height
@@ -330,6 +342,11 @@ object BoxLayoutBuilder {
                 if (b > a) CodeHighlight.Span(a - ls, b - ls, sp.kind) else null
             }
         }
+    }
+
+    private fun hiddenLine(index: Int, line: ViewLine, top: Float, kind: BlockKind): LineBox {
+        val start = line.offset.toInt()
+        return LineBox(index, line, start, start + line.len.toInt(), top, 0f, 0f, 0, null, 0, kind, MarkerKind.None, 0f, 0, "", false, hidden = true)
     }
 
     private fun lineBox(index: Int, line: ViewLine, text: String, env: PageEnv, d: Float, widthPx: Int, top: Float, kind: BlockKind, inQuote: Boolean, marked: Pair<Int, Int>?, code: List<CodeHighlight.Span>?): LineBox {

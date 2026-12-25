@@ -104,6 +104,9 @@ interface TextEngine {
     /** Every task line in the box, in order. */
     fun boxTaskIds(): List<String> = emptyList()
 
+    /** The completed tasks the view hides now ("Show completed tasks" off): Tab, Backspace, Delete and line moves pass over them. */
+    fun setHiddenTasks(ids: List<String>) {}
+
     /** The selection's whole blocks as editor JSON (a task clipboard's fragment). */
     fun selectionJson(): String? = null
 
@@ -212,6 +215,7 @@ class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun taskPlace(): com.notivelo.core.TaskPlace? = safe(null) { session.taskPlace() }
     override fun selectedTaskIds(): List<String> = safe(emptyList()) { session.selectedTaskIds() }
     override fun boxTaskIds(): List<String> = safe(emptyList()) { session.boxTaskIds() }
+    override fun setHiddenTasks(ids: List<String>) = safe(Unit) { session.setHiddenTasks(ids) }
     override fun selectionJson(): String? = safe(null) { session.selectionJson() }
     override fun pasteFragmentJson(json: String): Boolean = safe(false) { session.pasteFragmentJson(json) }
     override fun insertTaskLinks(ids: List<String>): Boolean = safe(false) { session.insertTaskLinks(ids) }
