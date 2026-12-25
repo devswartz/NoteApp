@@ -44,6 +44,7 @@ object ShortcutList {
         Shortcut("Find in page", listOf("Ctrl", "F")),
         Shortcut("Find next", listOf("Ctrl", "G")),
         Shortcut("Find previous", listOf("Shift", "Ctrl", "G")),
+        Shortcut("Print the page", listOf("Ctrl", "P")),
         Shortcut("Keyboard shortcuts", listOf("Ctrl", "/")),
         Shortcut("Toggle sidebar", listOf("Ctrl", "\\")),
         Shortcut("Collapse or show the ribbon", listOf("Ctrl", "F1")),
