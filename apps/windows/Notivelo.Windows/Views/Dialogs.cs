@@ -247,7 +247,7 @@ internal static class Dialogs
         }
         if (filter)
         {
-            var box = new TextBox { Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), PlaceholderText = "Filter…" };
+            var box = new TextBox { Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), PlaceholderText = L10n.MoveNotebookFilter };
             AutomationProperties.SetAutomationId(box, "pick-filter");
             AutomationProperties.SetName(box, "Filter destinations");
             box.TextChanged += (_, _) => { needle = box.Text; Fill(); };
