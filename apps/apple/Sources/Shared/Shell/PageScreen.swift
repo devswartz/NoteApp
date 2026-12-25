@@ -396,6 +396,7 @@ struct PageScreen: View {
             Text("Page not found").font(.web(20, 700)).foregroundStyle(p.text.color)
             Text("It may have been deleted, moved to a private notebook, or you don’t have access.")
                 .font(.web(14)).foregroundStyle(p.textMuted.color).multilineTextAlignment(.center)
+            if shell.accessRequestsSupported { RequestAccessBlock(pageId: pageId, palette: p).padding(.top, 8) }
             Button { shell.route = .tasks(.today) } label: {
                 Text("Go to Today").font(.web(14, 500)).foregroundStyle(p.text.color)
                     .padding(.horizontal, 12).frame(height: 32)
@@ -408,6 +409,7 @@ struct PageScreen: View {
         }
         .padding(.horizontal, 24).padding(.top, 80)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear { shell.checkAccessRequests(session) }
     }
 
     private func message(_ title: String, _ text: String, _ p: Palette) -> some View {

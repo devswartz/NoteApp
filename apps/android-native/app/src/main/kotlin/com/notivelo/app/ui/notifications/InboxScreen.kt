@@ -272,6 +272,7 @@ private fun InboxList(state: AppState, actions: ShellActions) {
                     when (val t = InboxRules.target(n)) {
                         is InboxTarget.Page -> actions.openPage(t.id)
                         is InboxTarget.Task -> actions.openTask(t.id)
+                        is InboxTarget.Request -> actions.account.openAccessRequest(t.id)
                         InboxTarget.None -> {}
                     }
                 }
@@ -314,6 +315,7 @@ private fun iconFor(kind: String): Int = when (kind) {
     "shared" -> Ic.link2
     "invite", "assigned" -> Ic.userPlus
     "reminder" -> Ic.clock
+    "access_request" -> Ic.keyRound
     else -> Ic.bell
 }
 

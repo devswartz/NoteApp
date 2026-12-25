@@ -145,7 +145,9 @@ final class InboxModel {
         markRead(n.id, session)
         shell.menu = nil
         if session.preview { return }
-        if let id = n.taskId {
+        if let id = AccessRequestRules.requestId(n) {
+            shell.sheet = .accessRequest(id)
+        } else if let id = n.taskId {
             session.pendingLink = DeepLink(workspaceId: n.workspaceId, target: .task(id))
         } else if let id = n.pageId {
             session.pendingLink = DeepLink(workspaceId: n.workspaceId, target: .page(id))
@@ -349,7 +351,7 @@ struct InboxRowView: View {
     @State private var hover = false
 
     private static let icons = ["mention": "at-sign", "comment": "message-square", "shared": "share-2", "invite": "user-plus",
-                                "assigned": "user-plus", "reminder": "alarm-clock"]
+                                "assigned": "user-plus", "reminder": "alarm-clock", "access_request": "key-round"]
 
     var body: some View {
         let p = palette

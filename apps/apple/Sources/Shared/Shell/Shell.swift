@@ -84,6 +84,10 @@ final class Shell {
     var boxToPrint: String?
     /// What is typed in "Send feedback": kept when it is closed or the send fails.
     var feedbackDraft = ""
+    /// The access requests sent from "Page not found" this session, by page id (`AccessRequests.swift`): its button is then the pending note.
+    var accessRequested: [String: AccessRequest] = [:]
+    /// The server knows access requests (asked when "Page not found" shows; false until it answers).
+    var accessRequestsSupported = false
     /// The live page on screen (version history restores into it).
     @ObservationIgnored weak var openLive: LivePageModel?
     /// The tree row being renamed in place: `page:<id>`, `section:<id>` or `notebook:<id>`.

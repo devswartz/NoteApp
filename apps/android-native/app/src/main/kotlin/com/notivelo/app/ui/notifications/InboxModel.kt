@@ -36,6 +36,8 @@ val LocalInbox = compositionLocalOf { InboxLocal(0) {} }
 sealed class InboxTarget {
     class Page(val id: String) : InboxTarget()
     class Task(val id: String) : InboxTarget()
+    /** An access request (kind `access_request`): its dialog, to approve or decline, or to see where it stands. */
+    class Request(val id: String) : InboxTarget()
     object None : InboxTarget()
 }
 
@@ -85,7 +87,9 @@ object InboxRules {
     fun target(n: AppNotification): InboxTarget {
         val page = n.pageId
         val task = n.taskId
+        val request = com.notivelo.app.ui.share.AccessRequestRules.requestId(n.kind, n.link)
         return when {
+            request != null -> InboxTarget.Request(request)
             page != null -> InboxTarget.Page(page)
             task != null -> InboxTarget.Task(task)
             else -> InboxTarget.None

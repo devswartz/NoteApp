@@ -127,6 +127,7 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.PageSelectHost(state, actions, !tablet, handleBack, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding())
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.TreeHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.settings.FeedbackHost(state, actions)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.share.AccessRequestHost(state, actions)
         state.quickAdd?.let { q ->
             if (state.phase == Phase.SignedIn) com.notivelo.app.ui.tasks.QuickAddSheet(state, actions, q)
         }

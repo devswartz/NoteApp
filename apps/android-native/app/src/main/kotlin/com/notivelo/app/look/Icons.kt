@@ -128,6 +128,7 @@ object Ic {
     val palette = R.drawable.ic_palette
     val plug = R.drawable.ic_plug
     val keyboard = R.drawable.ic_keyboard
+    val keyRound = R.drawable.ic_key_round
     val send = R.drawable.ic_send
     val buildingComplex = R.drawable.ic_building_complex
     val activity = R.drawable.ic_activity

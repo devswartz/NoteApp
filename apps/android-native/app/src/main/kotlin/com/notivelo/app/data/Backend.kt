@@ -517,6 +517,14 @@ interface Backend {
     fun adminNotebooks(workspaceId: String): List<com.notivelo.core.AdminNotebook> = throw BackendError.Other("The notebook list is not available.")
     fun takeOverNotebook(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Taking over is not available.")
 
+    /** Request access to a notebook (by its id, or by a page of it): ask, list, read one, approve / decline (people who manage it), withdraw (who asked). */
+    fun accessRequests(): com.notivelo.core.AccessRequestList = com.notivelo.core.AccessRequestList(false, emptyList(), emptyList())
+    fun accessRequest(id: String): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun requestAccess(notebookId: String?, pageId: String?, role: com.notivelo.core.GrantRole?, message: String): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun approveAccessRequest(id: String, role: com.notivelo.core.GrantRole): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun declineAccessRequest(id: String): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun withdrawAccessRequest(id: String) {}
+
     /** Where new standalone tasks and notebooks land when nothing else decides (Settings > Workspaces, "Default"). */
     fun setDefaultWorkspace(workspaceId: String) {}
 
@@ -1127,6 +1135,12 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun shareCandidates(workspaceId: String) = call { current().shareCandidates(workspaceId) }
     override fun adminNotebooks(workspaceId: String) = call { current().adminNotebooks(workspaceId) }
     override fun takeOverNotebook(notebookId: String) = call { current().takeOverNotebook(notebookId) }
+    override fun accessRequests() = call { current().accessRequests() }
+    override fun accessRequest(id: String) = call { current().accessRequest(id) }
+    override fun requestAccess(notebookId: String?, pageId: String?, role: com.notivelo.core.GrantRole?, message: String) = call { current().requestNotebookAccess(notebookId, pageId, role, message) }
+    override fun approveAccessRequest(id: String, role: com.notivelo.core.GrantRole) = call { current().approveAccessRequest(id, role) }
+    override fun declineAccessRequest(id: String) = call { current().declineAccessRequest(id) }
+    override fun withdrawAccessRequest(id: String) = call { current().withdrawAccessRequest(id) }
     override fun setDefaultWorkspace(workspaceId: String) = call { current().setDefaultWorkspace(workspaceId) }
     override fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?) = call { current().setTaskAudience(taskId, audience, teamId) }
 
