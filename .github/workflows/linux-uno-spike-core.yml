@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: linux-uno-spike-core-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   RUST_TOOLCHAIN: '1.99.1'
   UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'

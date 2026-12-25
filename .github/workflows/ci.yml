@@ -1,7 +1,9 @@
 name: CI
 
 # What runs when:
-#   pull_request   check ∥ docker ∥ e2e (2 shards in parallel) -> "e2e" summary. Nothing is published.
+#   pull_request   changes -> check ∥ docker ∥ e2e (2 shards in parallel) -> "e2e" summary. Nothing is published.
+#                  A pull request that only changes the native apps, the Rust core or docs/ (see `changes`) skips check,
+#                  docker and e2e: none of them reads those files. Skipped jobs count as passed for required checks.
 #   push to main   check ∥ docker -> publish :staging -> verify deploy. No e2e: the pull request that produced
 #                  the merge just ran it, so it would only repeat it.
 #   push of a tag  docker -> publish :prod -> verify deploy. No check and no e2e: a release tag points at a commit
@@ -25,11 +27,51 @@ concurrency:
 # Runners: self-hosted only, notivelo-linux (docs/ci/self-hosted-rewrite.md). Every job is skipped for a pull request from a
 # fork. The two e2e shards run one after the other when only one Linux runner is free.
 jobs:
+  # Does this pull request change anything the web jobs below look at? (Pushes: always "yes".) web=false only when EVERY
+  # changed file (and the old name of a renamed one) is in the list in the script: the native apps and their string
+  # catalogs, the Rust core (the web app uses the committed build in src/ink/generated, checked by rust.yml), and docs/.
+  # None of these is read by `npm run typecheck`, `npm test`, `npm run build`, the Docker build (.dockerignore) or the
+  # Playwright suite. Everything else, a workflow change included, counts as web. When the list of files cannot be read,
+  # or this job fails, the web jobs run: they test `!= 'false'`, never `== 'true'`.
+  # No checkout and no action: one API call. Repo variable NV_CHANGES_HOSTED=true moves this job to a GitHub-hosted
+  # runner (free while the repository is public), so a native pull request does not wait for a Linux runner at all.
+  changes:
+    name: changes
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ vars.NV_CHANGES_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      web: ${{ steps.files.outputs.web }}
+    steps:
+      - name: Changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -uo pipefail
+          if [ -z "$PR" ]; then echo "web=true" >> "$GITHUB_OUTPUT"; echo "Not a pull request: everything runs"; exit 0; fi
+          if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" -q '.[] | .filename, (.previous_filename // empty)'); then
+            echo "::warning::Could not list the files of pull request $PR: running the web jobs"
+            echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          count=$(printf '%s\n' "$files" | grep -c . || true)
+          # The API lists at most 3000 files: a pull request that large always runs everything. So does an empty list.
+          if [ "$count" -eq 0 ] || [ "$count" -ge 2900 ]; then
+            echo "$count file names: running the web jobs"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          web=$(printf '%s\n' "$files" | grep -Ev '^(apps/(windows|apple|android-native|linux|i18n)/|crates/|docs/|Cargo\.toml$|Cargo\.lock$|deny\.toml$)' | grep . || true)
+          if [ -n "$web" ]; then echo "web=true"; else echo "web=false"; fi >> "$GITHUB_OUTPUT"
+          echo "Files the web jobs depend on:"; echo "${web:-  none: native, core or docs only, so check, docker and e2e are skipped}"
+
   # Require this job ("check") in branch protection for `main`.
-  # Skipped on tags: main already ran it for the same commit.
+  # Skipped on tags (main already ran it for the same commit) and on pull requests without web changes.
   check:
     name: check
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
@@ -53,7 +95,8 @@ jobs:
   # Runs on every event, tags included: publish waits for it.
   docker:
     name: docker
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 20
     steps:
@@ -81,7 +124,8 @@ jobs:
   # ---------------------------------------------------------------------------
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 20
     strategy:
@@ -143,11 +187,12 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # The single "e2e" status (what branch protection can require): green only if every shard passed.
+  # The single "e2e" status (what branch protection can require): green only if every shard passed. Skipped exactly when
+  # the shards are skipped on purpose (no web changes); a skipped required check counts as passed.
   e2e:
     name: e2e
-    needs: e2e-shards
-    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [changes, e2e-shards]
+    if: ${{ always() && needs.changes.outputs.web != 'false' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     steps:

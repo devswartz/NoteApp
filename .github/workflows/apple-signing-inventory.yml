@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Read-only, so a newer push to the same branch replaces the run in progress.
+concurrency:
+  group: apple-signing-inventory-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   inventory:
     # Self-hosted homelab Linux (private repo at $0, docs/ci/self-hosted-rewrite.md): node 22 via setup-node's tool cache,
