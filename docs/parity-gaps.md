@@ -88,7 +88,7 @@ How to read it:
 | 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796` | S |
 | 49 | Paste drops a picture when text is also on the clipboard. | iPhone, iPad | `A/iOS/BoxTextView.swift:1960-1976`; web `web:src/editor/NoteEditor.tsx:262-267` | S |
 | 50 | Server task hits that are not in the local list are dropped from search. | Mac, iPhone, iPad | `A/Shared/Shell/Search.swift:109-111` | S |
-| 51 | With a box selected, only Cmd+Z, Cmd+D and Delete work (web: Tab, Enter, arrows, Esc). | iPad (partly unchecked) | `A/iOS/PageCanvasView.swift:1766-1774`; web `web:src/editor/CanvasEditor.tsx:972-1003`. Fixed in #564: with a box selected and none edited, Tab and Shift+Tab select the next or previous box, Return edits it, the arrows nudge it (not on phones), Backspace deletes it too and Escape lets it go (`A/Shared/SelectedBoxKeys.swift`, `A/iOS/PageCanvasView.swift` `keyCommands`). Still different: Space does not add the box to a multi-box pick (one box is selected at a time) | S |
+| 51 | With a box selected, only Cmd+Z, Cmd+D and Delete work (web: Tab, Enter, arrows, Esc). | iPad (partly unchecked) | `A/iOS/PageCanvasView.swift:1766-1774`; web `web:src/editor/CanvasEditor.tsx:972-1003` | S |
 | 52 | Request access to a notebook is missing. | Core | `web:server/routes/accessRequests.ts:137-276`; `docs/rewrite/PARITY.md:315` | L |
 | 53 | Invites cannot add Teams or notebooks. | Core | `core/sharing.rs:302-316`; web `web:src/components/MembersPanel.tsx:118` | M |
 | 54 | Workspace order, icon and colour are missing. | Core | `docs/rewrite/PARITY.md:316-317`; web `web:server/routes/workspaces.ts:82-92` | M |
