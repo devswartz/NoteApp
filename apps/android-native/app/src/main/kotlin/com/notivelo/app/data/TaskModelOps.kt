@@ -66,6 +66,12 @@ interface TaskModelActions {
     fun promote(ids: List<String>) {}
     fun moveToPage(ids: List<String>, pageId: String) {}
 
+    /** "Make subtask of…": the tasks go into [parentId]'s notes (not the parent itself, nor what is already under it). */
+    fun makeSubtasks(ids: List<String>, parentId: String) {}
+
+    /** "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay; none to move: nothing). */
+    fun moveToWorkspace(ids: List<String>, workspaceId: String) {}
+
     /** Complete or Reopen: one request, one Undo. */
     fun bulk(ids: List<String>, action: TaskBulkAction, label: String) {}
 
@@ -110,6 +116,41 @@ object TaskModelRules {
         }
         return text + tail(r)
     }
+
+    // ---- the select bar's More: Make subtask of…, Promote, Move to workspace (the web's BulkActions.tsx; parity gap 34) ----
+
+    /** The picked tasks the user may change (the web's onEditable): not locked, and not in a workspace they only view. */
+    fun changeable(ids: List<String>, tasks: List<Task>, workspaces: List<com.notivelo.core.Workspace>): List<String> {
+        val viewOnly = workspaces.filter { it.role == "viewer" }.map { it.id }.toSet()
+        return ids.filter { id -> tasks.firstOrNull { it.id == id }.let { it == null || (!it.locked && it.workspaceId !in viewOnly) } }
+    }
+
+    /** The tasks "Make subtask of…" offers as the parent: open, top-level, changeable, not one of the picked. */
+    fun parents(tasks: List<Task>, picked: List<String>, workspaces: List<com.notivelo.core.Workspace>): List<Task> {
+        val viewOnly = workspaces.filter { it.role == "viewer" }.map { it.id }.toSet()
+        return tasks.filter { !it.done && !it.locked && it.parentId == null && it.id !in picked && it.workspaceId !in viewOnly }
+    }
+
+    /** The picked tasks that go under [parentId] (the web's makeSubtasks): not the parent itself, not one already under it. */
+    fun forParent(ids: List<String>, parentId: String, tasks: List<Task>): List<String> =
+        ids.filter { id -> id != parentId && tasks.firstOrNull { it.id == id }?.parentId != parentId }
+
+    fun subtaskSaid(n: Int, parentTitle: String) = "${if (n == 1) "Now a subtask" else "$n subtasks"} of “${parentTitle.ifEmpty { "a task" }}”"
+
+    /** Promote is offered when a picked task is a subtask. */
+    fun anySubtask(ids: List<String>, tasks: List<Task>) = tasks.any { it.id in ids && it.parentId != null }
+
+    /** The workspaces "Move to workspace" lists: those the user may change tasks in, and only when there is more than one. */
+    fun moveWorkspaces(all: List<com.notivelo.core.Workspace>): List<com.notivelo.core.Workspace> =
+        all.filter { it.role != "viewer" }.takeIf { it.size > 1 }.orEmpty()
+
+    /** The picked tasks a move to [workspaceId] takes (the web's moveToWorkspace): not a subtask picked with its parent, not one already there. */
+    fun toWorkspace(ids: List<String>, workspaceId: String, tasks: List<Task>): List<String> = ids.filter { id ->
+        val t = tasks.firstOrNull { it.id == id }
+        t != null && t.workspaceId != workspaceId && (t.parentId == null || t.parentId !in ids)
+    }
+
+    fun workspaceSaid(n: Int, workspace: String) = "Moved $n ${if (n == 1) "task" else "tasks"} to $workspace"
 
     fun tail(r: TaskChangeResult): String =
         (if (r.queued) " · will sync when online" else "") + (if (r.changes.isEmpty()) "" else " · " + r.changes.joinToString(", "))
@@ -276,6 +317,21 @@ class TaskModelController(
         if (ids.isEmpty()) return
         val title = state.value.tree?.pages?.firstOrNull { it.id == pageId }?.title ?: state.value.otherPageTitles[pageId] ?: ""
         change("${TaskModelRules.what(ids.size)} moved to ${title.ifEmpty { "Untitled" }}") { backend.moveTasks(ids, TaskPlace(pageId = pageId)) }
+    }
+
+    override fun makeSubtasks(ids: List<String>, parentId: String) {
+        val tasks = state.value.tasks
+        val own = TaskModelRules.forParent(ids, parentId, tasks)
+        if (own.isEmpty()) return
+        val title = tasks.firstOrNull { it.id == parentId }?.title.orEmpty()
+        change(TaskModelRules.subtaskSaid(own.size, title)) { backend.moveTasks(own, TaskPlace(parentTaskId = parentId)) }
+    }
+
+    override fun moveToWorkspace(ids: List<String>, workspaceId: String) {
+        val move = TaskModelRules.toWorkspace(ids, workspaceId, state.value.tasks)
+        if (move.isEmpty()) return
+        val name = state.value.workspaces.firstOrNull { it.id == workspaceId }?.name.orEmpty()
+        change(TaskModelRules.workspaceSaid(move.size, name)) { backend.moveTasksToWorkspace(move, workspaceId) }
     }
 
     override fun bulk(ids: List<String>, action: TaskBulkAction, label: String) {

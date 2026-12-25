@@ -119,6 +119,8 @@ internal static class TaskBulkBar
                 foreach (var (label, icon, click) in inMore) menu.Add(new(label, icon, () => click(b), Id: s.Prefix + "-more-" + label.ToLowerInvariant().TrimEnd('…')));
                 if (extra.Count > 0 && menu.Count > 0) menu.Add(MenuEntry.Sep());
                 foreach (var a in extra) menu.Add(new(a.Label, a.Icon, () => a.Run(b), Id: s.Prefix + "-" + a.Key));
+                // the web's "⋯": Make subtask of…, Promote, then "Move to workspace" with the workspaces the tasks may go to
+                foreach (var a in MoreActions(host, src, s)) menu.Add(a);
                 PopupMenu.Show(o, menu, b, id: s.Prefix + "-more-menu", width: 230, above: true);
             }, name: "More");
             row.Children.Add(more);
@@ -190,6 +192,28 @@ internal static class TaskBulkBar
                 if (viewOnly > 0) host?.Toast(L10n.TasksBulkSkippedViewOnly(viewOnly), true);
             }, Danger: true));
         return list;
+    }
+
+    /// <summary>The "⋯" rows after Copy link and Break free (the web's BulkActions menu): "Make subtask of…" (a picker of the open top-level tasks), "Promote"
+    /// (when a picked task is a subtask) and, with more than one workspace the user may change tasks in, "Move to workspace" and those workspaces. Only where the
+    /// tasks may be changed; the view-only ones among the picked are left alone (the web's onEditable).</summary>
+    internal static List<MenuEntry> MoreActions(ShellHost? host, INotesSource src, TaskBulkSpec s)
+    {
+        var menu = new List<MenuEntry>();
+        if (!s.CanEdit || !NoteTasks.Supported) return menu;
+        var (ids, _) = TasksAcrossRules.Partition(s.Ids, i => src.FindTask(i)?.Editable);
+        if (ids.Count == 0) return menu;
+        menu.Add(new(L10n.TaskBulkMakeSubtaskOf, "list-indent-increase", () => TaskActions.PickParent(host, src, ids, s.After), Id: s.Prefix + "-subtask-of"));
+        if (BulkRules.Promoted(ids, src.FindTask).Parent is not null)
+            menu.Add(new(L10n.TaskBulkPromote, "list-indent-decrease", () => { TaskActions.Promote(host, src, ids); s.After(); }, Id: s.Prefix + "-promote"));
+        var spaces = BulkRules.MoveWorkspaces(src.Workspaces);
+        if (spaces.Count > 0)
+        {
+            menu.Add(MenuEntry.Sep());
+            menu.Add(MenuEntry.Label("Move to workspace"));
+            foreach (var w in spaces) menu.Add(new(w.Name, "folder-input", () => TaskActions.MoveToWorkspace(host, src, ids, w, s.After), Id: s.Prefix + "-to-workspace-" + w.Id));
+        }
+        return menu;
     }
 
     /// <summary>The toast after a bulk change across workspaces: what changed, then what was left alone (view only; no tag or team of that name in the task's
