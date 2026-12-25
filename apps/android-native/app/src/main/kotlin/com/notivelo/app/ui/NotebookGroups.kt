@@ -23,6 +23,7 @@ import com.notivelo.app.look.LIcon
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
+import com.notivelo.app.ui.pages.canEditNotebook
 
 /**
  * The notebook dropdown (unified workspaces, `unified-dropdown-mobile.png`): every notebook you can see under a header per workspace
@@ -31,10 +32,14 @@ import com.notivelo.app.look.pal
  * phone drawer's and the tablet sidebar's notebook menus.
  */
 @Composable
-fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) -> Unit, onNew: (workspaceId: String) -> Unit, onManage: (() -> Unit)? = null) {
+fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) -> Unit, onNew: (workspaceId: String) -> Unit, onManage: (() -> Unit)? = null, onPlace: ((id: String, index: Int) -> Unit)? = null) {
     val p = pal()
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
     val groups = state.workspaceTrees
+    // Drag to reorder (the web's NotebookGroups.tsx `draggable`): the open workspace's notebooks, when you can edit the open one.
+    val reorder = remember { NotebookDragState() }
+    val canReorder = onPlace != null && !state.preview && state.canEditNotebook(selectedId)
+    reorder.onPlace = { id, at -> onPlace?.invoke(id, at) }
     groups.forEachIndexed { i, g ->
         if (i > 0) Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
         val shut = collapsed[g.workspace.id] == true
@@ -49,9 +54,12 @@ fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) ->
             LIcon(if (shut) Ic.chevronRight else Ic.chevronDown, 12.dp, p.textMuted)
         }
         if (!shut) {
-            for (nb in sortedNotebooks(g)) {
+            val notebooks = sortedNotebooks(g)
+            val drag = reorder.takeIf { canReorder && g.workspace.id == state.workspaceId }
+            if (drag != null) drag.order = notebooks.map { it.id }
+            for (nb in notebooks) {
                 Row(
-                    Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).tappable { onPick(nb.id) }.padding(start = 16.dp + WorkspaceRowLead, end = 16.dp),
+                    Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).tappable { onPick(nb.id) }.notebookDrag(drag, nb.id, p.accent).padding(start = 16.dp + WorkspaceRowLead, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     InitialTile(nb.name, parseHex(nb.color), 18.dp, 5.dp, 10f)
