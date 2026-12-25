@@ -1294,6 +1294,9 @@ class AppViewModel(
             try {
                 val saved = blocking { backend.setTaskDone(id, done) }
                 setTasks { list -> list.map { if (it.id == id) saved else it } }
+                // The server completes a done task's open subtasks with it (and reopens a repeating task's): read them again,
+                // so they show as the server has them without a reload (the web hears of them from the server).
+                if (_state.value.tasks.any { it.parentId == id }) loadTasks(emptyList())
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
                 if (offerUndo) undoSteps = emptyList()

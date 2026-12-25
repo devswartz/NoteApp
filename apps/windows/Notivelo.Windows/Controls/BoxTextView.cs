@@ -705,7 +705,15 @@ internal sealed partial class BoxTextView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, wasDone ? "Mark not done" : "Mark done");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, wasDone ? "done=1" : "done=0");
         // Ctrl-click on the circle, or any click while task lines are picked on this page, picks the line for the bulk bar (task model)
-        circle.Click += (_, _) => { if (TaskPickClick(taskId)) return; _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone)); };
+        var repeats = t.Recurring;
+        circle.Click += (_, _) =>
+        {
+            if (TaskPickClick(taskId)) return;
+            _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone));
+            // completing a task that does not repeat says so with an Undo, as the task list does (the web's toggleTask)
+            if (!wasDone && !repeats)
+                Notivelo.Windows.Views.PageView.Current?.Host?.Toast("Task completed", false, () => _source.UpdateTask(taskId, new TaskPatch(Done: false)));
+        };
         if (NoteTasks.SelectMode(PageId))
         {
             // selection mode (the Task menu's "Select tasks"): the round tick stays as it is (no select box); the whole line picks
