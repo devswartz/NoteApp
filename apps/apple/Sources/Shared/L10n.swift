@@ -583,6 +583,7 @@ enum L10n {
     }
     static var trashDescription: String { NSLocalizedString("trash.description", value: "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.", comment: "") }
     static var trashEmpty: String { NSLocalizedString("trash.empty", value: "Nothing in the Trash.", comment: "") }
+    static var trashForeverTask: String { NSLocalizedString("trash.foreverTask", value: "It cannot be restored after this, nor can its subtasks.", comment: "") }
     static var trashPageOne: String { NSLocalizedString("trash.pageOne", value: "1 page", comment: "") }
     static func trashPages(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("trash.pages", value: "%1$@ pages", comment: ""), count.description)

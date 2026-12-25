@@ -98,6 +98,10 @@ interface AccountActions {
     fun deleteForever(entry: com.notivelo.core.TrashEntry) {}
     fun emptyTrash() {}
 
+    /** A task in the Trash (deleted on its own): back with its subtasks and its line, or gone for good. */
+    fun restoreTaskFromTrash(task: com.notivelo.core.TrashedTask) {}
+    fun deleteTaskForever(task: com.notivelo.core.TrashedTask) {}
+
     /** A trashed page read-only (Trash > the page's name): open, back to the list, Restore. */
     fun openTrashedPage(id: String, title: String) {}
     fun closeTrashedPage() {}

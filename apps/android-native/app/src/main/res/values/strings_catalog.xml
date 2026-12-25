@@ -451,6 +451,7 @@
     <string name="trash_daysLeft">%1$s days left</string>
     <string name="trash_description" formatted="false">Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</string>
     <string name="trash_empty" formatted="false">Nothing in the Trash.</string>
+    <string name="trash_foreverTask" formatted="false">It cannot be restored after this, nor can its subtasks.</string>
     <string name="trash_pageOne" formatted="false">1 page</string>
     <string name="trash_pages">%1$s pages</string>
     <string name="trash_restoreFailed" formatted="false">Couldn’t restore it.</string>

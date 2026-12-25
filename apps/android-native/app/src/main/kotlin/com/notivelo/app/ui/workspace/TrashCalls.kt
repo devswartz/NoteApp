@@ -6,22 +6,48 @@ import com.notivelo.app.data.TrashedPage
 import com.notivelo.app.ui.settings.AccountController
 import com.notivelo.core.TrashEntry
 import com.notivelo.core.TrashKind
+import com.notivelo.core.TrashedTask
 import kotlinx.coroutines.flow.update
 import java.time.Duration
 import java.time.Instant
 
-/** The workspace's Trash, loaded when its settings section opens. [busy] is the key of the entry being restored or deleted (or "all" for Empty Trash). */
+/** A row of the Trash: a page, section or notebook (`Core.trash`), or a task deleted on its own (`Core.trashedTasks`). */
+sealed interface TrashRow {
+    val deletedAt: String
+
+    data class Entry(val entry: TrashEntry) : TrashRow {
+        override val deletedAt get() = entry.deletedAt
+    }
+
+    data class Task(val task: TrashedTask) : TrashRow {
+        override val deletedAt get() = task.deletedAt
+    }
+}
+
+/** The workspace's Trash, loaded when its settings section opens: [entries] are the pages, sections and notebooks, [tasks] the tasks deleted on their own. [busy] is the key of the row being restored or deleted (or "all" for Empty Trash). */
 @Immutable
 data class TrashState(
     val workspaceId: String? = null,
     val loaded: Boolean = false,
     val failed: Boolean = false,
     val entries: List<TrashEntry> = emptyList(),
+    val tasks: List<TrashedTask> = emptyList(),
     val busy: String? = null,
 )
 
 object TrashRules {
     fun key(e: TrashEntry) = "${e.kind}:${e.id}"
+
+    fun key(t: TrashedTask) = "TASK:${t.id}"
+
+    fun key(r: TrashRow) = when (r) {
+        is TrashRow.Entry -> key(r.entry)
+        is TrashRow.Task -> key(r.task)
+    }
+
+    /** Both lists in one, newest first (the server's order; ISO instants sort as text). Equal instants keep pages, sections and notebooks first. */
+    fun rows(entries: List<TrashEntry>, tasks: List<TrashedTask>): List<TrashRow> =
+        (entries.map(TrashRow::Entry) + tasks.map(TrashRow::Task)).sortedByDescending { it.deletedAt }
 
     fun title(e: TrashEntry) = e.name.ifBlank { "Untitled" }
 
@@ -32,23 +58,29 @@ object TrashRules {
 
     /** The line under a name: where it was, what went with it, who deleted it when, and when it goes for good (the web's `describe`). */
     fun describe(e: TrashEntry, now: Instant): String {
+        val bits = if (e.kind == TrashKind.PAGE) emptyList() else listOfNotNull(
+            e.sections.toInt().takeIf { it > 0 }?.let { plural(it, "subsection") },
+            e.pages.toInt().takeIf { it > 0 }?.let { plural(it, "page") },
+        )
+        return describe(e.path, bits.joinToString(", "), e.deletedAt, e.deletedByName, e.daysLeft.toInt(), now)
+    }
+
+    /** The same line for a task; [subtasks] is the worded count of the subtasks that went with it ("2 subtasks"), null when it had none. */
+    fun describe(t: TrashedTask, subtasks: String?, now: Instant): String =
+        describe(t.path, subtasks.orEmpty(), t.deletedAt, t.deletedByName, t.daysLeft.toInt(), now)
+
+    private fun describe(path: String, with: String, deletedAt: String, deletedByName: String?, daysLeft: Int, now: Instant): String {
         val parts = mutableListOf<String>()
-        if (e.path.isNotBlank()) parts += "from ${e.path}"
-        if (e.kind != TrashKind.PAGE) {
-            val bits = listOfNotNull(
-                e.sections.toInt().takeIf { it > 0 }?.let { plural(it, "subsection") },
-                e.pages.toInt().takeIf { it > 0 }?.let { plural(it, "page") },
-            )
-            if (bits.isNotEmpty()) parts += bits.joinToString(", ")
-        }
+        if (path.isNotBlank()) parts += "from $path"
+        if (with.isNotEmpty()) parts += with
         val days = try {
-            maxOf(0L, Duration.between(Instant.parse(e.deletedAt), now).toDays())
+            maxOf(0L, Duration.between(Instant.parse(deletedAt), now).toDays())
         } catch (ex: Exception) {
             0L
         }
-        val by = e.deletedByName?.let { " by $it" } ?: ""
+        val by = deletedByName?.let { " by $it" } ?: ""
         parts += "deleted " + (if (days == 0L) "today" else plural(days.toInt(), "day") + " ago") + by
-        parts += "removed in " + plural(e.daysLeft.toInt(), "day")
+        parts += "removed in " + plural(daysLeft, "day")
         return parts.joinToString(" · ")
     }
 
@@ -58,7 +90,7 @@ object TrashRules {
 }
 
 /** The Trash's calls: list, restore, delete forever, empty. */
-internal class TrashCalls(private val c: AccountController, private val onTreeChanged: () -> Unit) {
+internal class TrashCalls(private val c: AccountController, private val onTreeChanged: () -> Unit, private val onTasksChanged: () -> Unit = {}) {
     private fun trash(f: (TrashState) -> TrashState) = c.update { it.copy(trash = f(it.trash)) }
 
     private fun workspaceId(): String? = c.state.value.workspaceId
@@ -67,13 +99,13 @@ internal class TrashCalls(private val c: AccountController, private val onTreeCh
         val ws = workspaceId() ?: return
         c.run(
             "Could not load the Trash.",
-            { c.backend.trash(ws) },
+            { c.backend.trash(ws) to c.backend.trashedTasks(ws) },
             onError = { e ->
                 trash { it.copy(workspaceId = ws, loaded = false, failed = true) }
                 c.fail(e, "Could not load the Trash.")
             },
-        ) { list ->
-            if (workspaceId() == ws) trash { TrashState(workspaceId = ws, loaded = true, entries = list) }
+        ) { (list, tasks) ->
+            if (workspaceId() == ws) trash { TrashState(workspaceId = ws, loaded = true, entries = list, tasks = tasks) }
         }
     }
 
@@ -99,7 +131,22 @@ internal class TrashCalls(private val c: AccountController, private val onTreeCh
         write(TrashRules.key(e), "Could not restore it.", { ws -> movedTo = c.backend.restoreFromTrash(ws, e.kind, e.id) }) {
             c.state.update { it.copy(notice = TrashRules.restoredToast(movedTo)) }
             onTreeChanged()
+            // Its tasks came back with it.
+            onTasksChanged()
         }
+    }
+
+    /** The same call as a delete's Undo: back from the server's Trash with its subtasks and its line. */
+    fun restoreTask(t: TrashedTask) {
+        var back = false
+        write(TrashRules.key(t), "Could not restore it.", { back = c.backend.restoreTask(t.id) }) {
+            if (back) c.state.update { it.copy(notice = TrashRules.restoredToast(null)) } else c.fail(BackendError.Other(""), "Could not restore it.")
+            onTasksChanged()
+        }
+    }
+
+    fun deleteTaskForever(t: TrashedTask) {
+        write(TrashRules.key(t), "Could not delete it.", { c.backend.deleteTaskForever(t.id) }) {}
     }
 
     private fun trashed(f: (TrashedPage) -> TrashedPage) = c.state.update { s ->
