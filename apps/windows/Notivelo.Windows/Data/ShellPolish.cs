@@ -77,7 +77,7 @@ namespace Notivelo.Windows.Data
             return i < 0 ? siblings.Count : after ? i + 1 : i;
         }
 
-        /// <summary>Where a row's pointer is: the top quarter drops before it, the bottom quarter after it, the middle into it (when it can hold the item).</summary>
+        /// <summary>Where a row's pointer is: the top 30% drops before it, the bottom 30% after it, the middle into it (when it can hold the item): the web's bands (treeDnd.ts).</summary>
         public enum Zone { Before, Into, After }
 
         public static Zone DropZone(double y, double height, bool canNest)
@@ -85,7 +85,7 @@ namespace Notivelo.Windows.Data
             if (height <= 0) return Zone.After;
             var f = y / height;
             if (!canNest) return f < 0.5 ? Zone.Before : Zone.After;
-            return f < 0.28 ? Zone.Before : f > 0.72 ? Zone.After : Zone.Into;
+            return f < 0.3 ? Zone.Before : f > 0.7 ? Zone.After : Zone.Into;
         }
 
         /// <summary>The index of an item among its siblings after one step up (-1) or down (+1), counted without the item itself (what a move call takes), or null at the end.</summary>

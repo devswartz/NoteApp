@@ -68,6 +68,10 @@ public class ShellRulesTests
     [InlineData(2, 30, true, ShellRules.Zone.Before)]
     [InlineData(15, 30, true, ShellRules.Zone.Into)]
     [InlineData(28, 30, true, ShellRules.Zone.After)]
+    [InlineData(8.7, 30, true, ShellRules.Zone.Before)]   // the web's bands: 0.3 and 0.7 of the row
+    [InlineData(9.3, 30, true, ShellRules.Zone.Into)]
+    [InlineData(20.7, 30, true, ShellRules.Zone.Into)]
+    [InlineData(21.3, 30, true, ShellRules.Zone.After)]
     [InlineData(5, 28, false, ShellRules.Zone.Before)]
     [InlineData(20, 28, false, ShellRules.Zone.After)]
     public void The_pointer_in_a_row_picks_before_into_or_after(double y, double h, bool nest, ShellRules.Zone zone) => Assert.Equal(zone, ShellRules.DropZone(y, h, nest));
