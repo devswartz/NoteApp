@@ -72,7 +72,7 @@ class TreeShots {
     @Test fun menu_notebook() = menu(NodeKind.Notebook, "n1", false)
 
     @Test fun favourites_and_recent() = paparazzi.snapshot {
-        val state = AppState(phase = Phase.SignedIn, workspaceId = "w1", tree = tree, pageId = "p2", pages = PagesState(favourites = listOf("p1")))
+        val state = AppState(phase = Phase.SignedIn, workspaceId = "w1", tree = tree, pageId = "p2", recentPages = listOf("p3"), pages = PagesState(favourites = listOf("p1")))
         Frame {
             Column(Modifier.width(217.dp)) {
                 FavouritesAndRecent(state, index, NoActions, TreeMetrics.Tablet, startOpen = true) {}

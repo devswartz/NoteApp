@@ -65,7 +65,7 @@ class AppViewModel(
     private val updates: UpdateSource = NoUpdateSource,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
-    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen)))
+    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen), recentPages = com.notivelo.app.ui.pages.Favourites.parse(store.recentPages)))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
@@ -117,12 +117,23 @@ class AppViewModel(
     /** A page made offline (the server doesn't know its id yet) that is open live; it is closed while a sync may reach the server. */
     private var localOpen: String? = null
 
+    /** A page was opened: it leads the sidebar's Recent group from now on (kept on this device). */
+    private fun visited(id: String) {
+        val next = com.notivelo.app.ui.pages.Favourites.visit(_state.value.recentPages, id)
+        if (next == _state.value.recentPages) return
+        store.recentPages = com.notivelo.app.ui.pages.Favourites.write(next)
+        _state.update { it.copy(recentPages = next) }
+    }
+
     init {
         invites.load()
         restore()
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
-            _state.map { it.pageId }.distinctUntilChanged().collect { openPageHandle(it) }
+            _state.map { it.pageId }.distinctUntilChanged().collect { id ->
+                if (id != null) visited(id)
+                openPageHandle(id)
+            }
         }
         // The focused workspace follows what is open: remembered for the next launch. (Saved views are above workspaces.)
         viewModelScope.launch {
