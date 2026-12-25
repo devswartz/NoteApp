@@ -41,6 +41,12 @@ extension Shell {
                 return droppedPages(ids, on: target, place: place, session)
             }
         }
+        // A row dragged out of FAVOURITES only reorders Favourites: on the tree it moves nothing (treeDnd.ts).
+        if !FavouriteDrag.movesInTree(kind: kind) {
+            guard case let .favourite(over) = target, over != id else { return false }
+            moveFavourite(id, next: over, after: place == .after, session)
+            return true
+        }
         // Favourites live on this device: viewers may pin and reorder them too.
         if kind == "page" {
             switch target {
@@ -359,6 +365,8 @@ struct TouchTreeDrag: ViewModifier {
 
     /// The row under the finger that takes this drag.
     private func target(at p: CGPoint) -> DropTarget? {
+        // A favourite row moves nothing in the tree.
+        if FavouriteDrag.isFavourite(drag) { return nil }
         let isPage = drag.hasPrefix("page:") || drag.hasPrefix("pages:")
         let dragged = Set(drag.split(separator: ":", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? [])
         // The whole FAVOURITES group pins: its rows share their frame keys with the tree's, so it is asked first.
@@ -391,7 +399,7 @@ struct TreeDragPreview: View {
                     .allowsHitTesting(false)
             } else {
             HStack(spacing: 6) {
-                Icon(d.payload.hasPrefix("page:") ? "file-text" : "folder", 14, p.text2.color)
+                Icon(d.payload.hasPrefix("page:") || FavouriteDrag.isFavourite(d.payload) ? "file-text" : "folder", 14, p.text2.color)
                 Text(d.label).font(.web(14, 500)).foregroundStyle(p.text.color).lineLimit(1)
             }
             .padding(.horizontal, 10).frame(height: 32).frame(maxWidth: 220)

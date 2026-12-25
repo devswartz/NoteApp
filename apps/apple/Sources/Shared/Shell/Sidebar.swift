@@ -502,7 +502,7 @@ struct PageRowView: View {
         let tree = depth >= 0 && !inPanel
         let canDrag = (session.canEditTree || session.preview) && draggable && (tree || inPanel)
         let picked = shell.selectedPages.contains(page.id)
-        let payload = rowKey == "fav:" ? "page:" + page.id : shell.dragPayload(for: page.id)
+        let payload = rowKey == "fav:" ? FavouriteDrag.payload(page.id) : shell.dragPayload(for: page.id)
         HStack(spacing: 6) {
             if page.locked {
                 // A locked page shows the lock, not its emoji (notesRows.tsx).
