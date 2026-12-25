@@ -67,8 +67,13 @@ class TreeDropTest {
 
     @Test fun `a section dropped on a section goes inside it, last`() {
         assertEquals(TreeMove.Section("s5", "nb", "s2", null), dropSection("s5", "s2", DropZone.Into))
-        assertEquals(TreeMove.Section("s5", "nb", "s2", null), dropSection("s5", "p4", DropZone.Into, NodeKind.Page))
         assertNull(dropSection("s3", "s1", DropZone.Into))
+    }
+
+    @Test fun `a page row does not take a section`() {
+        assertNull(dropSection("s5", "p4", DropZone.Before, NodeKind.Page))
+        assertNull(dropSection("s5", "p4", DropZone.After, NodeKind.Page))
+        assertNull(dropSection("s5", "p4", DropZone.Into, NodeKind.Page))
     }
 
     @Test fun `moves the server would refuse are not made`() {
@@ -137,6 +142,32 @@ class TreeDropTest {
         drag.forget(NodeKind.Page, "p1")
         assertNull(drag.dragging)
         assertNull(drag.hit)
+    }
+
+    @Test fun `a drag that leaves the tree sideways marks no row and moves nothing`() {
+        val drag = TreeDragState()
+        var moves = 0
+        drag.index = index
+        drag.onMove = { moves++ }
+        drag.register(NodeKind.Page, "p1", Rect(0f, 0f, 100f, 20f))
+        drag.register(NodeKind.Page, "p2", Rect(16f, 20f, 100f, 40f))
+        drag.start(NodeKind.Page, "p1", 10f, 50f)
+        drag.move(25f)
+        assertTrue("over p2", drag.hit?.id == "p2")
+        // In an indented row's indent: still in the tree.
+        drag.move(0f, -45f)
+        assertTrue("the indent of p2", drag.hit?.id == "p2")
+        // Onto the page, right of the tree.
+        drag.move(0f, 200f)
+        assertNull(drag.hit)
+        assertTrue("the drag goes on", drag.dragging != null)
+        // Back over the tree: the row is marked again.
+        drag.move(0f, -150f)
+        assertTrue(drag.hit?.id == "p2")
+        drag.move(0f, 150f)
+        drag.end { }
+        assertNull(drag.dragging)
+        assertEquals(0, moves)
     }
 
     @Test fun `a gap or an ended drag leaves no highlight`() {

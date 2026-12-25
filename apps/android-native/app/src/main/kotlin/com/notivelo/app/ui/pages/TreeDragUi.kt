@@ -31,6 +31,7 @@ class TreeDragState(private val slopPx: Float = 12f) {
         private set
     var hit by mutableStateOf<DropHit?>(null)
         private set
+    private var pointerX = 0f
     private var pointerY = 0f
     private var startY = 0f
     private var moved = false
@@ -44,6 +45,17 @@ class TreeDragState(private val slopPx: Float = 12f) {
         private set
     var onFavourite: (String) -> Unit = {}
 
+    /** The pages picked in select mode: a drag of one of several carries them all ([PagesDrop]) and lands through [onMovePages]. */
+    var picked: List<String> = emptyList()
+    var onMovePages: (PagesDrop.Move) -> Unit = {}
+
+    /** The row goes with the drag: the one picked up, or another of the picked pages it carries. */
+    fun carries(kind: NodeKind, id: String): Boolean {
+        val (dk, did) = dragging ?: return false
+        if (dk == kind && did == id) return true
+        return dk == NodeKind.Page && kind == NodeKind.Page && id in PagesDrop.carried(index, picked, did)
+    }
+
     fun registerFavourites(r: Rect?) { favourites = r }
 
     private fun key(kind: NodeKind, id: String) = "${kind.name}:$id"
@@ -55,17 +67,19 @@ class TreeDragState(private val slopPx: Float = 12f) {
         if (dragging == (kind to id)) cancel()
     }
 
-    fun start(kind: NodeKind, id: String, localY: Float) {
+    fun start(kind: NodeKind, id: String, localY: Float, localX: Float = 0f) {
         val r = bounds[key(kind, id)] ?: return
         dragging = kind to id
+        pointerX = r.left + localX
         pointerY = r.top + localY
         startY = pointerY
         moved = false
         update()
     }
 
-    fun move(dy: Float) {
+    fun move(dy: Float, dx: Float = 0f) {
         if (dragging == null) return
+        pointerX += dx
         pointerY += dy
         if (kotlin.math.abs(pointerY - startY) > slopPx) moved = true
         update()
@@ -74,12 +88,21 @@ class TreeDragState(private val slopPx: Float = 12f) {
     private fun update() {
         val (dk, did) = dragging ?: return
         val fav = favourites
+        // Beside the tree (a tablet: over the pages panel or the page): nothing is a drop target there, so no row stays
+        // marked and letting go moves nothing (the web clears the highlight when the pointer leaves the pane).
+        if (outsideTree()) {
+            overFavourites = false
+            hit = null
+            return
+        }
         overFavourites = dk == NodeKind.Page && fav != null && pointerY >= fav.top && pointerY < fav.bottom
         if (overFavourites) {
             hit = null
             return
         }
-        val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) }
+        // Several picked pages are dragged together: none of them is a place to drop (treeDnd.ts `drag.ids?.includes(id)`).
+        val group = if (dk == NodeKind.Page) PagesDrop.carried(index, picked, did).map { key(NodeKind.Page, it) } else emptyList()
+        val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) && it.key !in group }
         hit = over?.let {
             val kind = NodeKind.valueOf(it.key.substringBefore(':'))
             val id = it.key.substringAfter(':')
@@ -89,6 +112,13 @@ class TreeDragState(private val slopPx: Float = 12f) {
             val upperHalf = pointerY < (it.value.top + it.value.bottom) / 2f
             TreeDrop.accepted(idx, dk, did, kind, id, zone, upperHalf)?.let { z -> DropHit(kind, id, z) }
         }
+    }
+
+    /** The pointer is left or right of every row of the tree (and of the Favourites heading). */
+    private fun outsideTree(): Boolean {
+        val rows = bounds.values + listOfNotNull(favourites)
+        if (rows.isEmpty()) return false
+        return pointerX < rows.minOf { it.left } || pointerX >= rows.maxOf { it.right }
     }
 
     /** Let go: the move the drop makes (done through [onMove]), or [onTap] when the finger never moved (the row's menu). */
@@ -102,6 +132,8 @@ class TreeDragState(private val slopPx: Float = 12f) {
         if (!wasMoved) { onTap(); return }
         if (toFavourites) { onFavourite(did); return }
         if (h == null || idx == null) return
+        val several = if (dk == NodeKind.Page) PagesDrop.carried(idx, picked, did) else emptyList()
+        if (several.size > 1) { PagesDrop.resolve(idx, several, h.kind, h.id, h.zone)?.let(onMovePages); return }
         TreeDrop.resolve(idx, dk, did, h.kind, h.id, h.zone)?.let(onMove)
     }
 
@@ -117,13 +149,13 @@ fun Modifier.treeDrag(drag: TreeDragState?, kind: NodeKind, id: String, onMenu: 
         .onGloballyPositioned { drag.register(kind, id, it.boundsInRoot()) }
         .pointerInput(kind, id) {
             detectDragGesturesAfterLongPress(
-                onDragStart = { o: Offset -> drag.start(kind, id, o.y) },
-                onDrag = { change, amount -> change.consume(); drag.move(amount.y) },
+                onDragStart = { o: Offset -> drag.start(kind, id, o.y, o.x) },
+                onDrag = { change, amount -> change.consume(); drag.move(amount.y, amount.x) },
                 onDragEnd = { drag.end(onMenu) },
                 onDragCancel = { drag.cancel() },
             )
         }
-        .alpha(if (drag.dragging == (kind to id)) 0.45f else 1f)
+        .alpha(if (drag.carries(kind, id)) 0.45f else 1f)
 }
 
 /** The drop indicator on a row: a line above or below it, or a tinted row when a drop lands inside. */

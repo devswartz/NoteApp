@@ -862,6 +862,17 @@ class AppViewModel(
         for (id in ids) updateTask(id, changes)
     }
 
+    override fun moveToTomorrow(id: String, day: String) {
+        val before = _state.value.tasks.firstOrNull { it.id == id } ?: return
+        if (before.locked) return
+        val changes = TaskChanges(dueDate = day)
+        toastStep = null
+        boxUndo = null
+        undoSteps = listOf(id to com.notivelo.app.ui.tasks.BulkUndo.reverse(before, changes))
+        _state.update { it.copy(undoLabel = com.notivelo.app.ui.tasks.BulkUndo.MOVED_TO_TOMORROW) }
+        updateTask(id, changes)
+    }
+
     override fun bulkDelete() {
         val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value)
         _state.update { it.copy(selection = emptySet()) }
