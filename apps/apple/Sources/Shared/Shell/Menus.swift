@@ -1,5 +1,6 @@
 import NotiveloCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct MenuPaddingKey: EnvironmentKey {
     static let defaultValue: CGFloat = 6
@@ -193,6 +194,7 @@ struct MenuLayer: View {
     /// Notebook dropdown drag and drop: the notebook being dragged and the workspace group it is over.
     @State private var draggedNotebook: String?
     @State private var dropWorkspace: String?
+    @State private var dropNotebook: NotebookDropMark?
     let theme = Theme.shared
     let focus = EditorFocus.shared
     @AppStorage(PrintPrefs.key) private var printColour = false
@@ -498,6 +500,8 @@ struct MenuLayer: View {
                 }
                 // The header sits at the left edge; its notebooks and "New notebook" indent under it (web: .nb-ws-body).
                 if !collapsed {
+                    // Drag to reorder (the web's NotebookGroups.tsx `draggable`): the open workspace's notebooks, when you can edit.
+                    let reorder = !session.preview && session.canEditTree && ws.id == session.workspaceId
                     ForEach(group.notebooks, id: \.id) { nb in
                         Button {
                             // Open it as the desktop does (its last or first page, else its own screen). Only setting
@@ -519,8 +523,12 @@ struct MenuLayer: View {
                         }
                         .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
                         .padding(.leading, Self.workspaceRowLead)
-                        .modifier(NotebookDragSource(id: nb.id, enabled: !session.preview && session.role(notebook: nb.id) == .manage && session.workspaces.count > 1,
+                        .modifier(NotebookDragSource(id: nb.id, enabled: reorder || (!session.preview && session.role(notebook: nb.id) == .manage && session.workspaces.count > 1),
                                                      dragged: $draggedNotebook))
+                        .modifier(NotebookDropRow(id: nb.id, enabled: reorder, active: draggedNotebook != nb.id && group.notebooks.contains { $0.id == draggedNotebook },
+                                                  accent: p.accent.color, mark: $dropNotebook) { payload, after in
+                            placeNotebook(payload, on: nb.id, after: after, among: group.notebooks.map(\.id), in: ws.id)
+                        })
                     }
                     if ws.role != "viewer" {
                         Button { shell.newNotebook(session, in: ws.id) } label: {
@@ -553,6 +561,17 @@ struct MenuLayer: View {
                 .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+        }
+    }
+
+    /// A notebook dropped on another one of the open workspace: it goes before or after it (core `queueMoveNotebook`, the
+    /// web's `POST /notebooks/:id/move`). No toast, as on the web: the list shows the new order.
+    private func placeNotebook(_ payload: String, on target: String, after: Bool, among order: [String], in workspace: String) {
+        draggedNotebook = nil
+        guard let id = notebookDragId(payload),
+              let at = NotebookReorder.index(order: order, dragged: id, target: target, after: after) else { return }
+        session.changeTree(workspace: workspace, { core, _ -> Void in try core.queueMoveNotebook(notebookId: id, index: UInt32(at)) }) { result in
+            if case let .failure(e) = result, !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
         }
     }
 
@@ -863,5 +882,77 @@ private struct NotebookDragSource: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The notebook row a dragged notebook is over, and which half of it.
+private struct NotebookDropMark: Equatable {
+    let id: String
+    let after: Bool
+}
+
+/// Makes a notebook row in the dropdown a place to drop another notebook of its workspace: a line above or below it shows
+/// where the notebook would go (top half: before, bottom half: after).
+private struct NotebookDropRow: ViewModifier {
+    let id: String
+    let enabled: Bool
+    /// A notebook of this row's workspace (not this one) is being dragged: only then is the row a place to drop.
+    let active: Bool
+    let accent: Color
+    @Binding var mark: NotebookDropMark?
+    let perform: (String, Bool) -> Void
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .onDrop(of: [.utf8PlainText, .plainText], delegate: NotebookDropDelegate(id: id, active: active, height: height, mark: $mark, perform: perform))
+                .overlay(alignment: mark?.after == true ? .bottom : .top) {
+                    if mark?.id == id { Rectangle().fill(accent).frame(height: 2).allowsHitTesting(false) }
+                }
+            #if os(macOS)
+                // SwiftUI can leave the line set (a cancelled drag without `dropExited`); nothing is being dragged once the
+                // mouse button is up (as `TreeDnD`).
+                .task(id: mark?.id == id) {
+                    guard mark?.id == id else { return }
+                    repeat { try? await _Concurrency.Task.sleep(for: .milliseconds(150)) } while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0
+                    if !_Concurrency.Task.isCancelled, mark?.id == id { mark = nil }
+                }
+            #endif
+        } else {
+            content
+        }
+    }
+}
+
+private struct NotebookDropDelegate: DropDelegate {
+    let id: String
+    let active: Bool
+    let height: CGFloat
+    @Binding var mark: NotebookDropMark?
+    let perform: (String, Bool) -> Void
+
+    private func place(_ info: DropInfo) -> NotebookDropMark {
+        NotebookDropMark(id: id, after: NotebookReorder.after(Double(info.location.y), height: Double(height)))
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { active && info.hasItemsConforming(to: [.utf8PlainText, .plainText]) }
+    func dropEntered(info: DropInfo) { mark = place(info) }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        mark = place(info)
+        return DropProposal(operation: .move)
+    }
+    func dropExited(info: DropInfo) { if mark?.id == id { mark = nil } }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let after = place(info).after
+        mark = nil
+        guard let provider = info.itemProviders(for: [.utf8PlainText, .plainText]).first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let s = (obj as? NSString).map({ String($0) }) else { return }
+            DispatchQueue.main.async { perform(s, after) }
+        }
+        return true
     }
 }

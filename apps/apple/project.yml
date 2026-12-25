@@ -231,10 +231,11 @@ targets:
       - path: Sources/Shared/Shell/TaskViewRules.swift
       - path: Sources/Shared/Shell/PageRights.swift
       - path: Sources/Shared/Shell/ContinuePage.swift
+      - path: Sources/Shared/Shell/FavouriteDrag.swift
       - path: Sources/Shared/Shell/NotesPlace.swift
       - path: Sources/Shared/Shell/MoveSelection.swift
-      - path: Sources/Shared/Shell/FavouriteDrag.swift
       - path: Sources/Shared/Shell/DeletePageRules.swift
+      - path: Sources/Shared/Shell/NotebookReorder.swift
       # The task-view cases every app runs (tests/contracts/README.md).
       - path: ../../tests/contracts/task-views.json
         buildPhase: resources

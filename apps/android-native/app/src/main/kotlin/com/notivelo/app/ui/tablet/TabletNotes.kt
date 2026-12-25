@@ -54,7 +54,7 @@ import com.notivelo.core.Section
 
 /** The one sidebar panel (216 dp): notebook picker, RECENT, SECTIONS with the pages folded into the tree. */
 @Composable
-fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onNotYet: (String) -> Unit, pagesInTree: Boolean = true) {
+fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onNotYet: (String) -> Unit, pagesInTree: Boolean = true, sharedDrag: com.notivelo.app.ui.pages.TreeDragState? = null) {
     val p = pal()
     val notebook = index?.resolveNotebook(state.notebookId)
     Column(
@@ -84,7 +84,9 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
                 NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(3.dp))
                 // One drag for the tree and the Favourites heading (a page dropped on it becomes a favourite).
-                val treeDrag = remember { com.notivelo.app.ui.pages.TreeDragState() }
+                val ownDrag = remember { com.notivelo.app.ui.pages.TreeDragState() }
+                // [sharedDrag]: the pages panel's too (a page dragged out of it is let go on a section or on Favourites here).
+                val treeDrag = sharedDrag ?: ownDrag
                 com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Tablet, drag = treeDrag) { actions.openPage(it.id) }
                 com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, false)
                 Spacer(Modifier.height(12.dp))
@@ -155,7 +157,7 @@ private fun NotebookHead(state: com.notivelo.app.data.AppState, index: TreeIndex
                     open = false
                     actions.openSettings()
                     actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
-                })
+                }, onPlace = { id, at -> actions.pages.placeNotebook(id, at) })
             }
         }
         Spacer(Modifier.width(6.dp))
