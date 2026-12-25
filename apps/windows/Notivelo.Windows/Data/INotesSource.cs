@@ -166,6 +166,8 @@ public interface INotesSource
     /// <summary>Move with a place: a page into <paramref name="parentId"/> (a section), a section under <paramref name="parentId"/> (null: top level of <paramref name="notebookId"/>),
     /// a notebook among the notebooks, at <paramref name="index"/> among its new siblings without itself (null: last).</summary>
     Task<TreeResult> MoveTo(TreeKind kind, string id, string notebookId, string? parentId, int? index) => Task.FromResult(new TreeResult(Error: "Not available."));
+    /// <summary>Move several pages into a section, one after the other (PageSelectRules.Steps): each index is among the section's other pages at that moment.</summary>
+    Task<TreeResult> MovePages(string sectionId, IReadOnlyList<(string Id, int Index)> steps) => Task.FromResult(new TreeResult(Error: "Not available."));
     /// <summary>Who a notebook is shared with.</summary>
     Task<PageToolResult<NotebookSharesInfo>> LoadNotebookShares(string notebookId) => Task.FromResult(PageToolResult<NotebookSharesInfo>.Fail("Not available."));
     /// <summary>Make a notebook private (only its creator and the people picked) or shared with the workspace.</summary>

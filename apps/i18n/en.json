@@ -275,6 +275,7 @@
   "quickAdd.whoSeesIt": "Who sees it",
   "pageMenu.importPdf": "Import PDF…",
   "pageMenu.moveTo": "Move to…",
+  "pageMenu.movePagesTo": "Move {count} pages to…",
   "pageMenu.copyTo": "Copy to…",
   "pageMenu.copyPageTo": "Copy page to…",
   "pageMenu.lockNow": "Lock now",
