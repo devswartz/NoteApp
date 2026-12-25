@@ -284,6 +284,7 @@ class AppViewModel(
             store.refreshToken = null
             store.workspaceId = null
             store.navMemory = null
+            media.forgetAll()
             resetNav()
             _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite)
         }
@@ -627,6 +628,8 @@ class AppViewModel(
 
     private fun expire() {
         store.refreshToken = null
+        // Also after the account was deleted. The next person on this device must not find this account's pictures.
+        media.forgetAll()
         resetNav()
         _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite,
             error = "You were signed out. Sign in again.")
