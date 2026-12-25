@@ -10,7 +10,8 @@ internal sealed partial class CoreNotesSource
     public Action KeepTaskStep(string? pageId, Func<Task<string?>> back, Func<Task<string?>> again, Action<string> failed)
     {
         var live = pageId is null ? null : LivePageOf(pageId);
-        var step = _taskSteps.Record(live is null ? "" : pageId!, back, again, failed);
+        // a page that is not loaded (yet) keeps its own steps: they are not the Tasks views' to undo
+        var step = _taskSteps.Record(TaskHistory.ScopeOf(pageId), back, again, failed);
         if (live is not null) step.Stamp = Mark(live, true);
         Raise();   // Undo may be possible now
         return () =>
