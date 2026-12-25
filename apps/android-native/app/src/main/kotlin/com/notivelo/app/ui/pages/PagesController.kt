@@ -371,6 +371,11 @@ class PagesController(
         write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, index) }) { state.update { it.copy(notice = "Section moved") } }
     }
 
+    // No toast, as on the web: the list shows the new order.
+    override fun placeNotebook(id: String, index: Int?) {
+        write("Could not move the notebook.", { backend.moveNotebook(id, index) }, state.value.workspaceOfNotebook(id))
+    }
+
     override fun copyPage(id: String, sectionId: String) {
         write("Could not copy the page.", { backend.copyPage(id, sectionId) }) { openPage(it) }
     }
