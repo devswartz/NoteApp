@@ -202,10 +202,12 @@ internal sealed partial class BoxTextView
             Focus(FocusState.Programmatic);
             return;
         }
-        // the new task reaches the task list a moment later (its create is queued): its line then draws with the field in it, which takes the keyboard
+        // the new task reaches the task list a moment later (its create is queued): its line then draws with the field in it, which takes the
+        // keyboard. Until then the box holds it, so it doesn't land on whatever control comes next.
         _titleEditId = made;
         _titleEditText = "";
         _titleEditCaret = 0;
         Relaid();
+        Focus(FocusState.Programmatic);
     }
 }
