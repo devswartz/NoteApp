@@ -11,6 +11,23 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="accessRequest_approve" formatted="false">Approve</string>
+    <string name="accessRequest_askTo" formatted="false">Ask to</string>
+    <string name="accessRequest_decline" formatted="false">Decline</string>
+    <string name="accessRequest_loading" formatted="false">Loading…</string>
+    <string name="accessRequest_message" formatted="false">Message (optional)</string>
+    <string name="accessRequest_messageHint" formatted="false">Why you need it</string>
+    <string name="accessRequest_notFound" formatted="false">Request not found</string>
+    <string name="accessRequest_notFoundText" formatted="false">It may have been withdrawn, or you can no longer manage that notebook.</string>
+    <string name="accessRequest_request" formatted="false">Request access</string>
+    <string name="accessRequest_roleToGive" formatted="false">Role to give</string>
+    <string name="accessRequest_send" formatted="false">Send request</string>
+    <string name="accessRequest_sending" formatted="false">Sending…</string>
+    <string name="accessRequest_title" formatted="false">Access request</string>
+    <string name="accessRequest_titleIn">Access request · %1$s</string>
+    <string name="accessRequest_withdraw" formatted="false">Withdraw</string>
+    <string name="accessRequest_withdrawRequest" formatted="false">Withdraw request</string>
+    <string name="accessRequest_withdrawn" formatted="false">Request withdrawn</string>
     <string name="android_tasks_pickWorkspaces" formatted="false">Pick workspaces</string>
     <string name="android_tasks_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces.</string>
     <string name="android_tasks_shareIn">Share in %1$s</string>

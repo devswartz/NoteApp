@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -66,12 +67,12 @@ internal static class AccessRequestDialogs
         Brush B(string k) => ThemeBrushes.Get(k, o);
         var box = new StackPanel { Spacing = 6, HorizontalAlignment = align };
         AutomationProperties.SetAutomationId(box, "request-access");
-        AutomationProperties.SetName(box, "Request access");
+        AutomationProperties.SetName(box, L10n.AccessRequestRequest);
 
         void ShowButton()
         {
             box.Children.Clear();
-            var b = IconBtn(o, "key-round", "Request access", primary, "request-access-open");
+            var b = IconBtn(o, "key-round", L10n.AccessRequestRequest, primary, "request-access-open");
             b.HorizontalAlignment = align;
             b.Click += (_, _) => Ask(h, notebookId, pageId, name, ShowPending);
             box.Children.Add(b);
@@ -85,13 +86,13 @@ internal static class AccessRequestDialogs
             AutomationProperties.SetAutomationId(note, "request-access-pending");
             AutomationProperties.SetName(note, r.PendingNote);
             box.Children.Add(note);
-            var w = Dialogs.Btn(o, "Withdraw", false, id: "request-access-withdraw");
+            var w = Dialogs.Btn(o, L10n.AccessRequestWithdraw, false, id: "request-access-withdraw");
             w.Height = 28; w.HorizontalAlignment = align;
             w.Click += async (_, _) =>
             {
                 w.IsEnabled = false;
                 var err = await h.Source.WithdrawAccessRequest(r.Id);
-                if (err is null) { h.Toast("Request withdrawn"); ShowButton(); }
+                if (err is null) { h.Toast(L10n.AccessRequestWithdrawn); ShowButton(); }
                 else { w.IsEnabled = true; h.Toast(err, true); }
             };
             box.Children.Add(w);
@@ -117,7 +118,7 @@ internal static class AccessRequestDialogs
         panel.Children.Add(Wrapped(body, 13.5, B("Text2")));
         panel.Children.Add(Block(h, notebookId, null, name, false, HorizontalAlignment.Left));
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        var ok = Dialogs.Btn(o, "OK", true, id: "confirm-ok");
+        var ok = Dialogs.Btn(o, L10n.CommonOk, true, id: "confirm-ok");
         row.Children.Add(ok);
         panel.Children.Add(row);
         var layer = o.Show(Dialogs.Card(o, 400, panel), HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 140, 0, 0));
@@ -130,26 +131,26 @@ internal static class AccessRequestDialogs
     {
         var o = h.Overlay;
         Brush B(string k) => ThemeBrushes.Get(k, o);
-        var panel = PageDialogs.Named("request-access-dialog", "Request access", 10);
-        panel.Children.Add(Ui.Text("Request access", 16, B("Text"), 650));
+        var panel = PageDialogs.Named("request-access-dialog", L10n.AccessRequestRequest, 10);
+        panel.Children.Add(Ui.Text(L10n.AccessRequestRequest, 16, B("Text"), 650));
         panel.Children.Add(Wrapped(AccessRequestRules.AskDescription(name, notebookId is null), 13.5, B("Text2")));
 
         var role = AccessRequestRules.AskDefault;
         var roleField = new StackPanel { Spacing = 6 };
-        roleField.Children.Add(Ui.Text("Ask to", 12.5, B("Text2"), 500));
-        roleField.Children.Add(Segmented(o, "request-access-role", "Ask to", AccessRequestRules.AskRoles, role, i => role = i));
+        roleField.Children.Add(Ui.Text(L10n.AccessRequestAskTo, 12.5, B("Text2"), 500));
+        roleField.Children.Add(Segmented(o, "request-access-role", L10n.AccessRequestAskTo, AccessRequestRules.AskRoles, role, i => role = i));
         panel.Children.Add(roleField);
 
         var field = new StackPanel { Spacing = 6 };
-        field.Children.Add(Ui.Text("Message (optional)", 12.5, B("Text2"), 500));
+        field.Children.Add(Ui.Text(L10n.AccessRequestMessage, 12.5, B("Text2"), 500));
         var input = new TextBox
         {
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 76, MaxHeight = 160, FontSize = 14, Padding = new Thickness(10, 8, 10, 8),
-            CornerRadius = new CornerRadius(8), PlaceholderText = "Why you need it", FontFamily = Ui.Font, MaxLength = AccessRequestRules.MaxMessage,
+            CornerRadius = new CornerRadius(8), PlaceholderText = L10n.AccessRequestMessageHint, FontFamily = Ui.Font, MaxLength = AccessRequestRules.MaxMessage,
         };
         ScrollViewer.SetVerticalScrollBarVisibility(input, ScrollBarVisibility.Auto);
         AutomationProperties.SetAutomationId(input, "request-access-message");
-        AutomationProperties.SetName(input, "Message (optional)");
+        AutomationProperties.SetName(input, L10n.AccessRequestMessage);
         field.Children.Add(input);
         panel.Children.Add(field);
 
@@ -159,8 +160,8 @@ internal static class AccessRequestDialogs
         panel.Children.Add(error);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
-        var cancel = Dialogs.Btn(o, "Cancel", false, id: "request-access-cancel");
-        var send = Dialogs.Btn(o, "Send request", true, id: "request-access-send");
+        var cancel = Dialogs.Btn(o, L10n.CommonCancel, false, id: "request-access-cancel");
+        var send = Dialogs.Btn(o, L10n.AccessRequestSend, true, id: "request-access-send");
         row.Children.Add(cancel); row.Children.Add(send);
         panel.Children.Add(row);
         var layer = o.Show(Dialogs.Card(o, 440, panel), HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 120, 0, 0));
@@ -189,13 +190,13 @@ internal static class AccessRequestDialogs
     {
         var o = h.Overlay;
         Brush B(string k) => ThemeBrushes.Get(k, o);
-        var panel = PageDialogs.Named("access-request-dialog", "Access request", 10);
-        panel.Children.Add(Ui.Text("Loading…", 13.5, B("TextMuted")));
+        var panel = PageDialogs.Named("access-request-dialog", L10n.AccessRequestTitle, 10);
+        panel.Children.Add(Ui.Text(L10n.AccessRequestLoading, 13.5, B("TextMuted")));
         var layer = o.Show(Dialogs.Card(o, 460, panel), HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 120, 0, 0));
 
-        Button Close(string text = "Close")
+        Button Close(string? label = null)
         {
-            var b = Dialogs.Btn(o, text, false, id: "access-request-close");
+            var b = Dialogs.Btn(o, label ?? L10n.CommonClose, false, id: "access-request-close");
             b.Click += (_, _) => layer.Close();
             return b;
         }
@@ -257,10 +258,10 @@ internal static class AccessRequestDialogs
                 var role = AccessRequestRules.DecideIndex(r.R.Role);
                 var help = Wrapped(AccessRequestRules.RoleHelp(role), 12.5, B("TextMuted"));
                 panel.Children.Add(Ui.Text(r.GiveLabel, 12.5, B("TextMuted")));
-                panel.Children.Add(Segmented(o, "access-request-role", "Role to give", AccessRequestRules.DecideRoles, role, i => { role = i; help.Text = AccessRequestRules.RoleHelp(i); }));
+                panel.Children.Add(Segmented(o, "access-request-role", L10n.AccessRequestRoleToGive, AccessRequestRules.DecideRoles, role, i => { role = i; help.Text = AccessRequestRules.RoleHelp(i); }));
                 panel.Children.Add(help);
-                var decline = Dialogs.Btn(o, "Decline", false, id: "access-request-decline");
-                var approve = Dialogs.Btn(o, "Approve", true, id: "access-request-approve");
+                var decline = Dialogs.Btn(o, L10n.AccessRequestDecline, false, id: "access-request-decline");
+                var approve = Dialogs.Btn(o, L10n.AccessRequestApprove, true, id: "access-request-approve");
                 async void Decide(bool yes)
                 {
                     approve.IsEnabled = decline.IsEnabled = false; error.Visibility = Visibility.Collapsed;
@@ -290,12 +291,12 @@ internal static class AccessRequestDialogs
                 panel.Children.Add(outcome);
                 if (r.CanWithdraw)
                 {
-                    var w = Dialogs.Btn(o, "Withdraw request", false, id: "access-request-withdraw");
+                    var w = Dialogs.Btn(o, L10n.AccessRequestWithdrawRequest, false, id: "access-request-withdraw");
                     w.Click += async (_, _) =>
                     {
                         w.IsEnabled = false;
                         var err = await h.Source.WithdrawAccessRequest(r.Id);
-                        if (err is null) h.Toast("Request withdrawn"); else h.Toast(err, true);
+                        if (err is null) h.Toast(L10n.AccessRequestWithdrawn); else h.Toast(err, true);
                         if (layer.IsOpen) Load();
                     };
                     row.Children.Add(w);
@@ -310,8 +311,8 @@ internal static class AccessRequestDialogs
             var r = await h.Source.LoadAccessRequest(requestId);
             if (!layer.IsOpen) return;
             if (r.Value is { } req) Render(req);
-            else if (r.Code == "missing") Missing("Request not found", "It may have been withdrawn, or you can no longer manage that notebook.");
-            else Missing("Access request", r.Error ?? "Could not load the request.");
+            else if (r.Code == "missing") Missing(L10n.AccessRequestNotFound, L10n.AccessRequestNotFoundText);
+            else Missing(L10n.AccessRequestTitle, r.Error ?? "Could not load the request.");
         }
         Load();
     }

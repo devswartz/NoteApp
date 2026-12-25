@@ -24,9 +24,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.look.Ic
@@ -71,9 +73,9 @@ fun NoAccessMessage(state: AppState, actions: ShellActions, pageId: String, text
             val sent = access.sent[pageId]
             if (sent != null) {
                 WText(accessRequestPendingNote(sent.notebookName), 12.5f, p.textMuted, Modifier.padding(top = 12.dp).widthIn(max = 360.dp), lineHeight = 1.4f, maxLines = 4, align = TextAlign.Center)
-                SettingsButton("Withdraw", { actions.account.withdrawAccessRequest(sent.id) }, Modifier.padding(top = 8.dp), enabled = !access.withdrawing)
+                SettingsButton(stringResource(R.string.accessRequest_withdraw), { actions.account.withdrawAccessRequest(sent.id) }, Modifier.padding(top = 8.dp), enabled = !access.withdrawing)
             } else if (access.supported) {
-                SettingsButton("Request access", { actions.account.openRequestAccess(pageId) }, Modifier.padding(top = 12.dp), kind = ButtonKind.Primary, icon = Ic.keyRound)
+                SettingsButton(stringResource(R.string.accessRequest_request), { actions.account.openRequestAccess(pageId) }, Modifier.padding(top = 12.dp), kind = ButtonKind.Primary, icon = Ic.keyRound)
             }
         }
     }
@@ -93,19 +95,19 @@ private fun AskDialog(a: AskAccessState, actions: ShellActions) {
     val k = bodyScale()
     val shape = RoundedCornerShape(8.dp)
     SettingsDialog(
-        title = "Request access",
+        title = stringResource(R.string.accessRequest_request),
         description = accessRequestAskDescription(null, true),
         onClose = actions.account::closeRequestAccess,
         footer = {
-            SettingsButton("Cancel", actions.account::closeRequestAccess, enabled = !a.busy)
+            SettingsButton(stringResource(R.string.common_cancel), actions.account::closeRequestAccess, enabled = !a.busy)
             Box(Modifier.padding(start = 8.dp))
-            SettingsButton(if (a.busy) "Sending…" else "Send request", actions.account::sendRequestAccess, kind = ButtonKind.Primary, enabled = !a.busy)
+            SettingsButton(if (a.busy) stringResource(R.string.accessRequest_sending) else stringResource(R.string.accessRequest_send), actions.account::sendRequestAccess, kind = ButtonKind.Primary, enabled = !a.busy)
         },
     ) {
-        WText("Ask to", 12.5f * k, p.textMuted)
+        WText(stringResource(R.string.accessRequest_askTo), 12.5f * k, p.textMuted)
         Box(Modifier.padding(top = 6.dp))
         Segmented(AccessRequestRules.ASK_ROLES, a.role, actions.account::setRequestAccessRole)
-        WText("Message (optional)", 12.5f * k, p.textMuted, Modifier.padding(top = 12.dp))
+        WText(stringResource(R.string.accessRequest_message), 12.5f * k, p.textMuted, Modifier.padding(top = 12.dp))
         Box(Modifier.padding(top = 6.dp))
         BasicTextField(
             value = a.message,
@@ -117,7 +119,7 @@ private fun AskDialog(a: AskAccessState, actions: ShellActions) {
             modifier = Modifier.fillMaxWidth().height(84.dp).background(p.bg, shape).border(1.dp, p.border, shape),
             decorationBox = { inner ->
                 Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.TopStart) {
-                    if (a.message.isEmpty()) WText("Why you need it", 14f * k, p.textPlaceholder)
+                    if (a.message.isEmpty()) WText(stringResource(R.string.accessRequest_messageHint), 14f * k, p.textPlaceholder)
                     inner()
                 }
             },
@@ -133,14 +135,14 @@ private fun RequestDialog(v: AccessRequestView, withdrawing: Boolean, actions: S
     if (r == null) {
         val loading = !v.missing && v.error == null
         SettingsDialog(
-            title = if (v.missing) "Request not found" else "Access request",
+            title = if (v.missing) stringResource(R.string.accessRequest_notFound) else stringResource(R.string.accessRequest_title),
             description = when {
-                v.missing -> "It may have been withdrawn, or you can no longer manage that notebook."
-                loading -> "Loading…"
+                v.missing -> stringResource(R.string.accessRequest_notFoundText)
+                loading -> stringResource(R.string.accessRequest_loading)
                 else -> v.error
             },
             onClose = close,
-            footer = { SettingsButton("Close", close) },
+            footer = { SettingsButton(stringResource(R.string.common_close), close) },
         ) {}
         return
     }
@@ -151,21 +153,21 @@ private fun RequestDialog(v: AccessRequestView, withdrawing: Boolean, actions: S
     val busy = v.busy || withdrawing
     SettingsDialog(
         title = r.notebookName,
-        description = "Access request · ${r.workspaceName}",
+        description = stringResource(R.string.accessRequest_titleIn, r.workspaceName),
         onClose = close,
         footer = {
             when (what) {
                 AccessRequestRules.Actions.Decide -> {
-                    SettingsButton("Decline", { actions.account.decideAccessRequest(false) }, enabled = !busy)
+                    SettingsButton(stringResource(R.string.accessRequest_decline), { actions.account.decideAccessRequest(false) }, enabled = !busy)
                     Box(Modifier.padding(start = 8.dp))
-                    SettingsButton("Approve", { actions.account.decideAccessRequest(true) }, kind = ButtonKind.Primary, enabled = !busy)
+                    SettingsButton(stringResource(R.string.accessRequest_approve), { actions.account.decideAccessRequest(true) }, kind = ButtonKind.Primary, enabled = !busy)
                 }
                 AccessRequestRules.Actions.Withdraw -> {
-                    SettingsButton("Withdraw request", { actions.account.withdrawAccessRequest(r.id) }, enabled = !busy)
+                    SettingsButton(stringResource(R.string.accessRequest_withdrawRequest), { actions.account.withdrawAccessRequest(r.id) }, enabled = !busy)
                     Box(Modifier.padding(start = 8.dp))
-                    SettingsButton("Close", close, kind = ButtonKind.Primary)
+                    SettingsButton(stringResource(R.string.common_close), close, kind = ButtonKind.Primary)
                 }
-                AccessRequestRules.Actions.None -> SettingsButton("Close", close)
+                AccessRequestRules.Actions.None -> SettingsButton(stringResource(R.string.common_close), close)
             }
         },
     ) {

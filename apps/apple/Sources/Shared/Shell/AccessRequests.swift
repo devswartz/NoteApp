@@ -69,7 +69,7 @@ struct RequestAccessBlock: View {
                     Text(accessRequestPendingNote(notebookName: r.notebookName)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 360)
                     Button { withdraw(r) } label: {
-                        Text("Withdraw").font(.web(13, 500)).foregroundStyle(p.text2.color)
+                        Text(L10n.accessRequestWithdraw).font(.web(13, 500)).foregroundStyle(p.text2.color)
                             .padding(.horizontal, 10).frame(height: 28)
                             .contentShape(Rectangle())
                     }
@@ -82,7 +82,7 @@ struct RequestAccessBlock: View {
                 Button { shell.openSheet(.requestAccess(pageId), session, "Requesting access") } label: {
                     HStack(spacing: 6) {
                         Icon("key-round", 15, .white)
-                        Text("Request access").font(.web(14, 500)).foregroundStyle(.white)
+                        Text(L10n.accessRequestRequest).font(.web(14, 500)).foregroundStyle(.white)
                     }
                     .padding(.horizontal, 12).frame(height: 32)
                     .background(p.accentSolid.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -102,7 +102,7 @@ struct RequestAccessBlock: View {
             switch result {
             case .success:
                 shell.accessRequested[pageId] = nil
-                shell.say("Request withdrawn")
+                shell.say(L10n.accessRequestWithdrawn)
             case let .failure(e):
                 shell.say(SettingsMessage.text(e))
             }
@@ -125,15 +125,15 @@ struct RequestAccessCard: View {
 
     var body: some View {
         let p = theme.chrome
-        DialogCard(title: "Request access", description: accessRequestAskDescription(name: nil, page: true), width: width, close: close) {
+        DialogCard(title: L10n.accessRequestRequest, description: accessRequestAskDescription(name: nil, page: true), width: width, close: close) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Ask to").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                    Text(L10n.accessRequestAskTo).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                     SegmentedPick(options: AccessRequestRules.askRoles, selected: role, palette: p) { role = $0 }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Message (optional)").font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                    TextField("", text: $message, prompt: Text("Why you need it").foregroundStyle(p.textPlaceholder.color), axis: .vertical)
+                    Text(L10n.accessRequestMessage).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                    TextField("", text: $message, prompt: Text(L10n.accessRequestMessageHint).foregroundStyle(p.textPlaceholder.color), axis: .vertical)
                         .font(.web(14)).foregroundStyle(p.text.color).tint(p.accent.color)
                         .lineLimit(3...6)
                         .focused($focused)
@@ -149,8 +149,8 @@ struct RequestAccessCard: View {
                 if let error { SheetNote(text: error, danger: true) }
             }
         } foot: {
-            DialogButton(title: "Cancel") { close() }
-            DialogButton(title: busy ? "Sending…" : "Send request", style: .primary, enabled: !busy) { send() }
+            DialogButton(title: L10n.commonCancel) { close() }
+            DialogButton(title: busy ? L10n.accessRequestSending : L10n.accessRequestSend, style: .primary, enabled: !busy) { send() }
         }
     }
 
@@ -198,10 +198,10 @@ struct AccessRequestCard: View {
                 loaded(r)
             } else if let missing {
                 DialogCard(title: missing.title, description: missing.text, width: width, close: close, hasBody: false) { EmptyView() } foot: {
-                    DialogButton(title: "Close", style: .secondary) { close() }
+                    DialogButton(title: L10n.commonClose, style: .secondary) { close() }
                 }
             } else {
-                DialogCard(title: "Access request", description: "Loading…", width: width, close: close, hasBody: false, hasFoot: false) { EmptyView() } foot: { EmptyView() }
+                DialogCard(title: L10n.accessRequestTitle, description: L10n.accessRequestLoading, width: width, close: close, hasBody: false, hasFoot: false) { EmptyView() } foot: { EmptyView() }
             }
         }
         .onAppear(perform: load)
@@ -210,7 +210,7 @@ struct AccessRequestCard: View {
     @ViewBuilder private func loaded(_ r: AccessRequest) -> some View {
         let p = theme.chrome
         let actions = AccessRequestRules.actions(r)
-        DialogCard(title: r.notebookName, description: "Access request · \(r.workspaceName)", width: width, close: close) {
+        DialogCard(title: r.notebookName, description: L10n.accessRequestTitleIn(workspace: r.workspaceName), width: width, close: close) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     AvatarView(name: r.requesterName, color: PlatformColor(css: "#8a8f98"), size: 30)
@@ -242,13 +242,13 @@ struct AccessRequestCard: View {
         } foot: {
             switch actions {
             case .decide:
-                DialogButton(title: "Decline", style: .secondary, enabled: !busy) { decide(r, approve: false) }
-                DialogButton(title: "Approve", style: .primary, enabled: !busy) { decide(r, approve: true) }
+                DialogButton(title: L10n.accessRequestDecline, style: .secondary, enabled: !busy) { decide(r, approve: false) }
+                DialogButton(title: L10n.accessRequestApprove, style: .primary, enabled: !busy) { decide(r, approve: true) }
             case .withdraw:
-                DialogButton(title: "Withdraw request", style: .secondary, enabled: !busy) { withdraw(r) }
-                DialogButton(title: "Close") { close() }
+                DialogButton(title: L10n.accessRequestWithdrawRequest, style: .secondary, enabled: !busy) { withdraw(r) }
+                DialogButton(title: L10n.commonClose) { close() }
             case .none:
-                DialogButton(title: "Close", style: .secondary) { close() }
+                DialogButton(title: L10n.commonClose, style: .secondary) { close() }
             }
         }
     }
@@ -270,9 +270,9 @@ struct AccessRequestCard: View {
             case let .failure(e):
                 request = nil
                 if case let .Server(status, _, _)? = e as? CoreError, status == 404 {
-                    missing = ("Request not found", "It may have been withdrawn, or you can no longer manage that notebook.")
+                    missing = (L10n.accessRequestNotFound, L10n.accessRequestNotFoundText)
                 } else {
-                    missing = ("Access request", SettingsMessage.text(e))
+                    missing = (L10n.accessRequestTitle, SettingsMessage.text(e))
                 }
             }
         }
@@ -310,7 +310,7 @@ struct AccessRequestCard: View {
             switch result {
             case .success:
                 shell.accessRequested = shell.accessRequested.filter { $0.value.id != id }
-                shell.say("Request withdrawn")
+                shell.say(L10n.accessRequestWithdrawn)
             case let .failure(e):
                 shell.say(SettingsMessage.text(e))
             }
