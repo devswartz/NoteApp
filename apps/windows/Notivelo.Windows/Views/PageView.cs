@@ -671,7 +671,7 @@ internal sealed partial class PageView : ThemedControl
             if (_views.TryGetValue(box.Field, out var kept)) { kept.Ruled = page.Rules != RuleLines.None; kept.ReadOnly = page.Trashed || !page.CanEdit; continue; }
             try
             {
-                var tasks = new BoxTasks(_source, DispatcherQueue, () => PageId);
+                var tasks = TasksOf(PageId, live);
                 var session = live is not null ? Notivelo.Native.EditorSession.OpenLive(live, box.Field, tasks) : _source.OpenOfflineBox(PageId, box.Field, tasks);
                 if (session is null) continue;
                 _views[box.Field] = new BoxTextView(session, _source) { ReadOnly = page.Trashed || !page.CanEdit, Ruled = page.Rules != RuleLines.None, PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
@@ -693,7 +693,23 @@ internal sealed partial class PageView : ThemedControl
         foreach (var gone in _views.Keys.Where(k => !wanted.Contains(k)).ToList()) { if (gone == _selectedBox) _selectedBox = null; _views[gone].Release(); _views.Remove(gone); if (_frames.Remove(gone, out var fr)) Kept.Remove(fr); }
     }
 
-    /// <summary>The session's view of the task list. The core calls these on the session's thread with the session locked: they only note
+    private (string Page, Notivelo.Native.LivePage Live, Notivelo.Native.TaskCallbacks Store)? _pageTasks;
+
+    /// <summary>The task store the page's box sessions are opened with. A live page has the core's own (one for the page, as on Apple and Android: Enter
+    /// copies the task's settings, Tab sends the parent, undo of a deleted line restores the task), which tells the source when it changed a task.
+    /// Without one (sample data, a trashed page) the source's task calls do the work (<see cref="BoxTasks"/>).</summary>
+    private Notivelo.Native.TaskCallbacks TasksOf(string pageId, Notivelo.Native.LivePage? live)
+    {
+        if (live is null) return new BoxTasks(_source, DispatcherQueue, () => PageId);
+        if (_pageTasks is { } kept && kept.Page == pageId && ReferenceEquals(kept.Live, live)) return kept.Store;
+        if (_source.CorePageTasks(pageId) is not { } core) return new BoxTasks(_source, DispatcherQueue, () => PageId);
+        var (src, ui) = (_source, DispatcherQueue);
+        var store = new PageTaskStore(core, () => ui.TryEnqueue(() => src.PageTasksChanged(pageId)));
+        _pageTasks = (pageId, live, store);
+        return store;
+    }
+
+    /// <summary>The task list as the source keeps it, for a page with no core task store (sample data, a trashed page). The core calls these on the session's thread with the session locked: they only note
     /// the change and hand the real work to the UI thread (never back into the session).</summary>
     private sealed class BoxTasks : Notivelo.Native.TaskCallbacks
     {
