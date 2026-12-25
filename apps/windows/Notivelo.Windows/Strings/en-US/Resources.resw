@@ -456,6 +456,7 @@
   <data name="trash_daysLeft" xml:space="preserve"><value>{0} days left</value></data>
   <data name="trash_description" xml:space="preserve"><value>Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</value></data>
   <data name="trash_empty" xml:space="preserve"><value>Nothing in the Trash.</value></data>
+  <data name="trash_foreverTask" xml:space="preserve"><value>It cannot be restored after this, nor can its subtasks.</value></data>
   <data name="trash_pageOne" xml:space="preserve"><value>1 page</value></data>
   <data name="trash_pages" xml:space="preserve"><value>{0} pages</value></data>
   <data name="trash_restoreFailed" xml:space="preserve"><value>Couldn’t restore it.</value></data>

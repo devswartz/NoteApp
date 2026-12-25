@@ -79,7 +79,7 @@ class AppViewModel(
     /** An invite link opened the app (MainActivity): false when [link] is not one. */
     fun takeInvite(link: String): Boolean = invites.take(link)
 
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink, { refreshTasks() })
 
     /** In-app links opened from inside the app (the mention notice): the same router as links from outside (MainActivity). */
     private val links by lazy { com.notivelo.app.ui.palette.DeepLinkFollower(this) { _state.update { it.copy(notice = "You don’t have access to that workspace.") } } }

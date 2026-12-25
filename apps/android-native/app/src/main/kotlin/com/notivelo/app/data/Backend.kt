@@ -360,6 +360,15 @@ interface Backend {
     fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
     fun emptyTrash(workspaceId: String): Int = 0
 
+    /** The tasks in the workspace's Trash (each deleted on its own, with its subtasks), newest first (`Core.trashedTasks`). */
+    fun trashedTasks(workspaceId: String): List<com.notivelo.core.TrashedTask> = emptyList()
+
+    /** A task back from the Trash with its subtasks and its line (`Core.restoreTask`); false when it can't come back. */
+    fun restoreTask(taskId: String): Boolean = throw BackendError.Other("The Trash is not available.")
+
+    /** A task in the Trash deleted for good, with its subtasks (`Core.deleteTaskForever`). */
+    fun deleteTaskForever(taskId: String) {}
+
     /** A page in the Trash read without opening it live (the core's `pageDocument`, then `readPage`). */
     fun trashedPage(pageId: String): PageInfo = throw BackendError.Other("The Trash is not available.")
 
@@ -1016,6 +1025,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun trashedPage(pageId: String): PageInfo = call { readPage(current().pageDocument(pageId)) }
     override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
     override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
+    override fun trashedTasks(workspaceId: String): List<com.notivelo.core.TrashedTask> = call { current().trashedTasks(workspaceId) }
+    override fun restoreTask(taskId: String): Boolean = call { current().restoreTask(taskId) }
+    override fun deleteTaskForever(taskId: String) = call { current().deleteTaskForever(taskId) }
 
     override fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = call { current().createTeam(workspaceId, name, color, parentId, memberIds) }
     override fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = call { current().renameTeam(teamId, name) }
