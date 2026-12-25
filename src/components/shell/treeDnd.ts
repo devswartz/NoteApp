@@ -15,6 +15,7 @@ import type { Tree } from '../../../shared/types.ts';
 import { canNestUnder, sectionDescendants } from '../../../shared/sections.ts';
 import { sidebar } from './sidebarState.ts';
 import { byPos, positionAt } from './treePosition.ts';
+import { pagesToMove } from './pageSelection.ts';
 
 import { useDnd, usePanePin, clearPanePin, installDndSafetyNet, clearDnd, type DragKind, type Where, type DndState } from './dndState.ts';
 export { useDnd, usePanePin, clearPanePin, installDndSafetyNet, clearDnd };
@@ -35,6 +36,16 @@ const openPageId = () => /\/p\/([^/?#]+)/.exec(window.location.pathname)?.[1] ??
 function visiblePageIds(from: HTMLElement): string[] {
   const scope = from.closest('[role=tree]') ?? document;
   return [...scope.querySelectorAll<HTMLElement>('[data-page-id]')].map((r) => r.dataset.pageId!);
+}
+/**
+ * The pages a move that starts on page `id` takes: the whole selection when `id` is one of several selected pages
+ * (top to bottom), else just `id`. `row` is the page's row, when the caller has it.
+ */
+export function pagesFor(id: string, row?: HTMLElement | null): string[] {
+  const sel = usePageSel.getState().ids;
+  if (sel.length < 2 || !sel.includes(id)) return [id];
+  const from = row ?? [...document.querySelectorAll<HTMLElement>('[data-page-id]')].find((r) => r.dataset.pageId === id);
+  return pagesToMove(id, sel, from ? visiblePageIds(from) : []);
 }
 /** Ctrl/Cmd-click toggles a page; Shift-click selects the range from the anchor. Returns true if it handled the click. */
 export function selectPageClick(e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; currentTarget: EventTarget }, id: string): boolean {
@@ -84,10 +95,9 @@ export function dragProps(kind: DragKind, id: string, enabled: boolean, wsId?: s
       if (kind === 'page' || kind === 'favorite') e.dataTransfer.setData('application/x-page', id);
       let ids: string[] | undefined;
       if (kind === 'page') {
-        const sel = usePageSel.getState().ids;
-        if (sel.length > 1 && sel.includes(id)) {
-          const order = visiblePageIds(e.currentTarget as HTMLElement);
-          ids = [...sel].sort((x, y) => (order.indexOf(x) < 0 ? 1e9 : order.indexOf(x)) - (order.indexOf(y) < 0 ? 1e9 : order.indexOf(y)));
+        const all = pagesFor(id, e.currentTarget as HTMLElement);
+        if (all.length > 1) {
+          ids = all;
           setBadgeImage(e, ids.length);
         }
       }

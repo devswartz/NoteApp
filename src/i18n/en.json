@@ -269,6 +269,7 @@
   "open.home": "Go to {appName} home",
   "modules.switchHome": "{title} isn't available in {name}. Opened the workspace home instead.",
   "modules.noOrg": "{title} isn't available in this workspace yet.",
+  "movePages.title": "Move {count, plural, one {# page} other {# pages}} to…",
   "moveNotebook.menu": "Move to workspace…",
   "moveNotebook.title": "Move “{name}” to workspace…",
   "moveNotebook.filter": "Filter…",

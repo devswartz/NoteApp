@@ -39,7 +39,7 @@ import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { useUnified } from '../../store/unified.ts';
 import { moveTargets, openMoveNotebook } from './MoveNotebookDialog.tsx';
-import { byPos, dragProps, dropClass, dropPages, dropProps, moveSection, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
+import { byPos, dragProps, dropClass, dropPages, dropProps, moveSection, pagesFor, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { moveToTrash } from '../../lib/trash.ts';
 import { importPdfAsPage } from '../../printout/importPdf.ts';
@@ -59,7 +59,8 @@ function MenuViews({ children }: { children: (view: string, setView: (v: string)
   return <>{children(view, setView)}</>;
 }
 
-export type MoveItem = { kind: 'page' | 'section'; id: string } | null;
+/** What "Move to…" moves. `ids`: the selected pages that go together, when the page is one of several selected. */
+export type MoveItem = { kind: 'page' | 'section'; id: string; ids?: string[] } | null;
 
 export interface NodeProps {
   wsId: string;
@@ -438,7 +439,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
           >
             Duplicate
           </MenuItem>}
-          <MenuItem icon={<FolderInput size={15} />} onSelect={() => p.setMoving({ kind: 'page', id: page.id })}>
+          <MenuItem icon={<FolderInput size={15} />} onSelect={() => p.setMoving({ kind: 'page', id: page.id, ids: multi ? pagesFor(page.id) : undefined })}>
             Move to…
           </MenuItem>
           <MenuSeparator />

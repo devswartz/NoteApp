@@ -5,27 +5,38 @@ import { Check, Search } from 'lucide-react';
 import { useStore } from '../../store.ts';
 import { Dialog, Input } from '../ui.tsx';
 import { NotebookGlyph } from '../WorkspaceIcon.tsx';
-import { byPos, movePage, moveSection } from './treeDnd.ts';
+import { byPos, movePage, movePages, moveSection } from './treeDnd.ts';
+import type { MoveItem } from './notesRows.tsx';
+import { t } from '../../i18n/index.ts';
 import { canNestUnder, sectionPathLabel, sectionsInOrder } from '../../../shared/sections.ts';
 
-export function MoveDialog({ item, onClose }: { item: { kind: 'page' | 'section'; id: string } | null; onClose: () => void }) {
+export function MoveDialog({ item, onClose }: { item: MoveItem; onClose: () => void }) {
   const tree = useStore((s) => s.tree);
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
 
-  // Where it is now: a page's section, or a section's parent (its notebook when at the top level).
+  // Several selected pages move together (the page's menu, with the page one of them), like dragging them.
+  const pageIds = item?.kind === 'page' && item.ids && item.ids.length > 1 ? item.ids : null;
+
+  // Where it is now: a page's section (several pages: the section they all are in, if they are), or a section's
+  // parent (its notebook when at the top level).
   const current = useMemo(() => {
     if (!item) return null;
+    if (pageIds) {
+      const sections = new Set(tree.pages.filter((p) => pageIds.includes(p.id)).map((p) => p.sectionId));
+      return sections.size === 1 ? [...sections][0] : null;
+    }
     if (item.kind === 'page') return tree.pages.find((p) => p.id === item.id)?.sectionId;
     const s = tree.sections.find((x) => x.id === item.id);
     return s ? (s.parentId ?? s.notebookId) : null;
-  }, [item, tree]);
+  }, [item, pageIds, tree]);
 
   if (!item) return null;
   const notebooks = [...tree.notebooks].sort(byPos);
 
   const choose = (notebookId: string, sectionId: string | null) => {
-    if (item.kind === 'page') void movePage(item.id, sectionId!, null, 'inside');
+    if (pageIds) void movePages(pageIds, sectionId!, null, 'inside'); // (clears the selection, as a drop does)
+    else if (item.kind === 'page') void movePage(item.id, sectionId!, null, 'inside');
     else void moveSection(item.id, notebookId, sectionId, null, 'inside');
     setQ('');
     onClose();
@@ -48,7 +59,7 @@ export function MoveDialog({ item, onClose }: { item: { kind: 'page' | 'section'
   );
 
   return (
-    <Dialog open onClose={onClose} title={item.kind === 'page' ? 'Move page to…' : 'Move section to…'} size="sm">
+    <Dialog open onClose={onClose} title={pageIds ? t('movePages.title', { count: pageIds.length }) : item.kind === 'page' ? 'Move page to…' : 'Move section to…'} size="sm">
       <Input icon={<Search size={15} />} placeholder="Filter…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Filter destinations" />
       <div className="move-list" role="listbox" aria-label="Destinations">
         {notebooks.map((nb) => {
