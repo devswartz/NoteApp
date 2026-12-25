@@ -86,7 +86,7 @@ How to read it:
 | 46 | No Activity screen, so "G then V" does nothing. | Mac, iPad | `A/Shared/Shell/ShellKeys.swift:101` | M |
 | 47 | No print (Ctrl+P). | Android | `K/ui/palette/ShellKeys.kt:26-37` | M |
 | 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796` | S |
-| 49 | Paste drops a picture when text is also on the clipboard. | iPhone, iPad | `A/iOS/BoxTextView.swift:1960-1976`; web `web:src/editor/NoteEditor.tsx:262-267` | S |
+| 49 | Paste drops a picture when text is also on the clipboard. | iPhone, iPad | `A/iOS/BoxTextView.swift:1960-1976`; web `web:src/editor/NoteEditor.tsx:262-267`. Fixed in #566: a picture or a file with only plain text beside it is pasted (`A/Shared/PasteChoice.swift`, `A/iOS/BoxTextView.swift` `paste`), the Mac's rule. Still different: with HTML or RTF on the clipboard the text is pasted, where the web pastes the picture | S |
 | 50 | Server task hits that are not in the local list are dropped from search. | Mac, iPhone, iPad | `A/Shared/Shell/Search.swift:109-111` | S |
 | 51 | With a box selected, only Cmd+Z, Cmd+D and Delete work (web: Tab, Enter, arrows, Esc). | iPad (partly unchecked) | `A/iOS/PageCanvasView.swift:1766-1774`; web `web:src/editor/CanvasEditor.tsx:972-1003` | S |
 | 52 | Request access to a notebook is missing. | Core | `web:server/routes/accessRequests.ts:137-276`; `docs/rewrite/PARITY.md:315` | L |
