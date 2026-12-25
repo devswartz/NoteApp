@@ -2444,6 +2444,43 @@ extension UIResponder {
     @objc private func nvCaptureFirst() { UIResponder.nvFound = self }
 }
 
+// MARK: Find in page (PageFind.swift)
+
+extension PageScrollView {
+    /// Every match of `query` (case and accents ignored) in the boxes, in reading order (top to bottom, then left to right, as
+    /// drawn); each box draws its own. Nothing when this canvas is not on screen.
+    func findAll(_ query: String) -> [PageFind.Match] {
+        let shown = window != nil
+        let order = boxViews.sorted { a, b in
+            let fa = a.value.frame, fb = b.value.frame
+            return fa.minY != fb.minY ? fa.minY < fb.minY : fa.minX < fb.minX
+        }
+        var out: [PageFind.Match] = []
+        for (id, view) in order {
+            let ranges = shown && view.superview != nil ? FindRules.ranges(of: query, in: view.shownText) : []
+            view.findMatches = ranges
+            view.findCurrent = nil
+            out += ranges.map { PageFind.Match(box: id, range: $0) }
+        }
+        return out
+    }
+
+    /// Mark `match` as the current one and scroll it into view.
+    func showFind(_ match: PageFind.Match?) {
+        for (id, view) in boxViews { view.findCurrent = id == match?.box ? match?.range : nil }
+        guard let match else { return }
+        reveal(boxId: match.box, offset: match.range.location, caret: false, onlyIfHidden: true)
+    }
+
+    /// The find bar closed: no highlights left.
+    func clearFind() {
+        for view in boxViews.values {
+            view.findMatches = []
+            view.findCurrent = nil
+        }
+    }
+}
+
 // MARK: Pictures (docs/design/images.md phase B)
 
 /// A picture being dragged (a long press on it, then a move): see `PageScrollView.picturePressed`.

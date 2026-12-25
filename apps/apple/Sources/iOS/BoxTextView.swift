@@ -390,6 +390,7 @@ final class BoxTextView: UIView, UITextInput {
         }
         drawPicks()
         drawRemoteTint()
+        drawFindMatches()
         layoutManager.enumerateTextLayoutFragments(from: layoutManager.documentRange.location, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: inset.left, dy: inset.top)
             if frame.intersects(rect.insetBy(dx: -20, dy: -20)) {
@@ -1613,6 +1614,24 @@ final class BoxTextView: UIView, UITextInput {
     /// The carets and selections of other people in this box (UTF-16 offsets in the box's text, from `LivePage.remoteCursors()`).
     var remoteCursors: [BoxCursor] = [] {
         didSet { if remoteCursors != oldValue { setNeedsDisplay() } }
+    }
+
+    /// Find in page (PageFind.swift): this box's matches (UTF-16 ranges in its text as drawn), and the current one, drawn under
+    /// the text as on the Mac (MacBoxView).
+    var findMatches: [NSRange] = [] {
+        didSet { if findMatches != oldValue { setNeedsDisplay() } }
+    }
+    var findCurrent: NSRange? {
+        didSet { if findCurrent != oldValue { setNeedsDisplay() } }
+    }
+
+    private func drawFindMatches() {
+        guard !findMatches.isEmpty else { return }
+        for m in findMatches {
+            let current = m == findCurrent
+            UIColor.systemYellow.withAlphaComponent(current ? 0.85 : 0.35).setFill()
+            for r in segments(m.location, m.location + m.length, type: .highlight) { UIRectFill(r) }
+        }
     }
 
     private func drawRemoteTint() {
