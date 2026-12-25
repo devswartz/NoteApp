@@ -4,8 +4,16 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## v1.5.122
 
+A web and server release; the desktop and App Store apps are unchanged.
+
 ### Changed
-- TODO: what changed, for users (#PR).
+- Groundwork for more languages: language and date and time preferences can be stored with your account (database migration 047). Only English is available for now (#508).
+
+### Fixed
+- Favourites: a pinned page dropped on the Favourites heading stays pinned and moves to the end (#512).
+- Tasks: Backspace and Delete never reach a hidden completed task (#521).
+- Right-click Copy of part of a line pastes inside a line, the same as Ctrl/⌘+C (#526).
+- "Move to…" on a selected page moves all the selected pages (#529).
 
 ## v1.5.121
 
