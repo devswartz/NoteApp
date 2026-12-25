@@ -128,7 +128,7 @@ fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, 
     val selecting = state.taskSelectMode || state.selection.isNotEmpty()
     SwipeRow(
         right = SwipeAction(if (task.done) "Reopen" else "Complete", if (task.done) Ic.rotateCw else Ic.check, true) { actions.toggleTask(task.id) },
-        left = SwipeAction("Tomorrow", Ic.calendarDays, false) { actions.updateTask(task.id, TaskChanges(dueDate = today.plusDays(1).toString())) },
+        left = SwipeAction("Tomorrow", Ic.calendarDays, false) { actions.moveToTomorrow(task.id, today.plusDays(1).toString()) },
         disabled = task.locked || selecting || editing || !state.canEditTask(task),
     ) { TaskRowContent(task, state, actions, phone, today, selecting, editing) { editing = it } }
     LocalLookTaskMenu.current?.takeIf { it.first == task.id }?.let { (_, menu) -> LookOpenMenu(task, state, phone, today, menu) }
