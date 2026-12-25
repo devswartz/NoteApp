@@ -22,12 +22,19 @@ public sealed partial class ShellView
         if (link.WorkspaceId is { } ws && ws != _source.CurrentWorkspaceId)
         {
             if (_source.Workspaces.All(w => w.Id != ws)) { _host.Toast("You don’t have access to that workspace.", true); return; }
-            _pageId = null; _source.SelectWorkspace(ws);
+            _pageId = null;
+            // a link to the workspace alone: the place kept for it opens (ShellView.Memory), set before the switch redraws
+            if (link.Kind == DeepLinkKind.Notes) { _pendingWorkspace = ws; _route = Views.AppRoute.Notes; }
+            _source.SelectWorkspace(ws);
         }
         switch (link.Kind)
         {
             case DeepLinkKind.Page when link.Id is { } id: _host.OpenPage(id); break;
-            case DeepLinkKind.Notes: RunShellKey(ShellKey.Notes); break;
+            case DeepLinkKind.Notes:
+                // also when the workspace was the open one already: its kept place, unless a page is showing (opened by the redraw)
+                if (link.WorkspaceId is { } here && _pageId is null) _pendingWorkspace = here;
+                RunShellKey(ShellKey.Notes);
+                break;
             case DeepLinkKind.Tasks: RunShellKey(Left12Rules.TasksKey(link.Id)); break;
             case DeepLinkKind.Task when link.Id is { } id: RunShellKey(ShellKey.Today); _host.OpenTask(id); break;
             case DeepLinkKind.Settings: _host.OpenSettings(); break;

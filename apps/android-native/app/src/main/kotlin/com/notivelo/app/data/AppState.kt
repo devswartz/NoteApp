@@ -255,6 +255,8 @@ data class AppState(
 interface ShellActions {
     /** Focus a workspace (links, invites, Settings > Workspaces): no switching, every workspace shows at once. */
     fun selectWorkspace(id: String) {}
+    /** A link to a workspace alone: open the place kept for it (WorkspaceMemory.kt). False: none is kept. */
+    fun openWorkspacePlace(id: String): Boolean = false
 
     /** Unified workspaces: the task views' and the search's workspace chips (empty: all), the default workspace, a task's audience. */
     fun setTaskWorkspaces(ids: Set<String>) {}

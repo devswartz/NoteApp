@@ -414,6 +414,7 @@ public sealed partial class ShellView : UserControl
     private void Refresh()
     {
         if (_restorePending) RestoreNotes();
+        OpenWorkspacePlace();
         if (_devPage is not null && _pageId is null)
         {
             var hit = _source.RecentPages(500).FirstOrDefault(r => r.Page.Title.Contains(_devPage, StringComparison.OrdinalIgnoreCase));

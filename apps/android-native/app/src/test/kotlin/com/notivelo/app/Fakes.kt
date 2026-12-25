@@ -1,5 +1,6 @@
 package com.notivelo.app
 
+import com.notivelo.app.data.WsPlace
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.InkShape
@@ -45,6 +46,7 @@ class MemoryStore(
     override var dismissedUpdate: String? = null
     override var unlockDevice: String? = null
     override var navMemory: String? = null
+    override var wsMemory: String? = null
     override var notebookOpen: String? = null
     override var pendingInvite: String? = null
 }
@@ -63,6 +65,26 @@ class FakeBackend : Backend {
     var cachedWorkspaces: List<Workspace>? = null
     val calls = mutableListOf<String>()
     var signedOut = false
+
+    // A stand-in for the core's ws_memory (its own rules are tested in the core): "user|workspace=kind:id" lines.
+    private fun places(json: String) = json.lines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+
+    override fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? {
+        val kind = when (place) { is WsPlace.Page -> "page"; is WsPlace.Section -> "section"; is WsPlace.Notebook -> "notebook" }
+        val now = places(json)
+        val next = now + ("$user|$workspaceId" to "$kind:${place.id}")
+        return if (next == now) null else next.entries.joinToString("\n") { "${it.key}=${it.value}" }
+    }
+
+    override fun keptPlace(json: String, user: String?, workspaceId: String, tree: Tree): WsPlace? {
+        val kept = places(json)["$user|$workspaceId"] ?: return null
+        val id = kept.substringAfter(':')
+        return when (kept.substringBefore(':')) {
+            "page" -> WsPlace.Page(id).takeIf { tree.pages.any { p -> p.id == id } }
+            "section" -> WsPlace.Section(id).takeIf { tree.sections.any { x -> x.id == id } }
+            else -> WsPlace.Notebook(id).takeIf { tree.notebooks.any { n -> n.id == id } }
+        }
+    }
 
     override fun signIn(server: String, email: String, password: String): SignedIn {
         calls += "signIn:$server:$email"

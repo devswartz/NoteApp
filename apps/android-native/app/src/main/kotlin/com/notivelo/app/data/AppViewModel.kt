@@ -134,6 +134,15 @@ class AppViewModel(
         viewModelScope.launch {
             _state.map { NavMemory.of(it) }.distinctUntilChanged().collect { if (navReady) saveNav(it) }
         }
+        // The Notes place, kept for its workspace too (WorkspaceMemory.kt): a link to a workspace alone opens it again.
+        viewModelScope.launch {
+            _state.map { WsPlace.of(it) }.distinctUntilChanged().collect { shown ->
+                val s = _state.value
+                if (shown != null && navReady && s.phase == Phase.SignedIn) {
+                    backend.rememberPlace(store.wsMemory.orEmpty(), s.user?.id, shown.workspaceId, shown.place, shown.notebookId, shown.sectionId)?.let { store.wsMemory = it }
+                }
+            }
+        }
         // Unlocking or relocking locked pages changes what the tasks show without a feed entry: refetch the workspace (m7-uniffi item 7).
         viewModelScope.launch {
             _state.map { it.extras.unlocked }.distinctUntilChanged().drop(1).collect { syncNow(full = true) }
@@ -497,6 +506,19 @@ class AppViewModel(
 
     /** Focus a workspace (deep links, invites, Settings > Workspaces): no reload, every workspace already shows. */
     override fun selectWorkspace(id: String) = focusWorkspace(id)
+
+    override fun openWorkspacePlace(id: String): Boolean {
+        val s = _state.value
+        val tree = s.workspaceTrees.firstOrNull { it.workspace.id == id }?.tree ?: return false
+        when (val to = backend.keptPlace(store.wsMemory.orEmpty(), s.user?.id, id, tree)) {
+            is WsPlace.Page -> openPage(to.id)
+            is WsPlace.Section -> openSection(to.id)
+            // As when the notebook is picked on a phone: its sections, no page.
+            is WsPlace.Notebook -> openPhoneNotebook(to.id)
+            null -> return false
+        }
+        return true
+    }
 
     fun focusWorkspace(id: String) {
         if (id == _state.value.workspaceId || _state.value.workspaces.none { it.id == id }) return

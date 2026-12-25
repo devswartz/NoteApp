@@ -66,6 +66,8 @@ internal static class AppSettings
         public Dictionary<string, Place> Places { get; set; } = new();
         /// <summary>Settings › Opening › "When opening a notebook": "last" (default), "overview" or "first".</summary>
         public string? NotebookOpening { get; set; }
+        /// <summary>The place last visited in each workspace, per account (the core's ws_memory JSON, the web's wsMem shape).</summary>
+        public string? WorkspaceMemory { get; set; }
         /// <summary>The one-time "Welcome to the new Notivelo" sheet (2.0) was dismissed on this device (WelcomeRules).</summary>
         public bool WelcomeDismissed { get; set; }
         /// <summary>Servers whose sign-in import from the old Tauri app is settled (SignInImport): it worked or was rejected, or the person signed in here.</summary>
@@ -286,6 +288,7 @@ internal static class AppSettings
         d[notebookId] = pageId;
         Save();
     }
+    public static string? WorkspaceMemory { get => Load().WorkspaceMemory; set { Load().WorkspaceMemory = value; Save(); } }
     public static string? NotebookOpening { get => Load().NotebookOpening; set { Load().NotebookOpening = value; Save(); } }
     public static bool WelcomeDismissed { get => Load().WelcomeDismissed; set { Load().WelcomeDismissed = value; Save(); } }
     public static bool ImportSettled(string server) => Load().ImportSettled.Contains(server);

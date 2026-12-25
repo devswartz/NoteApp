@@ -19,6 +19,8 @@ private class LinkRecorder : ShellActions {
     override fun selectWorkspace(id: String) { calls += "ws:$id" }
     override fun openPage(id: String) { calls += "page:$id" }
     override fun goNotes() { calls += "notes" }
+    var kept = false
+    override fun openWorkspacePlace(id: String): Boolean { calls += "place:$id"; return kept }
     override fun showTasksAs(calendar: Boolean) { calls += if (calendar) "calendar" else "list" }
     override fun goTasks() { calls += "tasks" }
     override fun selectTaskList(list: TaskList) { calls += "list:${list.name}" }
@@ -83,6 +85,28 @@ class DeepLinkTest {
         assertTrue(f.onState(signedIn()))
         assertEquals(1, refused)
         assertTrue(rec.calls.isEmpty())
+    }
+
+    @Test fun `a link to a workspace alone opens the place kept for it, else Notes`() {
+        val rec = LinkRecorder()
+        val f = DeepLinkFollower(rec) { }
+        f.set(DeepLink("w2", Target.Notes))
+        f.onState(signedIn())
+        assertTrue(f.onState(signedIn(ws = "w2")))
+        assertEquals(listOf("place:w2", "ws:w2", "place:w2", "notes"), rec.calls)
+
+        rec.calls.clear()
+        rec.kept = true
+        f.set(DeepLink("w1", Target.Notes))
+        assertTrue(f.onState(signedIn()))
+        assertEquals(listOf("place:w1"), rec.calls)
+
+        // In another workspace: the kept place opens with no switch first (the switch's notebook would be kept in its stead).
+        rec.calls.clear()
+        f.set(DeepLink("w2", Target.Notes))
+        assertFalse(f.onState(signedIn(tree = null)))
+        assertTrue(f.onState(signedIn()))
+        assertEquals(listOf("place:w2"), rec.calls)
     }
 
     @Test fun `signed out drops the link`() {

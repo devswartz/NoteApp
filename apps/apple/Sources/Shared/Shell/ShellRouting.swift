@@ -98,12 +98,19 @@ struct ShellRouting: ViewModifier {
             // Where things reopen next time (`NavMemory.swift`): the area, the Notes place, each notebook's last page.
             .onChange(of: shell.route, initial: true) { _, route in
                 NavMemory.record(route, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session)
+                WorkspaceMemory.record(route, notebook: shell.phoneNotebook ?? shell.notebookId, session: session)
             }
             .onChange(of: shell.phoneNotebook) {
-                if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
+                if shell.route == .notes {
+                    NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session)
+                    WorkspaceMemory.record(.notes, notebook: shell.phoneNotebook ?? shell.notebookId, session: session)
+                }
             }
             .onChange(of: shell.notebookId) {
-                if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
+                if shell.route == .notes {
+                    NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session)
+                    WorkspaceMemory.record(.notes, notebook: shell.phoneNotebook ?? shell.notebookId, session: session)
+                }
             }
             // Launched into last time's page or section: still there once the tree is known?
             .onChange(of: treeMissing, initial: true) { shell.checkLaunchRoute(session) }
