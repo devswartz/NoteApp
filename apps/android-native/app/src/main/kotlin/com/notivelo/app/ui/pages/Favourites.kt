@@ -23,6 +23,15 @@ object Favourites {
     /** Adds [id] at the end, or removes it when it is there. */
     fun toggle(ids: List<String>, id: String): List<String> = if (id in ids) ids - id else ids + id
 
+    /** [id] put just before or after [target] (a drag in the Favourites group; the web's `moveFavorite`). An id that is not a favourite changes nothing. */
+    fun move(ids: List<String>, id: String, target: String, after: Boolean): List<String> {
+        if (id == target || id !in ids) return ids
+        val rest = ids - id
+        val at = rest.indexOf(target)
+        if (at < 0) return ids
+        return rest.toMutableList().apply { add(if (after) at + 1 else at, id) }
+    }
+
     /** The favourites of the workspace that still exist, in the order they were added. */
     fun pages(index: TreeIndex, ids: List<String>): List<PageMeta> = ids.mapNotNull { index.page(it) }
 

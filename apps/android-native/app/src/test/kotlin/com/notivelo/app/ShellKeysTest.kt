@@ -38,6 +38,15 @@ class ShellKeysTest {
         assertNull(key(KeyEvent.KEYCODE_F3))
     }
 
+    @Test fun `ctrl P prints the open page also from an edited box`() {
+        assertEquals(ShellKey.Print, ShellKeys.resolve(KeyEvent.KEYCODE_P, true, false, false, false, pageOpen = true))
+        assertEquals(ShellKey.Print, ShellKeys.resolve(KeyEvent.KEYCODE_P, true, false, false, true, pageOpen = true))
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_P, true, true, false, false, pageOpen = true))
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_P, true, false, true, false, pageOpen = true))
+        assertNull(key(KeyEvent.KEYCODE_P, ctrl = true))
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_P, false, false, false, false, pageOpen = true))
+    }
+
     @Test fun `find in page is case and accent blind and does not overlap`() {
         assertEquals(listOf(0 until 4, 9 until 13), com.notivelo.app.ui.page.PageFindRules.find("Café and cafe", "CAFE"))
         assertEquals(listOf(0 until 2, 2 until 4), com.notivelo.app.ui.page.PageFindRules.find("aaaa", "aa"))

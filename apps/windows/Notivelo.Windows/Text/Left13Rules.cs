@@ -91,3 +91,12 @@ internal static class OneNoteLinkRules
     /// <summary>The importer is for people who can add notebooks (the web hides it from viewers).</summary>
     public static bool Offered(string? role) => role is "owner" or "admin" or "member";
 }
+
+/// <summary>"Copy link" in a page's menu (the web's notesRows.tsx): the page's web address, <c>{origin}/w/{workspace}/p/{page}</c>, on the server the app is signed in to.</summary>
+internal static class PageLinkRules
+{
+    /// <summary>Null without a workspace or a page (sample data with nothing open): there is nothing to copy.</summary>
+    public static string? Url(string? server, string? workspaceId, string? pageId) =>
+        string.IsNullOrEmpty(workspaceId) || string.IsNullOrEmpty(pageId) ? null
+        : Left9Rules.LegalUrl(server, "w/" + Uri.EscapeDataString(workspaceId) + "/p/" + Uri.EscapeDataString(pageId));
+}

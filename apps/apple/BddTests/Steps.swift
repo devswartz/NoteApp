@@ -508,7 +508,10 @@ enum Driver {
                     "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if !w.picks.isEmpty { args += ["-bddPicks", w.picks.joined(separator: ",")] }
         #if os(macOS)
-        args += ["-NVWindowSize", "1440x900"]
+        // A window on every launch: macOS otherwise restores the last run's windows, and when that was "none" (the window was
+        // closed before the app stopped; the app keeps running without one) the app started with no window at all and every
+        // scenario failed on "no bdd-page-state" (run 51736727658). The app does the same for corpus preview (NotiveloApp.init).
+        args += ["-NVWindowSize", "1440x900", "-ApplePersistenceIgnoreState", "YES"]
         #else
         XCUIDevice.shared.orientation = .landscapeLeft
         #endif
