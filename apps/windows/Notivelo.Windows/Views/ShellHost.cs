@@ -486,6 +486,13 @@ internal sealed partial class TreeActions
     public void DeleteDialog(TreeKind kind, string id, string name)
     {
         var what = kind.ToString().ToLowerInvariant();
+        // as the web: only a notebook asks first; a page or section goes to the Trash at once, and the toast's Undo brings it back
+        if (kind != TreeKind.Notebook)
+        {
+            async void Go() { if (await Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))) is { } err) _h.Toast(err, true); }
+            Go();
+            return;
+        }
         Dialogs.Confirm(O, $"Delete {what}?", $"“{name}” moves to the Trash. You can restore it from there for 60 days.", "Delete", true,
             () => Run(S.Delete(kind, id), _ => _h.Toast("Moved to the Trash", false, () => UndoDelete(kind, id))));
     }

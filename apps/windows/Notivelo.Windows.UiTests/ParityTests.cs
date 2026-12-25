@@ -50,8 +50,7 @@ public class ParityTests
     public void Delete_a_page_then_restore_it_from_the_Trash() => AppHost.Run(nameof(Delete_a_page_then_restore_it_from_the_Trash), h =>
     {
         Invoke(h, "page-more-lists");
-        Invoke(h, "menu-delete-page");
-        Invoke(h, "confirm-ok");
+        Invoke(h, "menu-delete-page");   // no question: it goes to the Trash with an Undo toast (as the web)
         AppHost.Wait(() => Gone(h, "page-more-lists") ? "x" : null, "the page gone from the tree");
         UnifiedNav.Trash(h);
         Invoke(h, "trash-restore-lists");
