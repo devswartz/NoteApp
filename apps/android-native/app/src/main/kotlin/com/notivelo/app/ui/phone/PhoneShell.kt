@@ -147,7 +147,7 @@ fun PhoneShell(
             }
             SearchPalette(state, actions, phone = true)
             com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp))
-            NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp), onUndo = if (com.notivelo.app.ui.pages.TreeRules.undoShown(state.notice, state.pages.deleteUndo)) ({ actions.pages.undoDelete() }) else null)
+            NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = com.notivelo.app.ui.tasks.noticeBottom(76.dp)), onUndo = if (com.notivelo.app.ui.pages.TreeRules.undoShown(state.notice, state.pages.deleteUndo)) ({ actions.pages.undoDelete() }) else null)
         }
     }
 }
