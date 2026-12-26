@@ -1614,6 +1614,15 @@ class AppViewModel(
             }
         }
         loadMemberPolicy(ws, onScreen = true)
+        // The Teams and notebooks an invite can carry; quiet when it fails (no pickers).
+        viewModelScope.launch {
+            try {
+                val extras = blocking { backend.inviteExtras(ws) }
+                updateMembers(ws) { it.copy(extras = extras) }
+            } catch (e: Exception) {
+                // Quiet: the invite form shows no pickers.
+            }
+        }
     }
 
     override fun loadMemberPolicy(workspaceId: String) = loadMemberPolicy(workspaceId, onScreen = false)
@@ -1636,9 +1645,18 @@ class AppViewModel(
         _state.update { it.copy(membersScreen = null) }
     }
 
-    override fun inviteMember(email: String, role: String) = peopleCall("Could not send the invite.") { ws ->
+    override fun inviteMember(email: String, role: String) = inviteMemberWith(email, role, emptyList(), emptyList())
+
+    override fun inviteMemberWith(email: String, role: String, teamIds: List<String>, notebooks: List<InviteGive>) = peopleCall("Could not send the invite.") { ws ->
         val to = email.trim().lowercase()
-        val r = blocking { backend.inviteMember(ws, to, role) }
+        val give = notebooks.map {
+            com.notivelo.core.InviteNotebook(it.id, when (it.role) {
+                "view" -> com.notivelo.core.GrantRole.VIEW
+                "manage" -> com.notivelo.core.GrantRole.MANAGE
+                else -> com.notivelo.core.GrantRole.EDIT
+            })
+        }
+        val r = blocking { if (teamIds.isEmpty() && give.isEmpty()) backend.inviteMember(ws, to, role) else backend.inviteMemberWith(ws, to, role, teamIds, give) }
         val people = blocking { backend.people(ws) }
         updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(to, r.inviteUrl), linkFor = if (r.inviteUrl != null) to else null, sent = it.sent + 1) }
         _state.update { it.copy(notice = MemberRules.invitedToast(r, to)) }

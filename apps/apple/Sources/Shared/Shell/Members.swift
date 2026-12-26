@@ -4,7 +4,7 @@ import SwiftUI
 
 // Workspace members and invites, and joining by invite link. They look like the sharing dialogs (Sheets.swift).
 // Core calls: workspacePeople, membershipPolicy, inviteMember, resendInvite, revokeInvite, setMemberRole, removeMember,
-// leaveWorkspace, inviteInfo, acceptInvite.
+// leaveWorkspace, inviteInfo, acceptInvite; inviteExtras and inviteMemberWith for an invite's Teams and notebooks.
 
 private func looksLikeEmail(_ s: String) -> Bool {
     let parts = s.split(separator: "@", omittingEmptySubsequences: false)
@@ -34,6 +34,11 @@ struct MembersCard: View {
     @State private var inviteUrl: String?
     @State private var copied = false
     @State private var confirmLeave = false
+    /// What an invite can carry besides the role (`Core.inviteExtras`): the workspace's Teams and the notebooks you manage.
+    /// Nil or both empty: no pickers.
+    @State private var extras: InviteExtras?
+    @State private var teamIds: [String] = []
+    @State private var give: [InviteExtrasRules.Give] = []
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
@@ -67,6 +72,10 @@ struct MembersCard: View {
                 SheetNote(text: L10n.membersPersonalNote)
             } else if canInvite {
                 inviteRow(p)
+                if let extras, InviteExtrasRules.offered(teams: extras.teams.count, notebooks: extras.notebooks.count) {
+                    extrasRow(extras, p)
+                    if !teamIds.isEmpty || !give.isEmpty { giveChips(extras, p) }
+                }
             }
             if let inviteUrl { inviteBox(inviteUrl, p) }
             if let error { SheetNote(text: error, danger: true) }
@@ -123,6 +132,109 @@ struct MembersCard: View {
             DialogField(label: nil, placeholder: "Email address", text: $email, icon: "mail", focused: $focused) { if ok { invite() } }
             roleMenu(role, p) { role = $0 }
             DialogButton(title: "Invite", style: .primary, enabled: ok) { invite() }
+        }
+    }
+
+    // MARK: Teams and notebooks of the invite (MembersPanel.tsx, `invite-extras` and `invite-gives`)
+
+    private func extrasLabel(_ icon: String, _ text: String, _ p: Palette) -> some View {
+        HStack(spacing: 6) {
+            Icon(icon, 14, p.text2.color)
+            Text(text).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+        }
+        .padding(.horizontal, 8).frame(height: 28)
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(p.border.color, lineWidth: 1))
+    }
+
+    private func extrasRow(_ x: InviteExtras, _ p: Palette) -> some View {
+        HStack(spacing: 8) {
+            if !x.teams.isEmpty {
+                Menu {
+                    SwiftUI.Section(InviteExtrasRules.teamsTitle) {
+                        ForEach(x.teams, id: \.id) { t in
+                            Button { teamIds = InviteExtrasRules.toggleTeam(teamIds, t.id) } label: {
+                                if teamIds.contains(t.id) { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                            }
+                        }
+                    }
+                } label: {
+                    extrasLabel("users-round", InviteExtrasRules.teamsLabel(teamIds.count), p)
+                }
+                .plainMenu()
+                .fixedSize()
+                .help(InviteExtrasRules.teamsTitle)
+            }
+            if !x.notebooks.isEmpty {
+                Menu {
+                    SwiftUI.Section(InviteExtrasRules.notebooksHeading) {
+                        ForEach(x.notebooks, id: \.id) { n in
+                            Button { give = InviteExtrasRules.toggleNotebook(give, n.id) } label: {
+                                if give.contains(where: { $0.id == n.id }) { Label(n.name, systemImage: "checkmark") } else { Text(n.name) }
+                            }
+                        }
+                    }
+                } label: {
+                    extrasLabel("book-open", InviteExtrasRules.notebooksLabel(give.count), p)
+                }
+                .plainMenu()
+                .fixedSize()
+                .help(InviteExtrasRules.notebooksTitle)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func giveChip<Middle: View>(_ icon: String, _ text: String, _ removeLabel: String, _ p: Palette,
+                                        remove: @escaping () -> Void, @ViewBuilder middle: () -> Middle) -> some View {
+        HStack(spacing: 4) {
+            Icon(icon, 12, p.text2.color)
+            Text(text).font(.web(12, 500)).foregroundStyle(p.text2.color).lineLimit(1)
+            middle()
+            Button(action: remove) { Icon("x", 12, p.textMuted.color).frame(width: 18, height: 18) }
+                .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
+                .accessibilityLabel(removeLabel)
+        }
+        .padding(.leading, 7).padding(.trailing, 2).frame(height: 22)
+        .background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private func teamChip(_ id: String, _ x: InviteExtras, _ p: Palette) -> some View {
+        let name = x.teams.first { $0.id == id }?.name
+        return giveChip("users-round", InviteExtrasRules.teamChip(name), InviteExtrasRules.removeTeamLabel(name), p,
+                        remove: { teamIds = InviteExtrasRules.toggleTeam(teamIds, id) }) { EmptyView() }
+    }
+
+    private func notebookChip(_ g: InviteExtrasRules.Give, _ x: InviteExtras, _ p: Palette) -> some View {
+        let name = x.notebooks.first { $0.id == g.id }?.name
+        return giveChip("book-open", InviteExtrasRules.notebookChip(name), InviteExtrasRules.removeNotebookLabel(name), p,
+                        remove: { give = InviteExtrasRules.toggleNotebook(give, g.id) }) {
+            Menu {
+                ForEach(InviteExtrasRules.roles, id: \.self) { r in
+                    Button { give = InviteExtrasRules.setRole(give, g.id, r) } label: {
+                        if r == g.role { Label(InviteExtrasRules.roleLabel(r), systemImage: "checkmark") } else { Text(InviteExtrasRules.roleLabel(r)) }
+                    }
+                }
+            } label: {
+                Text(InviteExtrasRules.roleLabel(g.role)).font(.web(12, 500)).foregroundStyle(p.accent.color)
+            }
+            .plainMenu()
+            .fixedSize()
+            .accessibilityLabel(InviteExtrasRules.accessLabel(name))
+        }
+    }
+
+    private func giveChips(_ x: InviteExtras, _ p: Palette) -> some View {
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+            ForEach(teamIds, id: \.self) { id in teamChip(id, x, p) }
+            ForEach(give, id: \.id) { g in notebookChip(g, x, p) }
+        }
+    }
+
+    private static func grantRole(_ role: String) -> GrantRole {
+        switch role {
+        case "view": return .view
+        case "manage": return .manage
+        default: return .edit
         }
     }
 
@@ -237,6 +349,19 @@ struct MembersCard: View {
                 if Self.code(e) == "core_reauth_required" { fail(e) }
             }
         }
+        // The Teams and notebooks an invite can carry; none (or it can't be read): no pickers.
+        session.call({ try $0.inviteExtras(workspaceId: ws) }) { result in
+            switch result {
+            case let .success(x):
+                extras = x
+                teamIds = teamIds.filter { id in x.teams.contains { $0.id == id } }
+                give = give.filter { g in x.notebooks.contains { $0.id == g.id } }
+            case .failure:
+                extras = nil
+                teamIds = []
+                give = []
+            }
+        }
     }
 
     /// "Sign in again" (core_reauth_required): the same flow as SignInScreen's "Sign in with <core>"; it replaces this
@@ -281,10 +406,14 @@ struct MembersCard: View {
         busy = true
         error = nil
         copied = false
-        session.call({ try $0.inviteMember(workspaceId: ws, email: to, role: r) }) { result in
+        let teams = teamIds
+        let notebooks = give.map { InviteNotebook(id: $0.id, role: Self.grantRole($0.role)) }
+        session.call({ try $0.inviteMemberWith(workspaceId: ws, email: to, role: r, teamIds: teams, notebooks: notebooks) }) { result in
             switch result {
             case let .success(res):
                 email = ""
+                teamIds = []
+                give = []
                 if res.status == "invited" {
                     // Always offered, in case the email lands in spam or the server sends none.
                     inviteUrl = res.inviteUrl
