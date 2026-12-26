@@ -7,14 +7,6 @@ import SwiftUI
 // Notebooks (owners/admins), General, Activity and Trash. The per-workspace panels read `session.workspaceId`, so opening a
 // workspace's detail makes it the open workspace (`focusWorkspace`).
 
-/// The indigo→violet workspace tile (as the old rail button).
-private func workspaceTile(_ name: String, size: CGFloat, radius: CGFloat, font: CGFloat) -> some View {
-    LetterTile(letter: name,
-               fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing)),
-               size: size, radius: radius, fontSize: font)
-}
-
 private func roleLabel(_ role: String) -> String {
     role.prefix(1).uppercased() + role.dropFirst()
 }
@@ -80,6 +72,8 @@ private struct WorkspaceListSettings: View {
             // "Import from export…" makes a new workspace from an exported .zip (the backup card's import, without export).
             WorkspaceBackupCard(admin: false)
         }
+        // Icons, colours and the order may have changed on another device.
+        .onAppear { session.loadWorkspaceLooks() }
     }
 
     private func list(_ p: Palette) -> some View {
@@ -139,7 +133,7 @@ private struct WorkspaceListRow: View {
 
     private func info(_ p: Palette) -> some View {
         HStack(spacing: 12) {
-            workspaceTile(workspace.name, size: 30, radius: 8, font: 14)
+            WorkspaceIcon(workspace.id, 30, p)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workspace.name).font(.web(14, 600)).foregroundStyle(p.text.color).lineLimit(1)
                 Text("\(roleLabel(workspace.role)) \u{00B7} \(notebookCount) notebook\(notebookCount == 1 ? "" : "s")")
@@ -170,12 +164,19 @@ private struct WorkspaceListRow: View {
     }
 
     private func moreMenu(_ p: Palette) -> some View {
-        Menu {
+        let ids = session.shownWorkspaces.map(\.id)
+        let index = ids.firstIndex(of: workspace.id) ?? -1
+        return Menu {
             Button("Activity") { openDetail(tab: "activity") }
             Button("Trash") {
                 focus()
                 shell.openSheet(.trash, session, "Trash")
             }
+            // Your own order, as the web's row menu: after Trash, only where the row can move.
+            if ids.count > 1 { Divider() }
+            if WorkspaceIconRules.canMoveUp(index: index, count: ids.count) { Button(L10n.workspacesMoveUp) { move(ids, -1) } }
+            if WorkspaceIconRules.canMoveDown(index: index, count: ids.count) { Button(L10n.workspacesMoveDown) { move(ids, 1) } }
+            if ids.count > 1 && workspace.role != "owner" { Divider() }
             if workspace.role != "owner" {
                 Button("Leave workspace", role: .destructive) {
                     focus()
@@ -189,6 +190,21 @@ private struct WorkspaceListRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("More for \(workspace.name)")
+    }
+
+    /// One place up or down in your own order: kept on this device at once and saved with the account.
+    private func move(_ ids: [String], _ delta: Int32) {
+        if session.preview { shell.notYet("Reordering workspaces"); return }
+        guard let next = workspaceOrderMoved(ids: ids, id: workspace.id, delta: delta) else { return }
+        session.call({ try $0.setWorkspaceOrder(ids: next) }) { result in
+            switch result {
+            case let .success(v): WorkspaceLookStore.shared.set(v)
+            case let .failure(e):
+                // The order is on this device already; only the account's copy is behind.
+                if !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
+            }
+            session.showWorkspaceOrder()
+        }
     }
 
     private func focus() {
@@ -270,7 +286,7 @@ private struct WorkspaceDetailSettings: View {
         }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                workspaceTile(name, size: 44, radius: 10, font: 20)
+                if let id = workspace?.id { WorkspaceIcon(id, 44, p) } else { WorkspaceIcon(icon: nil, color: nil, 44, p) }
                 titles
                 Spacer(minLength: 0)
                 if !phone { actions }

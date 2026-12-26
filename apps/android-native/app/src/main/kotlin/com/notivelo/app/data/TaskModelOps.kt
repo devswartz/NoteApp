@@ -64,7 +64,16 @@ interface TaskModelActions {
 
     fun detach(ids: List<String>) {}
     fun promote(ids: List<String>) {}
+
+    /** The tasks become subtasks of [parentId]: one change, with Undo (the toast's, then the view's own). Null: there is no task to put them under, which is said. */
+    fun makeSubtasks(ids: List<String>, parentId: String?) {}
     fun moveToPage(ids: List<String>, pageId: String) {}
+
+    /** "Make subtask of…": the tasks go into [parentId]'s notes (not the parent itself, nor what is already under it). */
+    fun makeSubtasksOf(ids: List<String>, parentId: String) {}
+
+    /** "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay; none to move: nothing). */
+    fun moveToWorkspace(ids: List<String>, workspaceId: String) {}
 
     /** Complete or Reopen: one request, one Undo. */
     fun bulk(ids: List<String>, action: TaskBulkAction, label: String) {}
@@ -105,11 +114,46 @@ object TaskModelRules {
         val text = when (kind) {
             TaskPasteKind.MOVED -> "${what(n)} moved"
             TaskPasteKind.DETACHED -> "${what(n)} taken off ${if (n == 1) "its page" else "their pages"}"
-            TaskPasteKind.DUPLICATED -> "${what(n)} copied"
+            TaskPasteKind.DUPLICATED -> "Pasted ${if (n == 1) "1 copy" else "$n copies"}"   // the web's words (taskPlacement.ts)
             TaskPasteKind.LINKED -> return ""
         }
         return text + tail(r)
     }
+
+    // ---- the select bar's More: Make subtask of…, Promote, Move to workspace (the web's BulkActions.tsx; parity gap 34) ----
+
+    /** The picked tasks the user may change (the web's onEditable): not locked, and not in a workspace they only view. */
+    fun changeable(ids: List<String>, tasks: List<Task>, workspaces: List<com.notivelo.core.Workspace>): List<String> {
+        val viewOnly = workspaces.filter { it.role == "viewer" }.map { it.id }.toSet()
+        return ids.filter { id -> tasks.firstOrNull { it.id == id }.let { it == null || (!it.locked && it.workspaceId !in viewOnly) } }
+    }
+
+    /** The tasks "Make subtask of…" offers as the parent: open, top-level, changeable, not one of the picked. */
+    fun parents(tasks: List<Task>, picked: List<String>, workspaces: List<com.notivelo.core.Workspace>): List<Task> {
+        val viewOnly = workspaces.filter { it.role == "viewer" }.map { it.id }.toSet()
+        return tasks.filter { !it.done && !it.locked && it.parentId == null && it.id !in picked && it.workspaceId !in viewOnly }
+    }
+
+    /** The picked tasks that go under [parentId] (the web's makeSubtasks): not the parent itself, not one already under it. */
+    fun forParent(ids: List<String>, parentId: String, tasks: List<Task>): List<String> =
+        ids.filter { id -> id != parentId && tasks.firstOrNull { it.id == id }?.parentId != parentId }
+
+    fun subtaskSaid(n: Int, parentTitle: String) = "${if (n == 1) "Now a subtask" else "$n subtasks"} of “${parentTitle.ifEmpty { "a task" }}”"
+
+    /** Promote is offered when a picked task is a subtask. */
+    fun anySubtask(ids: List<String>, tasks: List<Task>) = tasks.any { it.id in ids && it.parentId != null }
+
+    /** The workspaces "Move to workspace" lists: those the user may change tasks in, and only when there is more than one. */
+    fun moveWorkspaces(all: List<com.notivelo.core.Workspace>): List<com.notivelo.core.Workspace> =
+        all.filter { it.role != "viewer" }.takeIf { it.size > 1 }.orEmpty()
+
+    /** The picked tasks a move to [workspaceId] takes (the web's moveToWorkspace): not a subtask picked with its parent, not one already there. */
+    fun toWorkspace(ids: List<String>, workspaceId: String, tasks: List<Task>): List<String> = ids.filter { id ->
+        val t = tasks.firstOrNull { it.id == id }
+        t != null && t.workspaceId != workspaceId && (t.parentId == null || t.parentId !in ids)
+    }
+
+    fun workspaceSaid(n: Int, workspace: String) = "Moved $n ${if (n == 1) "task" else "tasks"} to $workspace"
 
     fun tail(r: TaskChangeResult): String =
         (if (r.queued) " · will sync when online" else "") + (if (r.changes.isEmpty()) "" else " · " + r.changes.joinToString(", "))
@@ -144,6 +188,25 @@ object TaskModelRules {
     fun visible(rows: List<Task>, shown: Set<String>): List<Task> = rows.filter { t -> !(t.dueDate == null && t.parentId != null && t.parentId in shown) }
 
     /**
+     * Tab on the task list (the web's `indentUnderAbove`): the task the [picked] rows go under is the row right above the first of
+     * them that is a task of its own and not one of them. [rows] are the rows on screen, top to bottom, so it is never a task the
+     * list hides (a finished one, or a subtask row's parent that is not listed). Null: there is none above.
+     */
+    fun parentAbove(rows: List<String>, tasks: List<Task>, picked: Collection<String>): String? {
+        val set = picked.toSet()
+        val first = rows.indexOfFirst { it in set }
+        for (i in first - 1 downTo 0) {
+            val t = tasks.firstOrNull { it.id == rows[i] } ?: continue
+            if (t.id !in set && t.parentId == null) return t.id
+        }
+        return null
+    }
+
+    /** What the toast says when tasks were made subtasks of [parent] (the web's words). */
+    fun nowSubtasks(n: Int, parent: String?): String =
+        "${if (n == 1) "Now a subtask" else "$n subtasks"} of “${parent?.takeIf { it.isNotEmpty() } ?: "a task"}”"
+
+    /**
      * A parent's subtasks for "▸ N subtasks" (the web's `subtasksUnder`): finished ones too, dated first (by date), then undated,
      * then done, oldest first within each.
      */
@@ -160,10 +223,13 @@ class TaskModelController(
     private val state: MutableStateFlow<AppState>,
     /** A toast; with an Undo when [undo] has something to take back. */
     /** [again] makes the change once more (Redo) and answers its new Undo; it runs off the main thread and may throw a [BackendError]. */
-    private val say: (text: String, undo: TaskUndo?, again: (() -> TaskUndo?)?) -> Unit,
+    /** [on]: the page the change was made on (null: the Tasks views), whose Undo it goes on. */
+    private val say: (text: String, undo: TaskUndo?, on: String?, again: (() -> TaskUndo?)?) -> Unit,
     private val refreshTasks: () -> Unit,
     /** Run [work] on an engine of the box holding task [id] on the open page (the box being edited, else one opened for it). */
     private val withLine: (id: String, work: (TextEngine) -> Unit) -> Unit,
+    /** The page on screen (null: the Tasks views). Read when a change is made: by the time the server answers another view may be up. */
+    private val shown: () -> String? = { null },
 ) : TaskModelActions {
     private var checked = false
 
@@ -189,7 +255,7 @@ class TaskModelController(
         val d = try { backend.taskClipboard(op, ids, fromPage, fragment) } catch (e: Exception) { null } ?: return false
         TaskClipboard.put(d)
         set { it.copy(cut = if (op == TaskClipOp.CUT) ids.toSet() else emptySet()) }
-        if (op == TaskClipOp.LINK) say("Link copied: paste it into a note", null, null)
+        if (op == TaskClipOp.LINK) say("Link copied: paste it into a note", null, null, null)
         return true
     }
 
@@ -210,11 +276,12 @@ class TaskModelController(
             linked(clip.taskIds)
             return
         }
+        val on = shown()
         scope.launch {
             try {
                 val r = withContext(io) { backend.pasteTaskClip(clip, to) }
                 if (r.kind == TaskPasteKind.MOVED || r.kind == TaskPasteKind.DETACHED) set { it.copy(cut = emptySet()) }
-                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo) { backend.pasteTaskClip(clip, to).result.undo }
+                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo, on) { backend.pasteTaskClip(clip, to).result.undo }
             } catch (e: BackendError) {
                 fail(e)
             }
@@ -224,10 +291,11 @@ class TaskModelController(
 
     /** Run a task change (move, detach, bulk, trash) and say so with Undo. */
     private fun change(text: String, work: () -> TaskChangeResult) {
+        val on = shown()
         scope.launch {
             try {
                 val r = withContext(io) { work() }
-                say(text + TaskModelRules.tail(r), r.undo) { work().undo }
+                say(text + TaskModelRules.tail(r), r.undo, on) { work().undo }
             } catch (e: BackendError) {
                 fail(e)
             }
@@ -261,16 +329,43 @@ class TaskModelController(
         // Every picked subtask goes, each after its own parent's line (the core groups them by parent: the web's promoteTasks).
         val list = state.value.tasks.filter { it.id in ids && it.parentId != null }.map { it.id }
         if (list.isEmpty()) {
-            say("Only subtasks can be promoted", null, null)
+            say("Only subtasks can be promoted", null, null, null)
             return
         }
         change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") { backend.promoteTasks(list) }
+    }
+
+    override fun makeSubtasks(ids: List<String>, parentId: String?) {
+        if (parentId == null) {
+            say("No task above to put it under", null, null, null)
+            return
+        }
+        val tasks = state.value.tasks
+        val own = ids.filter { id -> id != parentId && tasks.firstOrNull { it.id == id }?.parentId != parentId }
+        if (own.isEmpty()) return
+        val parent = tasks.firstOrNull { it.id == parentId }
+        change(TaskModelRules.nowSubtasks(own.size, parent?.title)) { backend.moveTasks(own, TaskPlace(parentTaskId = parentId)) }
     }
 
     override fun moveToPage(ids: List<String>, pageId: String) {
         if (ids.isEmpty()) return
         val title = state.value.tree?.pages?.firstOrNull { it.id == pageId }?.title ?: state.value.otherPageTitles[pageId] ?: ""
         change("${TaskModelRules.what(ids.size)} moved to ${title.ifEmpty { "Untitled" }}") { backend.moveTasks(ids, TaskPlace(pageId = pageId)) }
+    }
+
+    override fun makeSubtasksOf(ids: List<String>, parentId: String) {
+        val tasks = state.value.tasks
+        val own = TaskModelRules.forParent(ids, parentId, tasks)
+        if (own.isEmpty()) return
+        val title = tasks.firstOrNull { it.id == parentId }?.title.orEmpty()
+        change(TaskModelRules.subtaskSaid(own.size, title)) { backend.moveTasks(own, TaskPlace(parentTaskId = parentId)) }
+    }
+
+    override fun moveToWorkspace(ids: List<String>, workspaceId: String) {
+        val move = TaskModelRules.toWorkspace(ids, workspaceId, state.value.tasks)
+        if (move.isEmpty()) return
+        val name = state.value.workspaces.firstOrNull { it.id == workspaceId }?.name.orEmpty()
+        change(TaskModelRules.workspaceSaid(move.size, name)) { backend.moveTasksToWorkspace(move, workspaceId) }
     }
 
     override fun bulk(ids: List<String>, action: TaskBulkAction, label: String) {
@@ -280,20 +375,21 @@ class TaskModelController(
             val done = action == TaskBulkAction.COMPLETE
             state.update { s -> s.copy(tasks = s.tasks.map { if (it.id in ids) it.copy(done = done) else it }) }
         }
+        val on = shown()
         // Across workspaces (bulk_tasks_across): each task by its own workspace's rights; what was skipped is said.
         scope.launch {
             try {
                 val across = withContext(io) { backend.bulkTasksAcross(ids, action) }
                 if (across == null) {
                     val r = withContext(io) { backend.bulkTasks(ids, action) }
-                    say("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}" + TaskModelRules.tail(r), r.undo) { backend.bulkTasks(ids, action).undo }
+                    say("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}" + TaskModelRules.tail(r), r.undo, on) { backend.bulkTasks(ids, action).undo }
                 } else {
                     val skips = TasksAcross.skips(across)
                     val changed = ids.size - across.skipped.size
-                    if (changed > 0) say(BulkText.done(label, changed, skips, null) + TaskModelRules.tail(across.result), across.result.undo) {
+                    if (changed > 0) say(BulkText.done(label, changed, skips, null) + TaskModelRules.tail(across.result), across.result.undo, on) {
                         backend.bulkTasksAcross(ids, action)?.result?.undo
                     }
-                    else say(BulkText.skipped(skips, null), null, null)
+                    else say(BulkText.skipped(skips, null), null, null, null)
                 }
             } catch (e: BackendError) {
                 fail(e)

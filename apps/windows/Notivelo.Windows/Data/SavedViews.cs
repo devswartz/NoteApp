@@ -300,6 +300,15 @@ public sealed class TaskSelection
 
     public void SelectAll(IEnumerable<string> order) { foreach (var i in order) _ids.Add(i); Active = true; }
 
+    /// <summary>Shift+G (the web's toggleMany): every row of <paramref name="group"/> is picked; when they all were, they are let go.</summary>
+    public void ToggleMany(IReadOnlyCollection<string> group)
+    {
+        if (group.Count == 0) return;
+        if (group.All(_ids.Contains)) foreach (var i in group) _ids.Remove(i);
+        else foreach (var i in group) _ids.Add(i);
+        Active = true;
+    }
+
     public void Clear() { _ids.Clear(); Anchor = null; Cursor = null; Active = false; Sticky = false; }
 
     /// <summary>Forget ids that are no longer listed (a filter changed, a task was deleted).</summary>
@@ -340,6 +349,40 @@ public static class BulkRules
 
     /// <summary>The bulk bar's count (the web's NoteBulkBar): "1 task", "3 tasks".</summary>
     public static string Count(int n) => n + (n == 1 ? " task" : " tasks");
+
+    /// <summary>"Make subtask of…": the picked tasks that go under <paramref name="parentId"/> (the web's makeSubtasks): not the parent itself, not one already under it.</summary>
+    public static List<string> ForParent(IEnumerable<string> ids, string parentId, Func<string, TaskItem?> find) =>
+        ids.Where(id => id != parentId && find(id)?.ParentId != parentId).ToList();
+
+    /// <summary>The tasks "Make subtask of…" offers as the parent: open, top-level, changeable, not one of the picked; each once.</summary>
+    public static List<TaskItem> Parents(IEnumerable<TaskItem> all, IReadOnlyCollection<string> picked) =>
+        all.Where(t => !picked.Contains(t.Id) && t.ParentId is null && !t.Done && t.Editable).GroupBy(t => t.Id).Select(g => g.First()).ToList();
+
+    public static string SubtaskSaid(int n, string parentTitle) => (n == 1 ? "Now a subtask" : n + " subtasks") + $" of “{(parentTitle.Length == 0 ? "a task" : parentTitle)}”";
+
+    /// <summary>"Promote": the picked subtasks of one parent (the first picked subtask's), which become tasks of their own after its line. No parent: none.</summary>
+    public static (TaskItem? Parent, List<string> Ids) Promoted(IEnumerable<string> ids, Func<string, TaskItem?> find)
+    {
+        var subs = ids.Select(find).Where(t => t?.ParentId is not null).Select(t => t!).ToList();
+        var parent = subs.Count == 0 ? null : find(subs[0].ParentId!);
+        if (parent is null) return (null, new List<string>());
+        return (parent, subs.Where(t => t.ParentId == parent.Id).Select(t => t.Id).ToList());
+    }
+
+    public static string PromoteSaid(int n) => n == 1 ? "Promoted to a task of its own" : n + " subtasks promoted";
+
+    /// <summary>The bulk bar's "Move to workspace" rows (the web's BulkActions): the workspaces the user may change tasks in, and only when there is more than one.</summary>
+    public static IReadOnlyList<WorkspaceInfo> MoveWorkspaces(IEnumerable<WorkspaceInfo> all)
+    {
+        var l = all.Where(w => w.Role != "viewer").ToList();
+        return l.Count > 1 ? l : new List<WorkspaceInfo>();
+    }
+
+    /// <summary>Of the tasks a workspace move came back with, the picked ones that moved themselves (not a subtask that went with its picked parent).</summary>
+    public static List<string> MovedTops(IReadOnlyCollection<string> picked, IEnumerable<(string Id, string? ParentId)> moved) =>
+        moved.Where(t => picked.Contains(t.Id) && (t.ParentId is null || !picked.Contains(t.ParentId))).Select(t => t.Id).ToList();
+
+    public static string WorkspaceSaid(int n, string workspace) => $"Moved {Count(n)} to {workspace}";
 
     /// <summary>The tags every picked task has (the bulk Tags menu starts with these ticked).</summary>
     public static List<string> CommonTags(IReadOnlyList<IReadOnlyList<string>> each)

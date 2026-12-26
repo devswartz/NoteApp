@@ -905,6 +905,14 @@ impl EditorSession {
         self.read(|i| i.ed.selection_json().to_string())
     }
 
+    /// After a task cut took the selection (`TaskModel::clip` with `fragment_json`): delete the
+    /// selected text around the task lines, which stay until a paste moves them. The text is on
+    /// the task clipboard and comes back with the paste, so it must not stay here as well. One
+    /// undo step. False when there was nothing but task lines.
+    pub fn cut_around_tasks(&self) -> bool {
+        self.edit(|ed| ed.cut_around_tasks())
+    }
+
     /// Paste editor JSON blocks at the caret (a task clipboard's `fragment_without_tasks`).
     pub fn paste_fragment_json(&self, json: String) -> bool {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) else {

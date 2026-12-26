@@ -123,6 +123,12 @@ interface AccountActions {
     fun recolorTag(id: String, color: String) {}
     fun deleteTag(id: String) {}
 
+    /** Settings > Tags > New tag with the colour picked there (the web's tag editor). */
+    fun createTagColored(name: String, color: String) {}
+
+    /** Settings > Tags: how many tasks carry each tag (tag id to count), asked fresh; null when it could not be asked. */
+    fun loadTagUsage(done: (Map<String, Int>?) -> Unit) = done(null)
+
     /** Send feedback: open or close the dialog, keep the draft, send it with the app version. */
     fun openFeedback() {}
     fun closeFeedback() {}
@@ -134,6 +140,13 @@ interface AccountActions {
     fun loadAdminStats() {}
     fun createWorkspace(name: String) {}
     fun renameWorkspace(workspaceId: String, name: String) {}
+    /** Workspace icon, colour and order (ui/workspace/WorkspaceIconPicker.kt, Settings > Workspaces). */
+    fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?) {}
+    fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {}
+    fun moveWorkspace(workspaceId: String, delta: Int) {}
+    fun refreshWorkspaceLooks() {}
+    /** `emoji:<emoji>` for one typed emoji, else none. */
+    fun workspaceEmojiIcon(text: String): String? = com.notivelo.app.data.WsLooks.emojiIcon(text)
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
 

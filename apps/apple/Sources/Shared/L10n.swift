@@ -47,7 +47,7 @@ enum L10n {
     static var appleTasksCalendarTrayLabel: String { NSLocalizedString("apple.tasks.calendar.trayLabel", value: "Tasks without a date", comment: "") }
     static var appleTasksCalendarUntitled: String { NSLocalizedString("apple.tasks.calendar.untitled", value: "Untitled", comment: "") }
     static var appleTasksCalendarWeek: String { NSLocalizedString("apple.tasks.calendar.week", value: "Week", comment: "") }
-    static var appleTasksPresentationCalendarHint: String { NSLocalizedString("apple.tasks.presentation.calendarHint", value: "Show these tasks on a calendar (⇧⌘C)", comment: "") }
+    static var appleTasksPresentationCalendarHint: String { NSLocalizedString("apple.tasks.presentation.calendarHint", value: "Show these tasks on a calendar (⌘6)", comment: "") }
     static var appleTasksPresentationCommand: String { NSLocalizedString("apple.tasks.presentation.command", value: "Show Tasks as a Calendar or a List", comment: "") }
     static var appleTasksPresentationShowCalendar: String { NSLocalizedString("apple.tasks.presentation.showCalendar", value: "Show as a calendar", comment: "") }
     static var appleTasksPresentationShowList: String { NSLocalizedString("apple.tasks.presentation.showList", value: "Show as a list", comment: "") }
@@ -298,6 +298,7 @@ enum L10n {
     static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move to…", comment: "") }
     static var pageMenuPrintPageColour: String { NSLocalizedString("pageMenu.printPageColour", value: "Print page colour", comment: "") }
     static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lock…", comment: "") }
+    static var paletteGoToActivity: String { NSLocalizedString("palette.goToActivity", value: "Go to Activity", comment: "") }
     static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
     static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }
     static var palettePrintView: String { NSLocalizedString("palette.printView", value: "Print this view…", comment: "") }
@@ -347,6 +348,7 @@ enum L10n {
     static var shortcutsCodeBlock: String { NSLocalizedString("shortcuts.codeBlock", value: "Code block", comment: "") }
     static var shortcutsCompleteFocusedTask: String { NSLocalizedString("shortcuts.completeFocusedTask", value: "Complete focused task", comment: "") }
     static var shortcutsFilter: String { NSLocalizedString("shortcuts.filter", value: "Filter…", comment: "") }
+    static var shortcutsGoToActivity: String { NSLocalizedString("shortcuts.goToActivity", value: "Go to Activity", comment: "") }
     static var shortcutsGoToAllTasks: String { NSLocalizedString("shortcuts.goToAllTasks", value: "Go to All tasks", comment: "") }
     static var shortcutsGoToCalendar: String { NSLocalizedString("shortcuts.goToCalendar", value: "Go to Calendar", comment: "") }
     static var shortcutsGoToMyTasks: String { NSLocalizedString("shortcuts.goToMyTasks", value: "Go to My Tasks", comment: "") }
@@ -481,6 +483,7 @@ enum L10n {
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
+    static var taskBulkMoveToWorkspace: String { NSLocalizedString("taskBulk.moveToWorkspace", value: "Move to workspace", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
     static var taskDetailAddTag: String { NSLocalizedString("taskDetail.addTag", value: "Add tag", comment: "") }
@@ -653,4 +656,16 @@ enum L10n {
     static func workspaceRemovedNoticeDropped(name: CustomStringConvertible, count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("workspace.removedNoticeDropped", value: "You no longer have access to “%1$@”. %2$@ unsent changes there were discarded.", comment: ""), name.description, count.description)
     }
+    static var workspaceIconColour: String { NSLocalizedString("workspaceIcon.colour", value: "Colour", comment: "") }
+    static var workspaceIconEmoji: String { NSLocalizedString("workspaceIcon.emoji", value: "Emoji…", comment: "") }
+    static var workspaceIconEmojiError: String { NSLocalizedString("workspaceIcon.emojiError", value: "One emoji, please", comment: "") }
+    static var workspaceIconEmojiHintMac: String { NSLocalizedString("workspaceIcon.emojiHintMac", value: "Ctrl + ⌘ + Space opens the emoji picker", comment: "") }
+    static var workspaceIconEmojiHintWindows: String { NSLocalizedString("workspaceIcon.emojiHintWindows", value: "Win + . opens the emoji picker", comment: "") }
+    static var workspaceIconEmojiPlaceholder: String { NSLocalizedString("workspaceIcon.emojiPlaceholder", value: "Type or paste an emoji", comment: "") }
+    static var workspaceIconHelp: String { NSLocalizedString("workspaceIcon.help", value: "Shown wherever this workspace is named, so it never looks like a notebook.", comment: "") }
+    static var workspaceIconHelpLocked: String { NSLocalizedString("workspaceIcon.helpLocked", value: "Only owners and admins can change it.", comment: "") }
+    static var workspaceIconNoColour: String { NSLocalizedString("workspaceIcon.noColour", value: "No colour", comment: "") }
+    static var workspaceIconTitle: String { NSLocalizedString("workspaceIcon.title", value: "Icon", comment: "") }
+    static var workspacesMoveDown: String { NSLocalizedString("workspaces.moveDown", value: "Move down", comment: "") }
+    static var workspacesMoveUp: String { NSLocalizedString("workspaces.moveUp", value: "Move up", comment: "") }
 }

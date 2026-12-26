@@ -77,4 +77,13 @@ public class Left13RulesTests
         Assert.False(OneNoteLinkRules.Offered("viewer"));
         Assert.False(OneNoteLinkRules.Offered(null));
     }
+
+    [Fact]
+    public void Copy_link_gives_the_pages_web_address()
+    {
+        Assert.Equal("https://app.notiveloapp.com/w/ws1/p/p1", PageLinkRules.Url("https://app.notiveloapp.com/", "ws1", "p1"));
+        Assert.Equal("http://127.0.0.1:4417/w/ws1/p/p1", PageLinkRules.Url("127.0.0.1:4417", "ws1", "p1"));
+        Assert.Null(PageLinkRules.Url("https://app.notiveloapp.com", null, "p1"));
+        Assert.Null(PageLinkRules.Url("https://app.notiveloapp.com", "ws1", ""));
+    }
 }

@@ -752,6 +752,16 @@ final class SessionModel {
                 if !(e is CancellationError) { self.loadError = CoreBridge.message(e) }
             }
         }
+        // Icons, colours and the user's own order (WorkspaceLook.swift).
+        loadWorkspaceLooks()
+    }
+
+    /// The workspaces in the user's order again (Move up / Move down, or the account's order arrived): the stored copy, which
+    /// the core keeps in that order; no server read, so it works offline too.
+    func showWorkspaceOrder() {
+        guard !preview, let cached = core.cachedWorkspaces(), !cached.isEmpty else { return }
+        setWorkspaces(cached)
+        setTrees(workspaceTrees)
     }
 
     /// A new workspace list: the default and the open workspace kept when still there.
@@ -1146,6 +1156,17 @@ final class SessionModel {
     fileprivate func showTasks(_ list: [TaskDetail]) {
         keepDetails(list)
         tasks = list.map(UnifiedAPI.listTask)
+    }
+
+    /// The task of a search hit: the list's own, else the one the server found (the device's list did not hold it), which
+    /// then joins the list so that it can be opened, ticked and edited like any other. Nil when neither has it.
+    func searchedTask(_ id: String) -> CoreTask? {
+        if let t = shownTasks.first(where: { $0.id == id }) { return t }
+        guard !preview, !Bdd.on, let hit = searchResults?.tasks.first(where: { $0.task.id == id }) else { return nil }
+        keepDetails([hit.task])
+        let task = UnifiedAPI.listTask(hit.task)
+        tasks.append(task)
+        return task
     }
 
     /// In one go, so the views read them once.

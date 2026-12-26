@@ -335,7 +335,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         Picking.Parent -> TaskParentPicker(state, task) { parent ->
             picking = null
             val top = parent?.let { it.parentId ?: it.id }
-            if (top != null && top != task.id) actions.updateTask(task.id, TaskChanges(parentId = top))
+            if (top != null && top != task.id) actions.taskModel.makeSubtasks(listOf(task.id), top)
         }
         null -> {}
     }
@@ -412,11 +412,17 @@ private fun PlaceButton(icon: Int, title: String, phone: Boolean, tag: String, h
 /** "Make subtask of…": the open tasks of the task's workspace (not itself or its subtasks), with a search; null when closed. */
 @Composable
 private fun TaskParentPicker(state: AppState, task: com.notivelo.core.Task, done: (com.notivelo.core.Task?) -> Unit) {
-    val p = pal()
-    var query by remember { mutableStateOf("") }
     val choices = remember(state.tasks, task.id) {
         state.tasks.filter { !it.done && !it.locked && it.id != task.id && it.parentId != task.id && it.workspaceId == task.workspaceId }
     }
+    TaskParentPicker(choices, done)
+}
+
+/** The "Make subtask of…" list over [choices], with a search (the task's own sheet, and the select bar's More for the picked tasks). */
+@Composable
+internal fun TaskParentPicker(choices: List<com.notivelo.core.Task>, done: (com.notivelo.core.Task?) -> Unit) {
+    val p = pal()
+    var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
     val shown = if (q.isEmpty()) choices else choices.filter { it.title.lowercase().contains(q) }
     PickerDialog(stringResource(R.string.taskBulk_makeSubtaskOf), { done(null) }) {

@@ -218,4 +218,67 @@ class TaskHistoryTest {
         assertEquals(8, SelectBarRules.toastGap(true))
         assertEquals(0, SelectBarRules.toastGap(false))
     }
+
+    /** A plain notice ("Link copied…") is lifted clear of the select bar's layer, and stays in its own place without one. */
+    @Test
+    fun aNoticeSitsAboveTheSelectBarToo() {
+        // No layer: where it always is.
+        assertEquals(0f, SelectBarRules.noticeLift(0f, 76f))
+        // The layer's top is 140 above the window's bottom (a bar over the side panel's handle): 8 above that.
+        assertEquals(72f, SelectBarRules.noticeLift(140f, 76f))
+        assertEquals(136f, SelectBarRules.noticeLift(140f, 12f))
+        // Already clear of it: not moved.
+        assertEquals(0f, SelectBarRules.noticeLift(60f, 76f))
+    }
+
+    /** What the notice clears is the layer's top edge from the window's bottom, with all that lies under the bar. */
+    @Test
+    fun theLayersTopEdgeIsWhatANoticeClears() {
+        assertEquals(0, SelectBarRules.clearance(800f, 700f, 0))
+        assertEquals(100, SelectBarRules.clearance(800f, 700f, 48))
+        // A bar lifted over the side panel's handle: its 56 count too.
+        assertEquals(156, SelectBarRules.clearance(800f, 644f, 48))
+        assertEquals(0, SelectBarRules.clearance(800f, 900f, 48))
+    }
+
+    /** A server without the bulk call: the batch edit made task by task is one step for Undo and Redo too, also after its toast has gone. */
+    @Test
+    fun aBatchEditOnAnOlderServerIsOneUndoStepToo() {
+        val backend = FakeBackend()
+        backend.tasks = listOf(task("a", 0, priority = 3), task("b", 1, priority = 4), task("c", 2))
+        val vm = AppViewModel(backend, MemoryStore().apply { refreshToken = "t" }, dispatcher) { today }
+        fun priorities() = listOf("a", "b").map { id -> vm.state.value.tasks.first { it.id == id }.priority.toInt() }
+        vm.toggleSelect("a")
+        vm.toggleSelect("b")
+        vm.bulkUpdate(TaskChanges(priority = 1.toUByte()), "Priority set")
+        assertEquals("Priority set · 2 tasks", vm.state.value.undoLabel)
+        vm.clearUndo()
+        assertEquals(listOf(1, 1), priorities())
+        vm.undoTasks()
+        assertEquals(listOf(3, 4), priorities())
+        vm.redoTasks()
+        assertEquals(listOf(1, 1), priorities())
+        vm.undoTasks()
+        assertEquals(listOf(3, 4), priorities())
+        // Nothing more to take.
+        vm.undoTasks()
+        assertEquals(8, backend.updates.size)
+    }
+
+    /** That toast's Undo is the same step: Undo has nothing left after it, Redo makes the change again. */
+    @Test
+    fun theToastsUndoOnAnOlderServerIsTheSameStep() {
+        val backend = FakeBackend()
+        backend.tasks = listOf(task("a", 0, priority = 3))
+        val vm = AppViewModel(backend, MemoryStore().apply { refreshToken = "t" }, dispatcher) { today }
+        vm.toggleSelect("a")
+        vm.bulkUpdate(TaskChanges(priority = 1.toUByte()), "Priority set")
+        vm.undoBulk()
+        assertNull(vm.state.value.undoLabel)
+        assertEquals(3, vm.state.value.tasks.first().priority.toInt())
+        vm.undoTasks()
+        assertEquals(2, backend.updates.size)
+        vm.redoTasks()
+        assertEquals(1, vm.state.value.tasks.first().priority.toInt())
+    }
 }

@@ -58,7 +58,7 @@ public interface INotesSource
     /// <summary>The page's task store (<see cref="CorePageTasks"/>) changed a task: the task list is read again. Called on the UI thread.</summary>
     void PageTasksChanged(string pageId) { }
     /// <summary>Pages whose title contains the query, for the [[ menu (at most <paramref name="max"/>).</summary>
-    IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max);
+    IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max, bool locked = false);
     /// <summary>People that can be mentioned with @ (the signed-in user until the workspace member list is exposed).</summary>
     IReadOnlyList<(string Id, string Label, string Detail, string? ColorHex)> People(string query);
 
@@ -470,6 +470,19 @@ public interface INotesSource
 
     // ---- left3: workspaces, teams, tags, activity and other people's carets (the core's apple-left3 calls; online only: offline the core calls answer a sentence and change nothing) ----
     Task<string?> CreateWorkspace(string name) => Task.FromResult<string?>("Not available.");
+    // ---- workspace icon, colour and order (the core's workspace_look; parity gap 54) ----
+    /// <summary>Icon and colour by workspace id; a workspace without an entry is drawn as the plain folder.</summary>
+    IReadOnlyDictionary<string, WsLook> WorkspaceLooks => WorkspaceLookRules.None;
+    /// <summary>The icons, colours and order again from the server (at start and when Settings › Workspaces opens); a failure keeps what is shown.</summary>
+    Task RefreshWorkspaceLooks() => Task.CompletedTask;
+    /// <summary>A new workspace with an icon and colour (null: the folder, no colour).</summary>
+    Task<string?> CreateWorkspace(string name, string? icon, string? color) => CreateWorkspace(name);
+    /// <summary>Set a workspace's icon and colour (owners and admins; null resets). A sentence on failure.</summary>
+    Task<string?> SetWorkspaceLook(string workspaceId, string? icon, string? color) => Task.FromResult<string?>("Not available.");
+    /// <summary>Move a workspace one step up (-1) or down (+1) in your own order, kept on this device and with your account.</summary>
+    Task<string?> MoveWorkspace(string workspaceId, int delta) => Task.FromResult<string?>("Not available.");
+    /// <summary>What is typed as an icon: "emoji:…" for one emoji, else null.</summary>
+    string? WorkspaceEmojiIcon(string typed) => WorkspaceLookRules.EmojiIcon(typed);
     /// <summary>Rename the open workspace (owners and admins).</summary>
     Task<string?> RenameWorkspace(string name) => Task.FromResult<string?>("Not available.");
     /// <summary>Delete the open workspace and everything in it (owners only); the source then shows another one.</summary>
@@ -535,6 +548,9 @@ public interface INotesSource
     /// <summary>Paste a task clipboard at a spot (a page, a task's notes) or nowhere (the Tasks view).</summary>
     Task<TaskOutcome> PasteTasks(Notivelo.Native.TaskClip clip, Notivelo.Native.TaskPlace? to) => Task.FromResult(TaskOutcome.Fail("Not available."));
     Task<TaskOutcome> MoveTasks(IReadOnlyList<string> ids, Notivelo.Native.TaskPlace to) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The bulk bar's "Move to workspace": the tasks go to another workspace, off any page (a subtask picked with its parent goes with it; tasks already
+    /// there stay). <see cref="TaskOutcome.Ids"/>: the tasks that moved (none: nothing was to move).</summary>
+    Task<TaskOutcome> MoveTasksToWorkspace(IReadOnlyList<string> ids, string workspaceId) => Task.FromResult(TaskOutcome.Fail("Not available."));
     /// <summary>"Break free from page".</summary>
     Task<TaskOutcome> DetachTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
     /// <summary>The bulk bar's Complete or Reopen: one request, one Undo.</summary>

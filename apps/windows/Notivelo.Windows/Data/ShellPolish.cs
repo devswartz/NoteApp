@@ -77,7 +77,7 @@ namespace Notivelo.Windows.Data
             return i < 0 ? siblings.Count : after ? i + 1 : i;
         }
 
-        /// <summary>Where a row's pointer is: the top quarter drops before it, the bottom quarter after it, the middle into it (when it can hold the item).</summary>
+        /// <summary>Where a row's pointer is: the top 30% drops before it, the bottom 30% after it, the middle into it (when it can hold the item): the web's bands (treeDnd.ts).</summary>
         public enum Zone { Before, Into, After }
 
         public static Zone DropZone(double y, double height, bool canNest)
@@ -85,7 +85,7 @@ namespace Notivelo.Windows.Data
             if (height <= 0) return Zone.After;
             var f = y / height;
             if (!canNest) return f < 0.5 ? Zone.Before : Zone.After;
-            return f < 0.28 ? Zone.Before : f > 0.72 ? Zone.After : Zone.Into;
+            return f < 0.3 ? Zone.Before : f > 0.7 ? Zone.After : Zone.Into;
         }
 
         /// <summary>The index of an item among its siblings after one step up (-1) or down (+1), counted without the item itself (what a move call takes), or null at the end.</summary>
@@ -141,6 +141,7 @@ namespace Notivelo.Windows.Data
                 new("Find in page", new[] { "Ctrl", "F" }),
                 new("Find next", new[] { "F3" }),
                 new("Find previous", new[] { "Shift", "F3" }),
+                new("Print", new[] { "Ctrl", "P" }),
                 new("New task", new[] { "Q" }),
                 new("New page (alternative)", new[] { "N" }),
                 new("New page", new[] { "Ctrl", "N" }),
@@ -194,6 +195,34 @@ namespace Notivelo.Windows.Data
                 new("Make a task of the line (alternative)", new[] { "Ctrl", "1" }),
                 new("Undo", new[] { "Ctrl", "Z" }),
                 new("Redo", new[] { "Ctrl", "Y" }),
+                new("Redo (alternative)", new[] { "Ctrl", "Shift", "Z" }),
+            }),
+            // The task list's keys (TasksView.Left4.cs), worded as the web's "Task lists" group.
+            new ShortcutGroup("Task lists", new Shortcut[]
+            {
+                new("Next task", new[] { "J" }),
+                new("Previous task", new[] { "K" }),
+                new("Complete task", new[] { "X" }),
+                new("Set due date", new[] { "D" }),
+                new("Assign", new[] { "A" }),
+                new("Set priority", new[] { "1" }),
+                new("Rename task", new[] { "R" }),
+                new("Open task details", new[] { "Enter" }),
+                new("Select task (bulk actions)", new[] { "S" }),
+                new("Extend the selection", new[] { "Shift", "Down" }),
+                new("Select the task\u2019s group", new[] { "Shift", "G" }),
+                new("Select all tasks", new[] { "Ctrl", "A" }),
+                new("Clear selection", new[] { "Esc" }),
+                new("Cut (paste to move)", new[] { "Ctrl", "X" }),
+                new("Copy (paste makes a copy)", new[] { "Ctrl", "C" }),
+                new("Paste", new[] { "Ctrl", "V" }),
+                new("Copy link", new[] { "Ctrl", "Shift", "C" }),
+                new("Move to page\u2026", new[] { "M" }),
+                new("Make subtask of the task above", new[] { "Tab" }),
+                new("Promote to a task of its own", new[] { "Shift", "Tab" }),
+                new("Move task up (manual order)", new[] { "Alt", "Up" }),
+                new("Move task down (manual order)", new[] { "Alt", "Down" }),
+                new("Move to Trash", new[] { "Delete" }),
             }),
         };
 

@@ -69,6 +69,9 @@ struct WorkspaceDialogCard: View {
     @Environment(SessionModel.self) private var session
     @State private var text = ""
     @State private var newColor = workspaceColors[0]
+    /// A new workspace's icon and colour (none: the folder, no colour).
+    @State private var newIcon: String?
+    @State private var newIconColor: String?
     /// How many tasks lose the tag (the delete confirm); the local count until the server's fresh one arrives.
     @State private var deleteCount = 0
     @State private var busy = false
@@ -114,6 +117,13 @@ struct WorkspaceDialogCard: View {
         return DialogCard(title: title, width: width, close: close) {
             VStack(alignment: .leading, spacing: 8) {
                 DialogField(label: label, placeholder: label, text: $text, focused: $focused) { if ok { send(name) } }
+                if kind == .newWorkspace {
+                    WorkspaceIconPicker(icon: newIcon, color: newIconColor) { icon, color in
+                        newIcon = icon
+                        newIconColor = color
+                    }
+                    .padding(.top, 4)
+                }
                 if let error { SheetNote(text: error, danger: true) }
             }
         } foot: {
@@ -191,9 +201,11 @@ struct WorkspaceDialogCard: View {
         error = nil
         switch kind {
         case .newWorkspace:
-            session.call({ try $0.createWorkspace(name: name) }) { r in
+            let (icon, color) = (newIcon, newIconColor)
+            session.call({ try $0.createWorkspaceWithLook(name: name, icon: icon, iconColor: color) }) { r in
                 switch r {
                 case let .success(id):
+                    WorkspaceLookStore.shared.set(session.local { $0.cachedWorkspaceLooks() } ?? WorkspaceLooks(looks: [], order: []))
                     close()
                     shell.route = .notes
                     session.createdWorkspace(id)

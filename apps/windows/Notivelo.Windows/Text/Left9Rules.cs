@@ -53,6 +53,13 @@ public static class Left9Rules
         return all.Where(c => { var hay = (c.Title + " " + c.Group + " " + c.Keywords).ToLowerInvariant(); return words.All(hay.Contains); }).ToList();
     }
 
+    /// <summary>Ctrl+Enter in the palette completes or reopens the highlighted task and leaves the palette open (the web's CommandPalette <c>alt</c>);
+    /// on any other line, and on a task that cannot be changed, Enter with or without Ctrl opens it.</summary>
+    public static bool EnterTogglesTask(bool ctrl, bool isTask, bool editable) => ctrl && isTask && editable;
+
+    /// <summary>The palette's foot line (the web's, with Ctrl for its Mod key).</summary>
+    public const string PaletteHint = "↑↓ navigate · ↵ open · Ctrl+↵ complete task · esc close";
+
     /// <summary>The next theme of "Switch theme" (the web's cycleTheme order: light, dark, hybrid, system).</summary>
     public static ThemeMode NextTheme(ThemeMode m) => m switch { ThemeMode.Light => ThemeMode.Dark, ThemeMode.Dark => ThemeMode.Hybrid, ThemeMode.Hybrid => ThemeMode.System, _ => ThemeMode.Light };
 
@@ -122,6 +129,10 @@ public static class Left9Rules
     /// one, and the page stays open), or null when nothing is to be held. The web's <c>pinIfOpenMoved</c>.</summary>
     public static string? KeepSection(string movedId, string? openPageId, string? from, string? to) =>
         movedId == openPageId && from is not null && to is not null && from != to ? from : null;
+
+    /// <summary>The same for a move of several pages (a drag of picked pages, "Move to…"): held when the open page is one of them.</summary>
+    public static string? KeepSection(IEnumerable<string> movedIds, string? openPageId, string? from, string? to) =>
+        openPageId is not null && movedIds.Contains(openPageId) ? KeepSection(openPageId, openPageId, from, to) : null;
 
     // ---- F6 region cycling (the web's useF6Regions) ----
 

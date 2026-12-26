@@ -55,7 +55,7 @@ public static class L10n
     public static string AppleTasksCalendarTrayLabel => Get("apple_tasks_calendar_trayLabel", "Tasks without a date");
     public static string AppleTasksCalendarUntitled => Get("apple_tasks_calendar_untitled", "Untitled");
     public static string AppleTasksCalendarWeek => Get("apple_tasks_calendar_week", "Week");
-    public static string AppleTasksPresentationCalendarHint => Get("apple_tasks_presentation_calendarHint", "Show these tasks on a calendar (⇧⌘C)");
+    public static string AppleTasksPresentationCalendarHint => Get("apple_tasks_presentation_calendarHint", "Show these tasks on a calendar (⌘6)");
     public static string AppleTasksPresentationCommand => Get("apple_tasks_presentation_command", "Show Tasks as a Calendar or a List");
     public static string AppleTasksPresentationShowCalendar => Get("apple_tasks_presentation_showCalendar", "Show as a calendar");
     public static string AppleTasksPresentationShowList => Get("apple_tasks_presentation_showList", "Show as a list");
@@ -238,6 +238,7 @@ public static class L10n
     public static string PageMenuMoveTo => Get("pageMenu_moveTo", "Move to…");
     public static string PageMenuPrintPageColour => Get("pageMenu_printPageColour", "Print page colour");
     public static string PageMenuRemoveLock => Get("pageMenu_removeLock", "Remove lock…");
+    public static string PaletteGoToActivity => Get("palette_goToActivity", "Go to Activity");
     public static string PaletteGoToTrash => Get("palette_goToTrash", "Go to Trash");
     public static string PalettePrintPage => Get("palette_printPage", "Print page…");
     public static string PalettePrintView => Get("palette_printView", "Print this view…");
@@ -281,6 +282,7 @@ public static class L10n
     public static string ShortcutsCodeBlock => Get("shortcuts_codeBlock", "Code block");
     public static string ShortcutsCompleteFocusedTask => Get("shortcuts_completeFocusedTask", "Complete focused task");
     public static string ShortcutsFilter => Get("shortcuts_filter", "Filter…");
+    public static string ShortcutsGoToActivity => Get("shortcuts_goToActivity", "Go to Activity");
     public static string ShortcutsGoToAllTasks => Get("shortcuts_goToAllTasks", "Go to All tasks");
     public static string ShortcutsGoToCalendar => Get("shortcuts_goToCalendar", "Go to Calendar");
     public static string ShortcutsGoToMyTasks => Get("shortcuts_goToMyTasks", "Go to My Tasks");
@@ -393,6 +395,7 @@ public static class L10n
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
+    public static string TaskBulkMoveToWorkspace => Get("taskBulk_moveToWorkspace", "Move to workspace");
     public static string TaskBulkPromote => Get("taskBulk_promote", "Promote");
     public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
     public static string TaskDetailAddTag => Get("taskDetail_addTag", "Add tag");
@@ -513,4 +516,16 @@ public static class L10n
     public static string WindowsTasksWorkspacesOfView(object names) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_workspacesOfView", "Workspaces: {0}"), names);
     public static string WorkspaceRemovedNotice(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNotice", "You no longer have access to “{0}”."), name);
     public static string WorkspaceRemovedNoticeDropped(object name, object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNoticeDropped", "You no longer have access to “{0}”. {1} unsent changes there were discarded."), name, count);
+    public static string WorkspaceIconColour => Get("workspaceIcon_colour", "Colour");
+    public static string WorkspaceIconEmoji => Get("workspaceIcon_emoji", "Emoji…");
+    public static string WorkspaceIconEmojiError => Get("workspaceIcon_emojiError", "One emoji, please");
+    public static string WorkspaceIconEmojiHintMac => Get("workspaceIcon_emojiHintMac", "Ctrl + ⌘ + Space opens the emoji picker");
+    public static string WorkspaceIconEmojiHintWindows => Get("workspaceIcon_emojiHintWindows", "Win + . opens the emoji picker");
+    public static string WorkspaceIconEmojiPlaceholder => Get("workspaceIcon_emojiPlaceholder", "Type or paste an emoji");
+    public static string WorkspaceIconHelp => Get("workspaceIcon_help", "Shown wherever this workspace is named, so it never looks like a notebook.");
+    public static string WorkspaceIconHelpLocked => Get("workspaceIcon_helpLocked", "Only owners and admins can change it.");
+    public static string WorkspaceIconNoColour => Get("workspaceIcon_noColour", "No colour");
+    public static string WorkspaceIconTitle => Get("workspaceIcon_title", "Icon");
+    public static string WorkspacesMoveDown => Get("workspaces_moveDown", "Move down");
+    public static string WorkspacesMoveUp => Get("workspaces_moveUp", "Move up");
 }

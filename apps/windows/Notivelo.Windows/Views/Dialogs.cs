@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
+using Notivelo.Windows.Text;
 using Windows.System;
 
 namespace Notivelo.Windows.Views;
@@ -35,7 +36,7 @@ internal static class Dialogs
 
     /// <summary>A name form. <paramref name="submit"/> returns an error sentence to show (the form stays open) or null (it closes). <paramref name="check"/>
     /// (optional) is asked as you type: a sentence to show under the field (the button waits), or null when the name is fine.</summary>
-    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null, Func<string, string?>? check = null)
+    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null, Func<string, string?>? check = null, UIElement? below = null)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 10 };
@@ -45,6 +46,7 @@ internal static class Dialogs
         AutomationProperties.SetAutomationId(input, "prompt-input");
         AutomationProperties.SetName(input, label);
         panel.Children.Add(input);
+        if (below is not null) panel.Children.Add(below);   // more of the form under the name (the New workspace dialog's icon picker)
         var error = Ui.Text("", 12.5, B("Danger"));
         error.TextWrapping = TextWrapping.Wrap; error.TextTrimming = TextTrimming.None; error.Visibility = Visibility.Collapsed;
         panel.Children.Add(error);
@@ -160,13 +162,15 @@ internal static class Dialogs
     }
 
     /// <summary>One destination of the "Move to…" picker: a label only (not pickable: a notebook when moving a page) or a row to pick, indented by depth.</summary>
-    internal sealed record Dest(string Label, int Depth, bool Pickable, string NotebookId, string? SectionId, bool Current = false);
+    /// <paramref name="Find"/>: what the filter looks in (a section's whole path); <paramref name="Slug"/>: what its automation id is made from, where the label is not telling ("Top level").
+    internal sealed record Dest(string Label, int Depth, bool Pickable, string NotebookId, string? SectionId, bool Current = false, string? Find = null, string? Slug = null);
 
     /// <summary>The "Move to…" picker over every notebook and section (it scrolls past 360; a short list keeps the card short). With <paramref name="copy"/> (a page) a
     /// Move to / Copy to switch heads it (the web's page menu): copying may also go to the page's own section, which is ticked. <paramref name="startCopying"/>:
-    /// it opens on Copy to (the page menu's "Copy to…").</summary>
-    public static void Pick(OverlayHost host, string title, IReadOnlyList<Dest> dests, Func<Dest, Task<string?>> choose, Func<Dest, Task<string?>>? copy = null, string? copyTitle = null, bool startCopying = false)
+    /// it opens on Copy to (the page menu's "Copy to…"). <paramref name="filter"/>: a "Filter…" box heads the list, with the focus (the web's MoveDialog).</summary>
+    public static void Pick(OverlayHost host, string title, IReadOnlyList<Dest> dests, Func<Dest, Task<string?>> choose, Func<Dest, Task<string?>>? copy = null, string? copyTitle = null, bool startCopying = false, bool filter = false)
     {
+        var needle = "";
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 8 };
         var heading = Ui.Text(title, 16, B("Text"), 650);
@@ -179,7 +183,7 @@ internal static class Dialogs
         void Fill()
         {
             list.Children.Clear();
-            foreach (var d in dests)
+            foreach (var d in MoveRules.Filter(dests, x => !x.Pickable, x => x.Find ?? x.Label, needle))
             {
                 if (!d.Pickable)
                 {
@@ -202,7 +206,7 @@ internal static class Dialogs
                     Style = Ui.Style("GhostButtonStyle"), Height = 32, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), IsEnabled = !shut,
                     HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g,
                 };
-                AutomationProperties.SetAutomationId(b, "dest-" + PopupMenu.Slug(d.Label));
+                AutomationProperties.SetAutomationId(b, "dest-" + PopupMenu.Slug(d.Slug ?? d.Label));
                 AutomationProperties.SetName(b, d.Label);
                 if (d.Current) AutomationProperties.SetItemStatus(b, "current");
                 b.Click += async (_, _) =>
@@ -241,6 +245,15 @@ internal static class Dialogs
             seg.Children.Add(moveSeg); seg.Children.Add(copySeg);
             Segs();
             panel.Children.Add(seg);
+        }
+        if (filter)
+        {
+            var box = new TextBox { Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), PlaceholderText = L10n.MoveNotebookFilter };
+            AutomationProperties.SetAutomationId(box, "pick-filter");
+            AutomationProperties.SetName(box, "Filter destinations");
+            box.TextChanged += (_, _) => { needle = box.Text; Fill(); };
+            box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);   // the web's autoFocus
+            panel.Children.Add(box);
         }
         Fill();
         panel.Children.Add(new ScrollViewer { MaxHeight = 360, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });

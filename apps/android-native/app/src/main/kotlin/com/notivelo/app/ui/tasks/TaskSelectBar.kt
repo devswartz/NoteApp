@@ -23,9 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
+import com.notivelo.app.data.TaskModelRules
 import com.notivelo.app.data.asUser
 import com.notivelo.app.look.Ic
 import com.notivelo.app.look.LIcon
@@ -140,6 +143,20 @@ fun TaskSelectBar(
                     if (on) {
                         MenuRow(if (ids.size == 1) "Copy link" else "Copy links", false, icon = Ic.link2) { run { ops.clip(TaskClipOp.LINK) } }
                         if (list.any { it.pageId != null }) MenuRow("Break free from page", false, icon = Ic.link2Off) { run { ops.detach() } }
+                        // the web's More: Make subtask of…, Promote (when a picked task is a subtask), then the workspaces the tasks may go to
+                        val mine = TaskModelRules.changeable(ids, state.tasks, state.workspaces)
+                        if (mine.isNotEmpty()) {
+                            MenuRow(stringResource(R.string.taskBulk_makeSubtaskOf), false, icon = Ic.listIndentIncrease) { open = "parent" }
+                            if (TaskModelRules.anySubtask(mine, state.tasks)) {
+                                MenuRow(stringResource(R.string.taskBulk_promote), false, icon = Ic.listIndentDecrease) { run { ops.promote(mine) } }
+                            }
+                            val spaces = TaskModelRules.moveWorkspaces(state.workspaces)
+                            if (spaces.isNotEmpty()) {
+                                com.notivelo.app.ui.pages.MenuDivider()
+                                WText(stringResource(R.string.taskBulk_moveToWorkspace), 12f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), weight = 600, lineHeight = 1.2f)
+                                for (w in spaces) MenuRow(w.name, false, icon = Ic.folderInput) { run { ops.toWorkspace(mine, w.id) } }
+                            }
+                        }
                     }
                     if (phone) MenuRow("Delete", false, danger = true, icon = Ic.trash) { if (on) run { ops.trash() } else open = "delete" }
                 }
@@ -152,6 +169,12 @@ fun TaskSelectBar(
         "date" -> DuePicker(null, today, { d -> run { ops.due(d) } }, close)
         "move" -> com.notivelo.app.ui.page.TaskMovePicker(state, pageId) { page ->
             if (page != null) run { ops.move(page) } else close()
+        }
+        "parent" -> {
+            val mine = TaskModelRules.changeable(ids, state.tasks, state.workspaces)
+            TaskParentPicker(remember(state.tasks, mine) { TaskModelRules.parents(state.tasks, mine, state.workspaces) }) { parent ->
+                if (parent != null) run { ops.subtaskOf(mine, parent.id) } else close()
+            }
         }
         "delete" -> PickerDialog("Delete ${BulkUndo.label("", ids.size).removePrefix(" · ")}?", close) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -191,6 +214,13 @@ class TaskBarOps(private val actions: ShellActions, private val on: Boolean, val
     }
 
     fun detach() = actions.taskModel.detach(ids)
+
+    /** The More menu's three (the web's BulkActions): on [mine], the picked tasks the user may change. */
+    fun subtaskOf(mine: List<String>, parentId: String) = actions.taskModel.makeSubtasksOf(mine, parentId)
+
+    fun promote(mine: List<String>) = actions.taskModel.promote(mine)
+
+    fun toWorkspace(mine: List<String>, workspaceId: String) = actions.taskModel.moveToWorkspace(mine, workspaceId)
 
     fun trash() = actions.taskModel.trash(ids)
 }

@@ -209,7 +209,7 @@ internal sealed partial class TasksView
         var s = State;
         IReadOnlyList<TaskGroup> groups;
         UIElement? team = null;
-        var facts = View == TaskViewKind.Team ? Array.Empty<TaskFact>() : _source.TaskFacts();
+        var facts = View == TaskViewKind.Team ? Array.Empty<TaskFact>() : OpenFacts();
         if (View == TaskViewKind.Team) { groups = Array.Empty<TaskGroup>(); team = TeamBody(); }
         // the lists are worked out here, as the web does; a source without facts (the sample's empty lists) shows its own
         else if (facts.Count == 0) groups = _source.GetTaskGroups(View);
@@ -221,6 +221,7 @@ internal sealed partial class TasksView
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
         _rows.Clear();
         _groupOf.Clear();
+        _groupRows.Clear();
         _sel.Prune(_order);
         if (team is not null && _sel.Active) _sel.Clear();
         UpdateBulkBar();
@@ -269,7 +270,7 @@ internal sealed partial class TasksView
     private IReadOnlyList<TaskGroup> Computed()
     {
         var s = State; var ctx = Context();
-        var facts = _source.TaskFacts();
+        var facts = OpenFacts();   // a task ticked a moment ago is still among the open ones (LingerRules)
         var open = TaskViewLogic.Base(View, facts, ctx);
         var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, TaskViewLogic.LockedFilters(View, s), ctx);
         var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(shown), s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, manualOrder: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();

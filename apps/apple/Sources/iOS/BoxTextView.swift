@@ -390,6 +390,7 @@ final class BoxTextView: UIView, UITextInput {
         }
         drawPicks()
         drawRemoteTint()
+        drawFindMatches()
         layoutManager.enumerateTextLayoutFragments(from: layoutManager.documentRange.location, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: inset.left, dy: inset.top)
             if frame.intersects(rect.insetBy(dx: -20, dy: -20)) {
@@ -1615,6 +1616,24 @@ final class BoxTextView: UIView, UITextInput {
         didSet { if remoteCursors != oldValue { setNeedsDisplay() } }
     }
 
+    /// Find in page (PageFind.swift): this box's matches (UTF-16 ranges in its text as drawn), and the current one, drawn under
+    /// the text as on the Mac (MacBoxView).
+    var findMatches: [NSRange] = [] {
+        didSet { if findMatches != oldValue { setNeedsDisplay() } }
+    }
+    var findCurrent: NSRange? {
+        didSet { if findCurrent != oldValue { setNeedsDisplay() } }
+    }
+
+    private func drawFindMatches() {
+        guard !findMatches.isEmpty else { return }
+        for m in findMatches {
+            let current = m == findCurrent
+            UIColor.systemYellow.withAlphaComponent(current ? 0.85 : 0.35).setFill()
+            for r in segments(m.location, m.location + m.length, type: .highlight) { UIRectFill(r) }
+        }
+    }
+
     private func drawRemoteTint() {
         for c in remoteCursors where c.anchor != c.head {
             RemoteCursorPaint.tint(c.color, rects: segments(Int(min(c.anchor, c.head)), Int(max(c.anchor, c.head)), type: .selection))
@@ -1797,17 +1816,29 @@ final class BoxTextView: UIView, UITextInput {
         ]
         let link = UIKeyCommand(input: "k", modifierFlags: .command, action: #selector(linkKeyCommand))
         link.wantsPriorityOverSystemBehavior = true
+        let plainPaste = UIKeyCommand(input: "v", modifierFlags: [.command, .shift], action: #selector(plainPasteKeyCommand))
+        plainPaste.wantsPriorityOverSystemBehavior = true
         return chords.map { input, flags in
             let c = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(engineKeyCommand(_:)))
             c.wantsPriorityOverSystemBehavior = true
             return c
-        } + [link]
+        } + [link, plainPaste]
     }
 
-    /// Cmd+K: the link editor on the selected text or the link at the caret (the web does the
-    /// same; with neither it opens the command palette, which the native app doesn't have yet).
+    /// Shift+Cmd+V: the clipboard's text without its formatting, as on the web and the Mac.
+    @objc private func plainPasteKeyCommand() {
+        let plain = UIPasteboard.general.string ?? ""
+        guard !plain.isEmpty else { return }
+        engine(fromProtocol: false) { _ = $0.paste(html: "", text: plain) }
+    }
+
+    /// Cmd+K: the link editor on the selected text or the link at the caret; with only a caret the search
+    /// palette opens, as the web's (`LinkKey`).
     @objc private func linkKeyCommand() {
-        guard sel.hi > sel.lo || caretInLink else { return }
+        guard LinkKey.editsLink(hasSelection: sel.hi > sel.lo, caretInLink: caretInLink) else {
+            ShellBridge.shared.search()
+            return
+        }
         onLinkKey?()
     }
 
@@ -1933,7 +1964,10 @@ final class BoxTextView: UIView, UITextInput {
         guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
         let ids = s.selectedTaskIds()
         guard !ids.isEmpty else { return false }
-        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+        guard session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil else { return false }
+        // The selected text around the task lines is cut now (it is on the task clipboard), or the paste would double it.
+        if cut { _ = taskCall { $0.cutAroundTasks() } }
+        return true
     }
 
     /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
@@ -1972,6 +2006,17 @@ final class BoxTextView: UIView, UITextInput {
         let board = UIPasteboard.general
         let html = board.data(forPasteboardType: "public.html").flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let plain = board.string ?? ""
+        // A picture or a file with plain text beside it (Safari's Copy on a picture puts its address there; a file's name):
+        // the picture is pasted, as on the web and the Mac. Rich text keeps winning over a rendered picture of itself.
+        let media = board.itemProviders.filter(PlatformMedia.isPictureOrFile)
+        let rich = board.contains(pasteboardTypes: ["public.rtf", "com.apple.flat-rtfd"])
+        if PasteChoice.takesMedia(hasMedia: !media.isEmpty, html: html, hasRichText: rich) {
+            PlatformMedia.load(media) { [weak self] items in
+                guard let self else { return }
+                MediaHub.shared.upload(items, into: self)
+            }
+            return
+        }
         guard !html.isEmpty || !plain.isEmpty else {
             // No text: a picture or a file is uploaded and inserted.
             let providers = board.itemProviders.filter(PlatformMedia.wants)

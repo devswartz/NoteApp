@@ -3,6 +3,7 @@ package com.notivelo.app.tasks
 import com.notivelo.app.data.TaskList
 import com.notivelo.app.tasks.TaskFixtures.task
 import com.notivelo.app.tasks.TaskFixtures.today
+import com.notivelo.app.ui.tasks.Linger
 import com.notivelo.app.ui.tasks.TaskContext
 import com.notivelo.app.ui.tasks.TaskStatusFilter
 import com.notivelo.app.ui.tasks.TaskView
@@ -35,6 +36,29 @@ class ViewContentsTest {
         assertEquals(listOf("theirs", "now"), completed(TaskList.Upcoming, everyone = true))
         assertEquals(listOf("now", "before"), completed(TaskList.My))
         assertEquals(listOf("theirs", "now", "before"), completed(TaskList.All))
+    }
+
+    @Test
+    fun aTaskTickedAMomentAgoKeepsItsRow() {
+        val list = listOf(task("a", 0), task("b", 0, done = true, completedAt = "2026-11-21T09:00:00Z"), task("c", 0), task("old", 0, done = true, completedAt = "2026-11-21T08:00:00Z"))
+        val view = TaskView.of(TaskList.Today)
+        assertEquals(listOf("a", "c"), ViewContents.of(list, TaskList.Today, view, ctx, utc).ids.sorted())
+        val shown = ViewContents.of(list, TaskList.Today, view, ctx, utc, lingering = setOf("b"))
+        assertEquals(listOf("a", "b", "c"), shown.ids.sorted())
+        // the row is drawn finished; the others as they are
+        val rows = shown.blocks.flatMap { it.tasks }.map { Linger.drawn(it, setOf("b")) }.associate { it.id to it.done }
+        assertEquals(mapOf("a" to false, "b" to true, "c" to false), rows)
+        // Completed lists it as well, as on the web
+        val both = ViewContents.of(list, TaskList.Today, view.copy(showCompleted = true), ctx, utc, lingering = setOf("b"))
+        assertEquals(listOf("b", "old"), both.completed?.map { it.id })
+        assertEquals(1400L, Linger.MILLIS)
+        assertEquals(0.55f, Linger.ALPHA)
+    }
+
+    @Test
+    fun nothingLingeringLeavesTheListAlone() {
+        assertEquals(tasks, Linger.asOpen(tasks, emptySet()))
+        assertEquals(tasks, Linger.asOpen(tasks, setOf("open", "gone")))
     }
 
     @Test

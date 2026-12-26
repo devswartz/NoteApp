@@ -253,6 +253,9 @@ interface Backend {
     /** A new tag in the workspace (the task detail's "Create tag"). */
     fun createTag(workspaceId: String, name: String, color: String): TaskTag = throw BackendError.Other("Tags are not available.")
 
+    /** Settings > Tags: the workspace's tags with how many tasks carry each, fresh from the server. */
+    fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> = emptyList()
+
     // Account (Settings > Profile: password, your data, delete account)
 
     /** The password changed: the other sessions are gone and this one has a fresh refresh token. */
@@ -351,6 +354,21 @@ interface Backend {
     fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
     fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = throw BackendError.Other("Importing is not available.")
     fun renameWorkspace(workspaceId: String, name: String) {}
+
+    // Workspace icon, colour and order (data/WorkspaceLooks.kt)
+    /** Icons, colours and the user's workspace order as last stored on this device. */
+    fun cachedWorkspaceLooks(): WsLooks = WsLooks()
+    /** The same from the server (and stored); offline it throws and the stored values stay. */
+    fun refreshWorkspaceLooks(): WsLooks = cachedWorkspaceLooks()
+    /** Sets a workspace's icon and colour as given (none: the folder / no colour). Owners and admins. */
+    fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {}
+    fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?): String = createWorkspace(name)
+    /** Saves the user's order of their workspaces (all the ids); answers the order as saved. */
+    fun setWorkspaceOrder(ids: List<String>): List<String> = ids
+    /** `emoji:<emoji>` for one typed emoji, else none (the core's rule). */
+    fun workspaceEmojiIcon(text: String): String? = WsLooks.emojiIcon(text)
+    /** [ids] with [id] moved one place up or down, or none at that end (the core's rule). */
+    fun movedWorkspaceOrder(ids: List<String>, id: String, delta: Int): List<String>? = WsLooks.moved(ids, id, delta)
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
 
@@ -400,10 +418,17 @@ interface Backend {
     fun renameSection(sectionId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
     fun deleteSection(sectionId: String): Unit = throw BackendError.Other("Deleting is not available.")
     fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    /** Reorder a notebook among the others of its workspace ([index] 0 first; null: last). */
+    fun moveNotebook(notebookId: String, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copySection(sectionId: String, notebookId: String?): String = throw BackendError.Other("Copying is not available.")
     fun createPage(sectionId: String, title: String?): String = throw BackendError.Other("Creating a page is not available.")
     /** [keepOpenTasks]: the page's open tasks stay in the task list without a page instead of going to the Trash with it. */
     fun deletePage(pageId: String, keepOpenTasks: Boolean = false): Unit = throw BackendError.Other("Deleting is not available.")
+    /**
+     * The delete sent at once, when the server is reachable and no tree change waits (`Core.deletePage` …): true when the item is in the
+     * Trash now, so the toast's Undo can restore it. False: nothing was sent, and the caller queues the delete (no Undo until it is sent).
+     */
+    fun deleteNow(kind: com.notivelo.core.TrashKind, id: String, keepOpenTasks: Boolean = false): Boolean = false
     fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
 
@@ -533,6 +558,8 @@ interface Backend {
     /** The server has the task model's calls (`tasks2` in `/api/health`); false until known (and offline before it was known). */
     fun taskModelSupported(): Boolean = false
     fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** The select bar's "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay). */
+    fun moveTasksToWorkspace(ids: List<String>, workspaceId: String): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     /** Subtasks become tasks of their own, each after its parent's line (off any page when the parent has none); one Undo for all. */
     fun promoteTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
@@ -806,6 +833,7 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun taskModelSupported(): Boolean = try { core?.taskModelSupported() == true } catch (e: Exception) { false }
     override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
+    override fun moveTasksToWorkspace(ids: List<String>, workspaceId: String) = call { current().moveTasksToWorkspace(ids, workspaceId) }
     override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
     override fun promoteTasks(ids: List<String>) = call { current().promoteTasks(ids) }
     override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
@@ -973,6 +1001,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }
     override fun deleteReminder(reminderId: String) = call { current().deleteReminder(reminderId) }
     override fun createTag(workspaceId: String, name: String, color: String): TaskTag = call { current().createTag(workspaceId, name, color) }
+    override fun tagUsage(workspaceId: String): List<com.notivelo.core.TagUsage> = call { current().tagUsage(workspaceId) }
 
     override fun changePassword(currentPassword: String, newPassword: String): SignedIn = call { current().changePassword(currentPassword, newPassword) }
     override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
@@ -1021,6 +1050,17 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
     override fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = call { current().importWorkspace(zip) }
     override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
+
+    private fun looksOf(l: com.notivelo.core.WorkspaceLooks) = WsLooks(l.looks.associate { it.workspaceId to WsLook(it.icon, it.iconColor) }, l.order)
+    override fun cachedWorkspaceLooks(): WsLooks = core?.let { looksOf(it.cachedWorkspaceLooks()) } ?: WsLooks()
+    override fun refreshWorkspaceLooks(): WsLooks = call { looksOf(current().refreshWorkspaceLooks()) }
+    override fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {
+        call { current().setWorkspaceLook(workspaceId, icon, iconColor) }
+    }
+    override fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?): String = call { current().createWorkspaceWithLook(name, icon, iconColor) }
+    override fun setWorkspaceOrder(ids: List<String>): List<String> = call { current().setWorkspaceOrder(ids).order }
+    override fun workspaceEmojiIcon(text: String): String? = com.notivelo.core.workspaceEmojiIcon(text)
+    override fun movedWorkspaceOrder(ids: List<String>, id: String, delta: Int): List<String>? = com.notivelo.core.workspaceOrderMoved(ids, id, delta)
     override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
     override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
 
@@ -1067,8 +1107,26 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
     override fun createPage(sectionId: String, title: String?): String = call { current().queueCreatePage(sectionId, title.orEmpty()) }
     override fun deletePage(pageId: String, keepOpenTasks: Boolean) = call { current().queueDeletePage(pageId, keepOpenTasks) }
+    override fun deleteNow(kind: com.notivelo.core.TrashKind, id: String, keepOpenTasks: Boolean): Boolean {
+        val c = current()
+        try {
+            if (c.isOffline() || c.pendingChanges().treeChanges != 0u) return false
+            when (kind) {
+                com.notivelo.core.TrashKind.PAGE -> c.deletePage(id, keepOpenTasks)
+                com.notivelo.core.TrashKind.SECTION -> c.deleteSection(id)
+                com.notivelo.core.TrashKind.NOTEBOOK -> c.deleteNotebook(id)
+            }
+            return true
+        } catch (e: CoreException.Network) {
+            // Not reachable after all: the caller queues it.
+            return false
+        } catch (e: CoreException) {
+            throw map(e)
+        }
+    }
     override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+    override fun moveNotebook(notebookId: String, index: Int?) = call { current().queueMoveNotebook(notebookId, index?.toUInt()) }
     override fun moveNotebookToWorkspace(notebookId: String, workspaceId: String, dryRun: Boolean) =
         call { current().moveNotebookToWorkspace(notebookId, workspaceId, dryRun) }
 

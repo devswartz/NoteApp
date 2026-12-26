@@ -123,6 +123,9 @@ enum SectionRules {
         return n
     }
 
+    /// Whether a section can take a subsection: not once it sits at the last level (the web's `canNest`).
+    static func canAddSubsection(_ id: String, _ tree: Tree) -> Bool { depth(id, tree) < maxDepth }
+
     static func descendants(of id: String, _ tree: Tree) -> Set<String> {
         var out: Set<String> = [id]
         var grew = true
@@ -516,6 +519,8 @@ extension Shell {
             guard let destination = to, let tree = session.tree else { return }
             // A page goes to a section. A section goes under a section (that one's notebook wins) or to a notebook's top level.
             let parent = tree.sections.first { $0.id == destination }
+            // "Move to…" on the open page: the panes stay on the section it came from, as after a drag.
+            if kind == .page { pinIfOpenMoved([id], to: .section(destination), tree) }
             session.changeTree({ core, _ -> Void in
                 if kind == .page {
                     try core.queueMovePage(pageId: id, sectionId: destination, index: nil)

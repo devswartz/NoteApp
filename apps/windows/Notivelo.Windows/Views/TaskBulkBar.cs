@@ -119,6 +119,8 @@ internal static class TaskBulkBar
                 foreach (var (label, icon, click) in inMore) menu.Add(new(label, icon, () => click(b), Id: s.Prefix + "-more-" + label.ToLowerInvariant().TrimEnd('…')));
                 if (extra.Count > 0 && menu.Count > 0) menu.Add(MenuEntry.Sep());
                 foreach (var a in extra) menu.Add(new(a.Label, a.Icon, () => a.Run(b), Id: s.Prefix + "-" + a.Key));
+                // the web's "⋯": Make subtask of…, Promote, then "Move to workspace" with the workspaces the tasks may go to
+                foreach (var a in MoreActions(host, src, s)) menu.Add(a);
                 PopupMenu.Show(o, menu, b, id: s.Prefix + "-more-menu", width: 230, above: true);
             }, name: "More");
             row.Children.Add(more);
@@ -146,8 +148,8 @@ internal static class TaskBulkBar
 
         // one change on every picked task of any workspace (tasks across workspaces): the ones the user can't change are left alone and the toast says how many
         // ("2 not changed: view only"); Undo takes back what changed; then the picks are let go (the mode stays)
-        async void Patch(TaskPatch patch, string said) => Report(host, src, await src.BulkPatchAcross(ids, patch), said, s.After);
-        async void Done(bool done) => Report(host, src, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
+        void Patch(TaskPatch patch, string said) => Report(host, src, src.BulkPatchAcross(ids, patch), said, s.After);
+        void Done(bool done) => Report(host, src, src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
 
         if (s.CanEdit)
         {
@@ -192,10 +194,36 @@ internal static class TaskBulkBar
         return list;
     }
 
+    /// <summary>The "⋯" rows after Copy link and Break free (the web's BulkActions menu): "Make subtask of…" (a picker of the open top-level tasks), "Promote"
+    /// (when a picked task is a subtask) and, with more than one workspace the user may change tasks in, "Move to workspace" and those workspaces. Only where the
+    /// tasks may be changed; the view-only ones among the picked are left alone (the web's onEditable).</summary>
+    internal static List<MenuEntry> MoreActions(ShellHost? host, INotesSource src, TaskBulkSpec s)
+    {
+        var menu = new List<MenuEntry>();
+        if (!s.CanEdit || !NoteTasks.Supported) return menu;
+        var (ids, _) = TasksAcrossRules.Partition(s.Ids, i => src.FindTask(i)?.Editable);
+        if (ids.Count == 0) return menu;
+        menu.Add(new(L10n.TaskBulkMakeSubtaskOf, "list-indent-increase", () => TaskActions.PickParent(host, src, ids, s.After), Id: s.Prefix + "-subtask-of"));
+        if (BulkRules.Promoted(ids, src.FindTask).Parent is not null)
+            menu.Add(new(L10n.TaskBulkPromote, "list-indent-decrease", () => { TaskActions.Promote(host, src, ids); s.After(); }, Id: s.Prefix + "-promote"));
+        var spaces = BulkRules.MoveWorkspaces(src.Workspaces);
+        if (spaces.Count > 0)
+        {
+            menu.Add(MenuEntry.Sep());
+            menu.Add(MenuEntry.Label(L10n.TaskBulkMoveToWorkspace));
+            foreach (var w in spaces) menu.Add(new(w.Name, "folder-input", () => TaskActions.MoveToWorkspace(host, src, ids, w, s.After), Id: s.Prefix + "-to-workspace-" + w.Id));
+        }
+        return menu;
+    }
+
     /// <summary>The toast after a bulk change across workspaces: what changed, then what was left alone (view only; no tag or team of that name in the task's
     /// workspace; anything else), with Undo for what changed.</summary>
-    internal static void Report(ShellHost? host, INotesSource src, BulkReport r, string said, Action after, string? missingName = null, bool team = false)
+    /// <remarks>The change goes on the Undo of the view it was made on: that view is read here, before the server answers (by then another page may be open,
+    /// and the step would be on its Undo instead).</remarks>
+    internal static async void Report(ShellHost? host, INotesSource src, System.Threading.Tasks.Task<BulkReport> work, string said, Action after, string? missingName = null, bool team = false)
     {
+        var page = TaskActions.ShownPage?.Invoke();
+        var r = await work;
         if (!r.Ok) { host?.Toast(r.Error!, true); after(); return; }
         var text = BulkRules.Said(said, r.Changed);
         if (r.ViewOnly > 0) text += " · " + L10n.TasksBulkSkippedViewOnly(r.ViewOnly);
@@ -203,7 +231,7 @@ internal static class TaskBulkBar
         if (r.Other > 0) text += " · " + L10n.WindowsTasksSkipped(r.Other);
         Action? back = null;
         if (r.Undo is { } undo && r.Again is { } again)
-            back = TaskActions.Keep(host, src, () => undo(), async () =>
+            back = TaskActions.Keep(host, src, page, () => undo(), async () =>
             {
                 var next = await again();
                 if (!next.Ok) return next.Error;
@@ -225,7 +253,7 @@ internal static class TaskBulkBar
         foreach (var (tag, all) in TasksAcrossRules.BulkTagRows(names, own))
         {
             var name = tag.Name; var add = !all;
-            items.Add(new MenuEntry(name, "tag", async () => Report(host, src, await src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
+            items.Add(new MenuEntry(name, "tag", () => Report(host, src, src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
                 Id: "pick-tag-" + tag.Ids[0]));
         }
         PopupMenu.Show(o, items, anchor, id: "menu-bulk-tags", width: 240, above: above);

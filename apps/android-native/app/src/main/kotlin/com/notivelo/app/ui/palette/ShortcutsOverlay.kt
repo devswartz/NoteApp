@@ -44,6 +44,7 @@ object ShortcutList {
         Shortcut("Find in page", listOf("Ctrl", "F")),
         Shortcut("Find next", listOf("Ctrl", "G")),
         Shortcut("Find previous", listOf("Shift", "Ctrl", "G")),
+        Shortcut("Print page…", listOf("Ctrl", "P")),
         Shortcut("Keyboard shortcuts", listOf("Ctrl", "/")),
         Shortcut("Toggle sidebar", listOf("Ctrl", "\\")),
         Shortcut("Collapse or show the ribbon", listOf("Ctrl", "F1")),
@@ -58,14 +59,42 @@ object ShortcutList {
         Shortcut("Go to Upcoming", listOf("G", "then", "U")),
         Shortcut("Go to Team", listOf("G", "then", "E")),
         Shortcut("Go to All tasks", listOf("G", "then", "A")),
-        Shortcut("Tasks as calendar or list", listOf("G", "then", "C")),
+        Shortcut("Show Tasks as a calendar or a list", listOf("G", "then", "C")),
         Shortcut("Go to Notes", listOf("G", "then", "N")),
         Shortcut("Go to Activity", listOf("G", "then", "V")),
         Shortcut("Go to Trash", listOf("G", "then", "R")),
         Shortcut("Go to Settings", listOf("G", "then", "S")),
     )
 
-    val groups: List<Pair<String, List<Shortcut>>> = listOf(shell) + Shortcuts.groups
+    /** The task list's keys (TaskKeys.kt), worded as the web's "Task lists" group. */
+    val tasks: Pair<String, List<Shortcut>> = "Task lists" to listOf(
+        Shortcut("Next task", listOf("J")),
+        Shortcut("Previous task", listOf("K")),
+        Shortcut("Complete task", listOf("X")),
+        Shortcut("Set due date", listOf("D")),
+        Shortcut("Assign", listOf("A")),
+        Shortcut("Set priority", listOf("1")),
+        Shortcut("Rename task", listOf("R")),
+        Shortcut("Open task details", listOf("Enter")),
+        Shortcut("Select task (bulk actions)", listOf("S")),
+        Shortcut("Extend the selection", listOf("Shift", "Down")),
+        Shortcut("Select the task’s group", listOf("Shift", "G")),
+        Shortcut("Select all tasks", listOf("Ctrl", "A")),
+        Shortcut("Clear selection", listOf("Esc")),
+        Shortcut("Cut (paste to move)", listOf("Ctrl", "X")),
+        Shortcut("Copy (paste makes a copy)", listOf("Ctrl", "C")),
+        Shortcut("Paste", listOf("Ctrl", "V")),
+        Shortcut("Copy link", listOf("Ctrl", "Shift", "C")),
+        Shortcut("Move to page…", listOf("M")),
+        Shortcut("Make subtask of the task above", listOf("Tab")),
+        Shortcut("Promote to a task of its own", listOf("Shift", "Tab")),
+        Shortcut("Move task up (manual order)", listOf("Alt", "Up")),
+        Shortcut("Move task down (manual order)", listOf("Alt", "Down")),
+        Shortcut("Move to Trash", listOf("Delete")),
+    )
+
+    /** Settings > Keyboard shortcuts and the `?` overlay show this one list. */
+    val groups: List<Pair<String, List<Shortcut>>> = listOf(shell) + Shortcuts.groups + listOf(tasks)
 
     /** The groups with only the rows whose title has [filter] in it (case blind); a group with no row left goes. */
     fun filtered(filter: String, groups: List<Pair<String, List<Shortcut>>> = ShortcutList.groups): List<Pair<String, List<Shortcut>>> {

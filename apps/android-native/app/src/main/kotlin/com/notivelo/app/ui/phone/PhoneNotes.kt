@@ -73,6 +73,7 @@ private fun NotebooksScreen(state: com.notivelo.app.data.AppState, index: TreeIn
     Screen {
         WText("Notes", 24f, p.text, weight = 700, lineHeight = 1.25f, tracking = -0.02f)
         Spacer(Modifier.height(22.dp))
+        PhoneFavouritesGroup(state, index, actions)
         val notebooks = index?.notebooks.orEmpty()
         if (notebooks.isEmpty() && state.workspaceTrees.isEmpty()) {
             if (!loading) WText("No notebooks yet.", 15f, p.textMuted, lineHeight = 1.5f)
@@ -81,7 +82,11 @@ private fun NotebooksScreen(state: com.notivelo.app.data.AppState, index: TreeIn
             val groups = state.workspaceTrees.ifEmpty { listOf(com.notivelo.app.data.WsTree(state.workspace ?: com.notivelo.core.Workspace("", "My notebooks", "member", ""), state.tree ?: com.notivelo.core.Tree(emptyList(), emptyList(), emptyList()))) }
             groups.forEachIndexed { i, g ->
                 if (i > 0) Spacer(Modifier.height(22.dp))
-                WText(g.workspace.name, 15f, p.text, weight = 700, lineHeight = 1.45f)
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    com.notivelo.app.ui.WorkspaceIcon(g.workspace.id, 22.dp)
+                    Spacer(Modifier.width(8.dp))
+                    WText(g.workspace.name, 15f, p.text, weight = 700, lineHeight = 1.45f)
+                }
                 Spacer(Modifier.height(4.dp))
                 Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
                     for (nb in com.notivelo.app.ui.sortedNotebooks(g)) NotebookRow(nb, nb.id in g.onlyMe) { actions.openPhoneNotebook(nb.id) }
@@ -219,6 +224,9 @@ private fun SectionRow(section: Section, index: TreeIndex, depth: Int, onClick: 
         Box(Modifier.size(width = 4.dp, height = 16.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(12.dp))
         WText(section.name, 16f, p.text, Modifier.weight(1f))
+        // The section's own pages (NotesHome.tsx `SectionLink`).
+        WText(index.pages(section).size.toString(), 12.5f, p.textMuted, Modifier.testTag("section-count-${section.id}"))
+        Spacer(Modifier.width(8.dp))
         LIcon(Ic.chevronRight, 16.dp, p.textMuted)
     }
     for (child in index.sections(section)) SectionRow(child, index, depth + 1, onClick)
@@ -228,7 +236,8 @@ private fun SectionRow(section: Section, index: TreeIndex, depth: Int, onClick: 
 private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit) {
     val p = pal()
     val now = LocalNow.current
-    val pages = index.pages(section)
+    // In the pages panel's sort order, kept on this device (NotesHome.tsx `SectionScreen`: `sortPages(…, pageSort)`).
+    val pages = com.notivelo.app.ui.tablet.PagesPanelRules.sorted(index.pages(section), com.notivelo.app.ui.palette.LocalShellUi.current.pageSort)
     val children = index.sections(section)
     Column(Modifier.fillMaxSize().padding(top = 20.dp).padding(horizontal = 16.dp)) {
         BackLink { actions.back() }

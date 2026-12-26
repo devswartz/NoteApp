@@ -82,6 +82,7 @@ public sealed partial class ShellView : UserControl
         Grid.SetRowSpan(_overlay, 2);
         _host = new ShellHost(source, _overlay)
         {
+            Server = server,
             OpenPage = id => { _overlay.CloseAll(); _source.FollowPage(id); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
             OpenTask = id => TaskSheet.Show(_host!, id),
             OpenSearch = () => { if (!_overlay.IsOpen) SearchPalette.Show(_host!); },
@@ -169,8 +170,8 @@ public sealed partial class ShellView : UserControl
         _pagesPanel.SectionOpened += sectionOpened;
         // The same hold as a clicked section, without leaving the page: it lasts until another page is opened. The move's tree change redraws.
         Action<string> sectionKept = id => { _openSection = id; _sectionPlace = null; _openSectionAt = _pageId; };
-        _sidebar.SectionKept += sectionKept;
-        _pagesPanel.SectionKept += sectionKept;
+        _host.OpenPageId = () => _pageId;
+        _host.SectionKept += sectionKept;
         Action pagesPanel = () => DispatcherQueue.TryEnqueue(ApplySidebar);
         Loaded += (_, _) => AppSettings.PagesPanelChanged += pagesPanel;
         Unloaded += (_, _) => AppSettings.PagesPanelChanged -= pagesPanel;

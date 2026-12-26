@@ -70,7 +70,8 @@ struct PhoneShell: View {
         if case .trashedPage = shell.route {
             shell.showTrashList()
         } else if case let .page(id) = shell.route {
-            if let sec = session.shownTree?.pages.first(where: { $0.id == id })?.sectionId {
+            // The section the page was opened from, when it has been moved since (`Shell.panePin`).
+            if let tree = session.shownTree, let sec = shell.paneSectionId(ofPage: id, in: tree) {
                 shell.route = .section(sec)
             } else {
                 shell.route = .notes
@@ -351,6 +352,7 @@ struct PhoneNotes: View {
             }
         } else {
             PhoneScreen(title: "Notes", back: nil, lead: { EmptyView() }, action: { EmptyView() }) {
+                if let tree { PhoneFavourites(tree: tree) }
                 if let index, !index.notebooks.isEmpty {
                     groupTitle("My notebooks", p)
                     ForEach(index.notebooks.filter { $0.visibility != "shared-with-me" }, id: \.id) { nb in
@@ -374,6 +376,31 @@ struct PhoneNotes: View {
                         }) { shell.open(page: e.id) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The Favourites group at the top of the phone's Notes screen (NotesHome.tsx): the favourite pages that still exist, in the
+/// order they were added, each with a muted star and when it was last edited; nothing at all when there are none.
+private struct PhoneFavourites: View {
+    let tree: Tree
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        let pages = shell.favouriteIds(session).compactMap { id in tree.pages.first { $0.id == id } }
+        if !pages.isEmpty {
+            groupTitle(L10n.sidebarFavourites, p)
+            ForEach(pages, id: \.id) { page in
+                drillRow(p, page.title.isEmpty ? "Untitled" : page.title, leading: {
+                    Icon("star", 15, p.textMuted.color)
+                }, trailing: {
+                    Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                }) { shell.open(page: page.id) }
+                .accessibilityIdentifier("favourite-row:\(page.id)")
             }
         }
     }

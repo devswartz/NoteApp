@@ -431,7 +431,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (!env.taskModel) return false
         val ids = input.engine.selectedTaskIds()
         if (ids.isEmpty()) return false
-        return tm.clip(if (cut) com.notivelo.core.TaskClipOp.CUT else com.notivelo.core.TaskClipOp.COPY, ids, env.pageId, input.engine.selectionJson())
+        if (!tm.clip(if (cut) com.notivelo.core.TaskClipOp.CUT else com.notivelo.core.TaskClipOp.COPY, ids, env.pageId, input.engine.selectionJson())) return false
+        // The selected text around the task lines is cut now (it is on the task clipboard), or the paste would double it.
+        if (cut) engineEdit { it.cutAroundTasks() }
+        return true
     }
 
     /**
@@ -2162,6 +2165,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
      * Open the link editor on the selection, or on the whole link around the caret (selected first, so the engine's `editLink` and
      * `unsetLink` work on it). The host places the card under the selection's last line from the [LinkRequest].
      */
+    /** Ctrl+K opens the link editor here (text selected, or the caret in a link); with a bare caret the shell opens the palette (parity gap #28). */
+    fun linkKeyWanted(): Boolean = onLinkEditor != null && LinkEdit.wantsKey(LinkEdit.prefill(input.render))
+
     fun openLinkEditor(): Boolean {
         val cb = onLinkEditor ?: return false
         if (input.composing) input.finishComposingText()

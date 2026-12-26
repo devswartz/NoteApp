@@ -70,8 +70,27 @@ internal class TeamsCalls(private val c: AccountController, private val onChange
         write("Could not add the tag.", { c.backend.createTag(w, com.notivelo.app.ui.tasks.NewTagRules.clean(name), com.notivelo.app.ui.tasks.TagColors.next(tags.size)) }, "Tag added")
     }
 
+    /** Settings > Tags > New tag with a colour picked in the dialog (the web's tag editor): a name that is taken, empty or too long is not sent. */
+    fun createTagColored(name: String, color: String) {
+        val w = ws() ?: return
+        if (com.notivelo.app.ui.tasks.TagEditorRules.problem(name, c.state.value.tags, null) != null) return
+        write("Could not add the tag.", { c.backend.createTag(w, com.notivelo.app.ui.tasks.TagEditorRules.clean(name), color) }, "Tag added")
+    }
+
+    /** How many tasks carry each tag, asked fresh (the list's counts and the delete confirm); null when the server could not be asked. */
+    fun tagUsage(done: (Map<String, Int>?) -> Unit) {
+        val w = ws()
+        if (w == null) {
+            done(null)
+            return
+        }
+        c.run("", { com.notivelo.app.ui.tasks.TagEditorRules.counts(c.backend.tagUsage(w)) }, onError = { done(null) }) { done(it) }
+    }
+
+    /** A rename to a name another tag has (any case) is not sent: the dialog says so (the web's rule); the tag's own name is fine. */
     fun renameTag(id: String, name: String) {
         if (!TeamRules.tagNameOk(name)) return
+        if (com.notivelo.app.ui.tasks.TagEditorRules.problem(name, c.state.value.tags, id) != null) return
         write("Could not rename the tag.", { c.backend.renameTag(id, TeamRules.tagName(name)) })
     }
 

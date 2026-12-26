@@ -35,7 +35,7 @@
   <data name="apple_tasks_calendar_trayLabel" xml:space="preserve"><value>Tasks without a date</value></data>
   <data name="apple_tasks_calendar_untitled" xml:space="preserve"><value>Untitled</value></data>
   <data name="apple_tasks_calendar_week" xml:space="preserve"><value>Week</value></data>
-  <data name="apple_tasks_presentation_calendarHint" xml:space="preserve"><value>Show these tasks on a calendar (⇧⌘C)</value></data>
+  <data name="apple_tasks_presentation_calendarHint" xml:space="preserve"><value>Show these tasks on a calendar (⌘6)</value></data>
   <data name="apple_tasks_presentation_command" xml:space="preserve"><value>Show Tasks as a Calendar or a List</value></data>
   <data name="apple_tasks_presentation_showCalendar" xml:space="preserve"><value>Show as a calendar</value></data>
   <data name="apple_tasks_presentation_showList" xml:space="preserve"><value>Show as a list</value></data>
@@ -218,6 +218,7 @@
   <data name="pageMenu_moveTo" xml:space="preserve"><value>Move to…</value></data>
   <data name="pageMenu_printPageColour" xml:space="preserve"><value>Print page colour</value></data>
   <data name="pageMenu_removeLock" xml:space="preserve"><value>Remove lock…</value></data>
+  <data name="palette_goToActivity" xml:space="preserve"><value>Go to Activity</value></data>
   <data name="palette_goToTrash" xml:space="preserve"><value>Go to Trash</value></data>
   <data name="palette_printPage" xml:space="preserve"><value>Print page…</value></data>
   <data name="palette_printView" xml:space="preserve"><value>Print this view…</value></data>
@@ -261,6 +262,7 @@
   <data name="shortcuts_codeBlock" xml:space="preserve"><value>Code block</value></data>
   <data name="shortcuts_completeFocusedTask" xml:space="preserve"><value>Complete focused task</value></data>
   <data name="shortcuts_filter" xml:space="preserve"><value>Filter…</value></data>
+  <data name="shortcuts_goToActivity" xml:space="preserve"><value>Go to Activity</value></data>
   <data name="shortcuts_goToAllTasks" xml:space="preserve"><value>Go to All tasks</value></data>
   <data name="shortcuts_goToCalendar" xml:space="preserve"><value>Go to Calendar</value></data>
   <data name="shortcuts_goToMyTasks" xml:space="preserve"><value>Go to My Tasks</value></data>
@@ -373,6 +375,7 @@
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
+  <data name="taskBulk_moveToWorkspace" xml:space="preserve"><value>Move to workspace</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
   <data name="taskDetail_addTag" xml:space="preserve"><value>Add tag</value></data>
@@ -493,4 +496,16 @@
   <data name="windows_tasks_workspacesOfView" xml:space="preserve"><value>Workspaces: {0}</value></data>
   <data name="workspace_removedNotice" xml:space="preserve"><value>You no longer have access to “{0}”.</value></data>
   <data name="workspace_removedNoticeDropped" xml:space="preserve"><value>You no longer have access to “{0}”. {1} unsent changes there were discarded.</value></data>
+  <data name="workspaceIcon_colour" xml:space="preserve"><value>Colour</value></data>
+  <data name="workspaceIcon_emoji" xml:space="preserve"><value>Emoji…</value></data>
+  <data name="workspaceIcon_emojiError" xml:space="preserve"><value>One emoji, please</value></data>
+  <data name="workspaceIcon_emojiHintMac" xml:space="preserve"><value>Ctrl + ⌘ + Space opens the emoji picker</value></data>
+  <data name="workspaceIcon_emojiHintWindows" xml:space="preserve"><value>Win + . opens the emoji picker</value></data>
+  <data name="workspaceIcon_emojiPlaceholder" xml:space="preserve"><value>Type or paste an emoji</value></data>
+  <data name="workspaceIcon_help" xml:space="preserve"><value>Shown wherever this workspace is named, so it never looks like a notebook.</value></data>
+  <data name="workspaceIcon_helpLocked" xml:space="preserve"><value>Only owners and admins can change it.</value></data>
+  <data name="workspaceIcon_noColour" xml:space="preserve"><value>No colour</value></data>
+  <data name="workspaceIcon_title" xml:space="preserve"><value>Icon</value></data>
+  <data name="workspaces_moveDown" xml:space="preserve"><value>Move down</value></data>
+  <data name="workspaces_moveUp" xml:space="preserve"><value>Move up</value></data>
 </root>

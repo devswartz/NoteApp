@@ -90,10 +90,10 @@ internal fun AppState.zone(): ZoneId = if (preview) ZoneId.of("UTC") else ZoneId
 /** What the view on screen shows (ViewContents.kt), in its manual order when it is sorted so. */
 @Composable
 internal fun rememberViewContents(state: AppState, ctx: TaskContext, order: TaskOrder): ViewContents =
-    remember(state.tasks, state.taskView, ctx, state.taskList, state.everyone, order.sort, order.order, state.taskModel.supported) {
+    remember(state.tasks, state.taskView, ctx, state.taskList, state.everyone, order.sort, order.order, state.taskModel.supported, state.lingering) {
         ViewContents.of(
             state.tasks, state.taskList, state.taskView.copy(sort = order.sort), ctx, state.zone(), state.everyone, order.order,
-            fold = state.taskModel.supported,
+            fold = state.taskModel.supported, lingering = state.lingering,
         )
     }
 
@@ -139,7 +139,18 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     if (LocalOnBackPressedDispatcherOwner.current != null) {
         BackHandler(enabled = state.taskSelectMode || state.selection.isNotEmpty()) { actions.endTaskSelect() }
     }
-    Box(modifier.taskListKeys(groups.flatMap { g -> g.tasks.filter { !it.locked }.map { it.id } }, state, actions)) {
+    // The M key's "Move to page" for the picked rows (or the focused one).
+    TaskFocus.moving?.let { moving ->
+        com.notivelo.app.ui.page.TaskMovePicker(state, null) { page ->
+            TaskFocus.moving = null
+            if (page != null) {
+                actions.clearSelection()
+                actions.taskModel.moveToPage(moving, page)
+            }
+        }
+    }
+    val keyGroups = groups.map { g -> g.tasks.filter { !it.locked }.map { it.id } }
+    Box(modifier.taskListKeys(keyGroups.flatten(), state, actions, keyGroups)) {
     Column(
         Modifier
             .verticalScroll(rememberScrollState())

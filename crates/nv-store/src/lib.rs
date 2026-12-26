@@ -572,6 +572,12 @@ fn put_task_in(tx: &Transaction, task: &Task) -> Result<()> {
         Some(r) => to_json(&r)?,
         None => to_json(task)?,
     };
+    // A task moved to another workspace: its row in the old one goes (ids are the server's,
+    // one task each).
+    tx.execute(
+        "DELETE FROM tasks WHERE id = ?1 AND workspace_id <> ?2",
+        params![task.id, task.workspace_id],
+    )?;
     tx.execute(
         "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
         params![task.workspace_id, task.id, ord, json],

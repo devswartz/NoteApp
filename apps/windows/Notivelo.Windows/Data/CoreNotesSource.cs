@@ -82,6 +82,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var cached = await Task.Run(() => _session.Core.CachedWorkspaces());
                 if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; await LoadAllStored(true); PickWorkspace(); }
             }
+            try { ShowLooks(await Task.Run(() => _session.Core.CachedWorkspaceLooks())); } catch (Exception) { }   // the stored icons and colours, also offline
             if (_session.Unconfirmed || _disposed) { Raise(); return; }
             var list = await _session.CallAsync(c => c.Workspaces());
             _workspaces = list;
@@ -93,6 +94,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             _ = ShowRemovedWorkspacesAsync();   // workspaces the fresh list no longer has: "You no longer have access to …"
             _ = SyncNow(false);   // every workspace at once (unified workspaces)
             _ = LoadPageToolsAsync();
+            _ = RefreshWorkspaceLooks();   // icons, colours and the account's workspace order
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is N.CoreException.Network && _workspaces.Length > 0)
@@ -465,12 +467,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     }
 
     /// <summary>Pages for the [[ menu: titles starting with the query first, then words starting with it, then containing it (Apple's pageMatches); newest first within each.</summary>
-    public IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max)
+    /// <param name="locked">Locked pages too: the search palette lists them by title, as web does.</param>
+    public IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max, bool locked = false)
     {
         if (_tree is null) return Array.Empty<(string, string, string)>();
         var q = query.Trim().ToLowerInvariant();
         int Score(string t) => q.Length == 0 ? 1 : t.StartsWith(q) ? 0 : t.Split(' ').Any(w => w.StartsWith(q)) ? 1 : t.Contains(q) ? 2 : -1;
-        return _tree.Pages.Where(p => !p.Locked)
+        return _tree.Pages.Where(p => locked || !p.Locked)
             .Select(p => (P: p, Score: Score((p.Title.Length == 0 ? "Untitled" : p.Title).ToLowerInvariant())))
             .Where(x => x.Score >= 0).OrderBy(x => x.Score).ThenByDescending(x => x.P.UpdatedAt, StringComparer.Ordinal).Take(max)
             .Select(x => (x.P.Id, x.P.Title.Length == 0 ? "Untitled" : x.P.Title, CrumbOf(x.P))).ToList();

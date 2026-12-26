@@ -33,6 +33,7 @@ import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.data.Tab
 import com.notivelo.app.ui.tasks.TaskDetailContent
 import com.notivelo.app.ui.tasks.TasksScreen
+import com.notivelo.app.ui.tasks.aboveSelectLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
@@ -146,8 +147,8 @@ fun PhoneShell(
                 )
             }
             SearchPalette(state, actions, phone = true)
-            com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp))
-            NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp))
+            com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp).aboveSelectLayer())
+            NotYetToast(state.notice ?: com.notivelo.app.ui.removedWorkspaceNotice(state.removedWorkspaces.firstOrNull()) ?: toast,{ toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp).aboveSelectLayer(), onUndo = if (com.notivelo.app.ui.pages.TreeRules.undoShown(state.notice, state.pages.deleteUndo)) ({ actions.pages.undoDelete() }) else null)
         }
     }
 }

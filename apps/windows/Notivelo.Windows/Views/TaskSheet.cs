@@ -557,8 +557,7 @@ internal sealed class TaskSheet
     private void PickParent(string id)
     {
         var src = _h.Source;
-        var tasks = src.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks)
-            .Where(t => t.Id != id && t.ParentId is null && !t.Done && t.Editable).GroupBy(t => t.Id).Select(g => g.First()).ToList();
+        var tasks = BulkRules.Parents(src.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks), new[] { id });
         if (tasks.Count == 0) { _h.Toast("There is no other open task to put it under"); return; }
         var dests = tasks.Select(t => new Dialogs.Dest(t.Title.Length == 0 ? "Untitled" : t.Title, 0, true, t.Id, t.Id)).ToList();
         Dialogs.Pick(_h.Overlay, L10n.TaskBulkMakeSubtaskOf, dests, dest =>
