@@ -99,6 +99,10 @@ final class Shell {
     /// A page is being dragged, in the sidebar or the pages panel (the Mac: `watchPageDrag`; touch: `treeDrag`).
     var pageDragActive = false
     @ObservationIgnored var pageDragWatch: _Concurrency.Task<Void, Never>?
+    /// The payload of the sidebar row being dragged on the Mac ("page:<id>", "pages:<ids>", "section:<id>"), nil when none is:
+    /// a row under the pointer asks `dropPlace` with it whether it would take the drop (`watchDrag`).
+    @ObservationIgnored var liveDrag: String?
+    @ObservationIgnored var liveDragWatch: _Concurrency.Task<Void, Never>?
     /// Pages picked in the page list or tree to drag together (Cmd/Ctrl/Shift-click on the Mac, select mode on the iPad), see `PageSelection.swift`.
     var selectedPages: [String] = []
     /// The page a Shift-click range runs from.

@@ -554,6 +554,7 @@ internal sealed partial class TreeActions
     {
         var err = await Run(S.Duplicate(kind, id), r => { if (kind == TreeKind.Page && r.Id is not null) _h.OpenPage(r.Id); });
         if (err is not null) _h.Toast(err, true);
+        else if (kind == TreeKind.Section) _h.Toast("Section duplicated");   // the web's toast
     }
 
     public void DeleteDialog(TreeKind kind, string id, string name)

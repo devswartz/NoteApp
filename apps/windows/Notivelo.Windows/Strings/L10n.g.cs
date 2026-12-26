@@ -55,7 +55,7 @@ public static class L10n
     public static string AppleTasksCalendarTrayLabel => Get("apple_tasks_calendar_trayLabel", "Tasks without a date");
     public static string AppleTasksCalendarUntitled => Get("apple_tasks_calendar_untitled", "Untitled");
     public static string AppleTasksCalendarWeek => Get("apple_tasks_calendar_week", "Week");
-    public static string AppleTasksPresentationCalendarHint => Get("apple_tasks_presentation_calendarHint", "Show these tasks on a calendar (⇧⌘C)");
+    public static string AppleTasksPresentationCalendarHint => Get("apple_tasks_presentation_calendarHint", "Show these tasks on a calendar (⌘6)");
     public static string AppleTasksPresentationCommand => Get("apple_tasks_presentation_command", "Show Tasks as a Calendar or a List");
     public static string AppleTasksPresentationShowCalendar => Get("apple_tasks_presentation_showCalendar", "Show as a calendar");
     public static string AppleTasksPresentationShowList => Get("apple_tasks_presentation_showList", "Show as a list");
@@ -238,6 +238,7 @@ public static class L10n
     public static string PageMenuMoveTo => Get("pageMenu_moveTo", "Move to…");
     public static string PageMenuPrintPageColour => Get("pageMenu_printPageColour", "Print page colour");
     public static string PageMenuRemoveLock => Get("pageMenu_removeLock", "Remove lock…");
+    public static string PaletteGoToActivity => Get("palette_goToActivity", "Go to Activity");
     public static string PaletteGoToTrash => Get("palette_goToTrash", "Go to Trash");
     public static string PalettePrintPage => Get("palette_printPage", "Print page…");
     public static string PalettePrintView => Get("palette_printView", "Print this view…");
@@ -281,6 +282,7 @@ public static class L10n
     public static string ShortcutsCodeBlock => Get("shortcuts_codeBlock", "Code block");
     public static string ShortcutsCompleteFocusedTask => Get("shortcuts_completeFocusedTask", "Complete focused task");
     public static string ShortcutsFilter => Get("shortcuts_filter", "Filter…");
+    public static string ShortcutsGoToActivity => Get("shortcuts_goToActivity", "Go to Activity");
     public static string ShortcutsGoToAllTasks => Get("shortcuts_goToAllTasks", "Go to All tasks");
     public static string ShortcutsGoToCalendar => Get("shortcuts_goToCalendar", "Go to Calendar");
     public static string ShortcutsGoToMyTasks => Get("shortcuts_goToMyTasks", "Go to My Tasks");

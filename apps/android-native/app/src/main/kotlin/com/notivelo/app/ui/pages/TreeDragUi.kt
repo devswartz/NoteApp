@@ -23,7 +23,7 @@ data class DropHit(val kind: NodeKind, val id: String, val zone: DropZone)
 
 /**
  * Drag to reorder in the sections tree: a long press on a page or section row picks it up (a long press that does not move still opens the row's menu),
- * moving shows where it would land, letting go makes the move ([TreeDrop]) through [onMove]. Rows register their bounds; the pointer is kept in root coordinates.
+ * moving shows where it would land (nothing over a row that would refuse it), letting go makes the move ([TreeDrop]) through [onMove]. Rows register their bounds; the pointer is kept in root coordinates.
  */
 class TreeDragState(private val slopPx: Float = 12f) {
     private val bounds = mutableStateMapOf<String, Rect>()
@@ -105,7 +105,12 @@ class TreeDragState(private val slopPx: Float = 12f) {
         val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) && it.key !in group }
         hit = over?.let {
             val kind = NodeKind.valueOf(it.key.substringBefore(':'))
-            DropHit(kind, it.key.substringAfter(':'), TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom))
+            val id = it.key.substringAfter(':')
+            val zone = TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom)
+            val idx = index ?: return@let DropHit(kind, id, zone)
+            // A row that would refuse the drop gets no mark (the web shows none either): it must not look accepted until let go.
+            val upperHalf = pointerY < (it.value.top + it.value.bottom) / 2f
+            TreeDrop.accepted(idx, dk, did, kind, id, zone, upperHalf)?.let { z -> DropHit(kind, id, z) }
         }
     }
 
@@ -133,6 +138,43 @@ class TreeDragState(private val slopPx: Float = 12f) {
     }
 
     fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false }
+
+    /** A page is being dragged out of the tablet's pages panel ([ListDragState]): the Favourites heading shows for it as for a page dragged in the tree. */
+    var guestPage by mutableStateOf(false)
+        private set
+
+    fun guest(on: Boolean) {
+        guestPage = on
+        if (!on) hoverPage(null)
+    }
+
+    /** That page is held at [at] (root): the section row or the Favourites heading under it is lit. Null, or left of every row: nothing is. */
+    fun hoverPage(at: Offset?) {
+        if (dragging != null) return
+        val rows = bounds.values + listOfNotNull(favourites)
+        if (at == null || rows.isEmpty() || at.x < rows.minOf { it.left }) {
+            overFavourites = false
+            hit = null
+            return
+        }
+        val fav = favourites
+        overFavourites = fav != null && at.y >= fav.top && at.y < fav.bottom
+        val prefix = NodeKind.Section.name + ":"
+        val over = if (overFavourites) null else bounds.entries.firstOrNull { it.key.startsWith(prefix) && at.y >= it.value.top && at.y < it.value.bottom }
+        hit = over?.let { DropHit(NodeKind.Section, it.key.substringAfter(':'), DropZone.Into) }
+    }
+
+    /** That page let go here: pinned over the Favourites heading, else moved to the end of the lit section ([onMove]). */
+    fun dropPage(id: String) {
+        if (dragging != null) return
+        val h = hit
+        val idx = index
+        val toFavourites = overFavourites
+        guest(false)
+        if (toFavourites) { onFavourite(id); return }
+        if (h == null || idx == null) return
+        TreeDrop.resolve(idx, NodeKind.Page, id, h.kind, h.id, h.zone)?.let(onMove)
+    }
 }
 
 /** Makes a row a drag source and a drop target; [onMenu] runs when it is long-pressed without moving. */

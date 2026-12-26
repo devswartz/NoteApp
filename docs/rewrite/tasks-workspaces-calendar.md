@@ -303,7 +303,7 @@ calendar mode the ribbon adds Today, Prev, Next and Week|Month after the toggle.
   filter row (as today). Week mode only on phones.
 - **Apple (Mac, iPad, iPhone).**
   - Remove Calendar from `Rail.swift`, `PhoneShell.swift` (iPhone tabs become Notes · Tasks · Search), the Sidebar
-    `CalendarPanel`, the Mac ⌘6 menu item (renumber the rest; ⌘⇧C toggles the presentation) and the palette `G C` (now
+    `CalendarPanel`, the Mac ⌘6 menu item (renumber the rest; ⌘⇧C toggles the presentation; since #604 ⌘6 toggles it, as on web and Windows) and the palette `G C` (now
     toggles), and map `NavMemory` and `PageLinks` `tasks/calendar` → Tasks + calendar.
   - `TasksScreen` hosts `CalendarScreen` as a body when `tv.presentation == .calendar`, and `TaskViewState` gets
     `presentation` and `calendarMode`.

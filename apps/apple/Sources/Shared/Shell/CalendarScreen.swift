@@ -54,7 +54,7 @@ enum CalDates {
 }
 
 extension Shell {
-    /// List | Calendar (⇧⌘C, G C, the phone's top-bar icon): the Tasks view shown the other way; from elsewhere, Tasks as a
+    /// List | Calendar (⌘6, G C, the phone's top-bar icon): the Tasks view shown the other way; from elsewhere, Tasks as a
     /// calendar (the view last open, else My Tasks).
     func togglePresentation(_ session: SessionModel) {
         if case .tasks = route {
