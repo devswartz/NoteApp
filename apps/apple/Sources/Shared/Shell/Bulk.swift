@@ -359,6 +359,18 @@ struct BulkBar: View {
                 }
                 .disabled(!list.contains { $0.parentId != nil })
                 Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session); if notePage != nil { after() } }
+                // The web's "Move to workspace": the workspaces the tasks may go to (more than one to change tasks in).
+                let spaces = TaskScopeRules.moveWorkspaces(session.workspaces.map { (id: $0.id, name: $0.name, role: $0.role) })
+                if !spaces.isEmpty {
+                    SwiftUI.Section(L10n.taskBulkMoveToWorkspace) {
+                        ForEach(spaces, id: \.id) { w in
+                            Button(w.name) {
+                                session.moveTasks(ids, toWorkspace: w.id, shell: shell)
+                                after()
+                            }
+                        }
+                    }
+                }
             }
         } label: { barLabel(p, "ellipsis", "More", icons: true) }
             .plainMenu().fixedSize()

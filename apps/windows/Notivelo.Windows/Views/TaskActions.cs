@@ -95,17 +95,51 @@ internal static class TaskActions
     }
 
     /// <summary>Promote subtasks to tasks of their own, right after their parent's line (or off the page when the parent has none).</summary>
-    public static void Promote(ShellHost? host, INotesSource src, string id)
+    public static void Promote(ShellHost? host, INotesSource src, string id) => Promote(host, src, new[] { id });
+
+    /// <summary>The bulk bar's Promote: the picked subtasks (of one parent, as on the other native apps) in one step with one Undo.</summary>
+    public static void Promote(ShellHost? host, INotesSource src, IReadOnlyList<string> ids)
     {
-        if (src.FindTask(id) is not { ParentId: { } pid } || src.FindTask(pid) is not { } parent)
+        var (parent, subs) = BulkRules.Promoted(ids, src.FindTask);
+        if (parent is null)
         {
             host?.Toast("Only subtasks can be promoted");
             return;
         }
         Func<Task<TaskOutcome>> work = parent.PageId is { } page
-            ? () => src.MoveTasks(new[] { id }, new N.TaskPlace(PageId: page, BoxId: parent.BoxId, AfterTaskId: parent.Id))
-            : () => src.DetachTasks(new[] { id });
-        Run(host, src, work, "Promoted to a task of its own");
+            ? () => src.MoveTasks(subs, new N.TaskPlace(PageId: page, BoxId: parent.BoxId, AfterTaskId: parent.Id))
+            : () => src.DetachTasks(subs);
+        Run(host, src, work, BulkRules.PromoteSaid(subs.Count));
+    }
+
+    /// <summary>The bulk bar's "Make subtask of…": the open top-level tasks (not the picked ones) to pick the parent from; the tasks go under it in one step (with Undo).</summary>
+    public static void PickParent(ShellHost? host, INotesSource src, IReadOnlyList<string> ids, Action? done = null)
+    {
+        if (host is null || ids.Count == 0) return;
+        var tasks = BulkRules.Parents(src.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks), ids.ToHashSet());
+        if (tasks.Count == 0) { host.Toast(ids.Count == 1 ? "There is no other open task to put it under" : "There is no other open task to put them under"); return; }
+        var dests = tasks.Select(t => new Dialogs.Dest(t.Title.Length == 0 ? "Untitled" : t.Title, 0, true, t.Id, t.Id)).ToList();
+        Dialogs.Pick(host.Overlay, L10n.TaskBulkMakeSubtaskOf, dests, dest =>
+        {
+            var own = BulkRules.ForParent(ids, dest.NotebookId, src.FindTask);
+            if (own.Count > 0)
+                Run(host, src, () => src.MoveTasks(own, new N.TaskPlace(ParentTaskId: dest.NotebookId)), BulkRules.SubtaskSaid(own.Count, src.FindTask(dest.NotebookId)?.Title ?? ""));
+            done?.Invoke();
+            return Task.FromResult<string?>(null);
+        });
+    }
+
+    /// <summary>The bulk bar's "Move to workspace": the tasks go to another workspace, off any page, with Undo. Nothing to move (all there already): nothing is said.</summary>
+    public static async void MoveToWorkspace(ShellHost? host, INotesSource src, IReadOnlyList<string> ids, WorkspaceInfo to, Action? done = null)
+    {
+        if (ids.Count == 0) return;
+        var page = ShownPage?.Invoke();
+        Func<Task<TaskOutcome>> work = () => src.MoveTasksToWorkspace(ids, to.Id);
+        var r = await work();
+        done?.Invoke();
+        if (!r.Ok) { host?.Toast(r.Error!, true); return; }
+        if (r.Ids is not { Count: > 0 } moved) return;
+        Say(host, src, NoteTaskPicks.WithNotes(BulkRules.WorkspaceSaid(moved.Count, to.Name), r.Queued, r.Notes), r.Undo, work, page);
     }
 
     /// <summary>"Move…": pick a page, then the tasks go with their lines to the end of its first box.</summary>

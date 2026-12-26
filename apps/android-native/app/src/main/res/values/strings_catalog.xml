@@ -371,6 +371,7 @@
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
+    <string name="taskBulk_moveToWorkspace" formatted="false">Move to workspace</string>
     <string name="taskBulk_promote" formatted="false">Promote</string>
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
     <string name="taskDetail_addTag" formatted="false">Add tag</string>

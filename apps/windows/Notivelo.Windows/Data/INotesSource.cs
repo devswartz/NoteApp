@@ -535,6 +535,9 @@ public interface INotesSource
     /// <summary>Paste a task clipboard at a spot (a page, a task's notes) or nowhere (the Tasks view).</summary>
     Task<TaskOutcome> PasteTasks(Notivelo.Native.TaskClip clip, Notivelo.Native.TaskPlace? to) => Task.FromResult(TaskOutcome.Fail("Not available."));
     Task<TaskOutcome> MoveTasks(IReadOnlyList<string> ids, Notivelo.Native.TaskPlace to) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The bulk bar's "Move to workspace": the tasks go to another workspace, off any page (a subtask picked with its parent goes with it; tasks already
+    /// there stay). <see cref="TaskOutcome.Ids"/>: the tasks that moved (none: nothing was to move).</summary>
+    Task<TaskOutcome> MoveTasksToWorkspace(IReadOnlyList<string> ids, string workspaceId) => Task.FromResult(TaskOutcome.Fail("Not available."));
     /// <summary>"Break free from page".</summary>
     Task<TaskOutcome> DetachTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
     /// <summary>The bulk bar's Complete or Reopen: one request, one Undo.</summary>
