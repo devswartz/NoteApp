@@ -45,6 +45,10 @@ class TreeDragState(private val slopPx: Float = 12f) {
         private set
     var onFavourite: (String) -> Unit = {}
 
+    /** The Favourites rows: a page let go on one is pinned before it, through [onFavouriteAt] (page, the favourite it lands before). */
+    var favouriteRows: ListDragState? = null
+    var onFavouriteAt: (id: String, target: String) -> Unit = { _, _ -> }
+
     /** The pages picked in select mode: a drag of one of several carries them all ([PagesDrop]) and lands through [onMovePages]. */
     var picked: List<String> = emptyList()
     var onMovePages: (PagesDrop.Move) -> Unit = {}
@@ -99,10 +103,17 @@ class TreeDragState(private val slopPx: Float = 12f) {
         if (outsideTree()) {
             overFavourites = false
             hit = null
+            favouriteRows?.guestHover(null)
             return
         }
         overFavourites = dk == NodeKind.Page && fav != null && pointerY >= fav.top && pointerY < fav.bottom
         if (overFavourites) {
+            hit = null
+            favouriteRows?.guestHover(null)
+            return
+        }
+        // Over a favourite row: the page is pinned before it.
+        if (dk == NodeKind.Page && favouriteRows?.guestHover(Offset(pointerX, pointerY), PagesDrop.carried(index, picked, did)) != null) {
             hit = null
             return
         }
@@ -134,16 +145,19 @@ class TreeDragState(private val slopPx: Float = 12f) {
         val idx = index
         val wasMoved = moved
         val toFavourites = overFavourites && dk == NodeKind.Page
+        val favourite = favouriteRows?.guest?.takeIf { dk == NodeKind.Page }
+        val carried = if (dk == NodeKind.Page) PagesDrop.carried(idx, picked, did) else emptyList()
         cancel()
         if (!wasMoved) { onTap(); return }
         if (toFavourites) { onFavourite(did); return }
+        if (favourite != null) { carried.forEach { onFavouriteAt(it, favourite) }; return }
         if (h == null || idx == null) return
         val several = if (dk == NodeKind.Page) PagesDrop.carried(idx, picked, did) else emptyList()
         if (several.size > 1) { PagesDrop.resolve(idx, several, h.kind, h.id, h.zone)?.let(onMovePages); return }
         TreeDrop.resolve(idx, dk, did, h.kind, h.id, h.zone)?.let(onMove)
     }
 
-    fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false; badge?.hide() }
+    fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false; badge?.hide(); favouriteRows?.guestHover(null) }
 
     /** A page is being dragged out of the tablet's pages panel ([ListDragState]): the Favourites heading shows for it as for a page dragged in the tree. */
     var guestPage by mutableStateOf(false)
@@ -154,24 +168,35 @@ class TreeDragState(private val slopPx: Float = 12f) {
         if (!on) hoverPage(null)
     }
 
-    /** That page is held at [at] (root): the section row or the Favourites heading under it is lit. Null, or left of every row: nothing is. */
-    fun hoverPage(at: Offset?) {
+    /**
+     * That page is held at [at] (root), with the pages it [carried] along: the section row, the Favourites heading or the favourite
+     * row under it is lit. Null, or left of every row: nothing is.
+     */
+    fun hoverPage(at: Offset?, carried: List<String> = emptyList()) {
         if (dragging != null) return
         val rows = bounds.values + listOfNotNull(favourites)
         if (at == null || rows.isEmpty() || at.x < rows.minOf { it.left }) {
             overFavourites = false
             hit = null
+            favouriteRows?.guestHover(null)
             return
         }
         val fav = favourites
         overFavourites = fav != null && at.y >= fav.top && at.y < fav.bottom
+        if (favouriteRows?.guestHover(if (overFavourites) null else at, carried) != null) {
+            hit = null
+            return
+        }
         val prefix = NodeKind.Section.name + ":"
         val over = if (overFavourites) null else bounds.entries.firstOrNull { it.key.startsWith(prefix) && at.y >= it.value.top && at.y < it.value.bottom }
         hit = over?.let { DropHit(NodeKind.Section, it.key.substringAfter(':'), DropZone.Into) }
     }
 
-    /** That page let go here: pinned over the Favourites heading, else moved to the end of the lit section ([onMove]). */
-    fun dropPage(id: String) {
+    /**
+     * That page let go here, with the pages it [carried] along (several picked ones): pinned over the Favourites heading or a
+     * favourite row, else moved to the end of the lit section ([onMove], [onMovePages]).
+     */
+    fun dropPage(id: String, carried: List<String> = listOf(id)) {
         // The tree's own drag keeps its mark; the page from the panel is let go all the same.
         if (dragging != null) {
             guestPage = false
@@ -180,9 +205,12 @@ class TreeDragState(private val slopPx: Float = 12f) {
         val h = hit
         val idx = index
         val toFavourites = overFavourites
+        val favourite = favouriteRows?.guest
         guest(false)
-        if (toFavourites) { onFavourite(id); return }
+        if (toFavourites) { carried.forEach(onFavourite); return }
+        if (favourite != null) { carried.forEach { onFavouriteAt(it, favourite) }; return }
         if (h == null || idx == null) return
+        if (carried.size > 1) { PagesDrop.resolve(idx, carried, h.kind, h.id, h.zone)?.let(onMovePages); return }
         TreeDrop.resolve(idx, NodeKind.Page, id, h.kind, h.id, h.zone)?.let(onMove)
     }
 }

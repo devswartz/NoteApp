@@ -172,6 +172,102 @@ class ListDragTest {
         assertNull(drag.dragging)
     }
 
+    // ---- several picked pages, and a page let go on a favourite row
+
+    @Test fun `a drag of one of several picked pages carries them all`() {
+        val (drag, seen) = panel()
+        val badge = com.notivelo.app.ui.pages.DragBadgeState()
+        drag.carried = { com.notivelo.app.ui.pages.PagesDrop.carried(index, listOf("p2", "p1"), it) }
+        drag.badge = badge
+        drag.start("p1", Offset(10f, 20f)) // at 318, 120
+        assertTrue(drag.carries("p1"))
+        assertTrue(drag.carries("p2"))
+        assertFalse(drag.carries("p3"))
+        assertEquals(0, badge.count)
+        // Over p2, one of the carried pages: no place to drop.
+        drag.move(Offset(0f, 40f))
+        assertNull(drag.hit)
+        assertEquals(2, badge.count)
+        drag.move(Offset(0f, 50f)) // y 210: the lower half of p3
+        assertEquals(DropHit(NodeKind.Page, "p3", DropZone.After), drag.hit)
+        drag.end { seen.taps++ }
+        assertEquals(listOf(Triple("p1", "p3", true)), seen.rows)
+        assertEquals(0, badge.count)
+        // The move it makes: both after p3, in list order; below the last row the same, at the end.
+        assertEquals(com.notivelo.app.ui.pages.PagesDrop.Move(listOf("p1", "p2"), "s1", 1), PagesPanelRules.dropSeveral(index, listOf("p1", "p2"), "p3", true))
+        assertEquals(com.notivelo.app.ui.pages.PagesDrop.Move(listOf("p1", "p2"), "s1", null), PagesPanelRules.dropSeveralAtEnd(index, listOf("p1", "p2"), s1))
+    }
+
+    @Test fun `several pages carried over a section of the sidebar all move there`() {
+        val moves = mutableListOf<TreeMove>()
+        val several = mutableListOf<com.notivelo.app.ui.pages.PagesDrop.Move>()
+        val tree = sidebar(moves, mutableListOf())
+        tree.onMovePages = { several += it }
+        val (drag, seen) = panel(tree)
+        drag.carried = { com.notivelo.app.ui.pages.PagesDrop.carried(index, listOf("p3", "p1"), it) }
+        drag.start("p1", Offset(10f, 20f))
+        drag.move(Offset(-150f, 140f)) // at 168, 260: s2
+        drag.end { seen.taps++ }
+        assertEquals(listOf(com.notivelo.app.ui.pages.PagesDrop.Move(listOf("p1", "p3"), "s2", null)), several)
+        assertTrue(moves.isEmpty())
+    }
+
+    /** The sidebar with two favourite rows (p4, p2) between the Favourites heading and the sections. */
+    private fun favourites(tree: TreeDragState, at: MutableList<Pair<String, String>>): ListDragState {
+        val rows = ListDragState()
+        rows.register("p4", Rect(60f, 130f, 300f, 160f))
+        rows.register("p2", Rect(60f, 160f, 300f, 190f))
+        tree.favouriteRows = rows
+        tree.onFavouriteAt = { id, target -> at += id to target }
+        return rows
+    }
+
+    @Test fun `a page of the tree let go on a favourite row is pinned before it`() {
+        val moves = mutableListOf<TreeMove>()
+        val pinned = mutableListOf<String>()
+        val at = mutableListOf<Pair<String, String>>()
+        val tree = sidebar(moves, pinned)
+        val rows = favourites(tree, at)
+        tree.register(NodeKind.Page, "p1", Rect(60f, 280f, 300f, 320f))
+        tree.start(NodeKind.Page, "p1", 20f, 50f) // at 110, 300
+        tree.move(-125f) // y 175: the favourite p2
+        assertEquals("p2", rows.guest)
+        assertNull(tree.hit)
+        assertFalse(tree.overFavourites)
+        tree.end { }
+        assertEquals(listOf("p1" to "p2"), at)
+        assertTrue(pinned.isEmpty())
+        assertTrue(moves.isEmpty())
+        assertNull(rows.guest)
+        // Back over a section the row is no longer lit.
+        tree.start(NodeKind.Page, "p1", 20f, 50f)
+        tree.move(-125f)
+        tree.move(45f) // y 220: s1
+        assertNull(rows.guest)
+        tree.cancel()
+    }
+
+    @Test fun `a page of the panel let go on a favourite row is pinned before it`() {
+        val at = mutableListOf<Pair<String, String>>()
+        val pinned = mutableListOf<String>()
+        val tree = sidebar(mutableListOf(), pinned)
+        val rows = favourites(tree, at)
+        val (drag, seen) = panel(tree)
+        drag.start("p1", Offset(10f, 20f)) // at 318, 120
+        drag.move(Offset(-150f, 25f)) // at 168, 145: the favourite p4
+        assertEquals("p4", rows.guest)
+        assertNull(tree.hit)
+        drag.end { seen.taps++ }
+        assertEquals(listOf("p1" to "p4"), at)
+        assertTrue(pinned.isEmpty())
+        assertNull(rows.guest)
+    }
+
+    @Test fun `pinned before the row it was let go on`() {
+        // What the drop does: pinned (at the end), then moved before the target.
+        assertEquals(listOf("a", "x", "b"), Favourites.move(Favourites.toggle(listOf("a", "b"), "x"), "x", "b", after = false))
+    }
+
     private fun sidebar(moves: MutableList<TreeMove>, pinned: MutableList<String>): TreeDragState {
         val tree = TreeDragState()
         tree.index = index
