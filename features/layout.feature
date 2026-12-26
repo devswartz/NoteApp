@@ -8,7 +8,7 @@ Feature: Resizing the sidebar and the page list
 
   @smoke @pending-mac
   Scenario: The sidebar width follows a drag and is kept after a restart
-    Pending on Mac (driver, run 49055872016): the resizer's accessibility value (its width) is empty on the Mac.
+    Pending on Mac (driver, run 51788947488): the resizer's accessibility value (its width) is empty on the Mac.
     Given I note the width of the "sidebar"
     When I drag the "sidebar" resizer by 80 pixels
     Then the "sidebar" is 80 pixels wider than noted
@@ -20,7 +20,7 @@ Feature: Resizing the sidebar and the page list
   Scenario: The page list width follows a drag and is kept after a restart
     Pending on iPad: the separate pages panel shows from a 1200 pt wide window (web FOLD_QUERY); the iPad simulator in
     landscape is 1180 pt, so the pages fold into the tree and there is no page list edge to drag.
-    Pending on Mac (driver, run 49055872016): the resizer's accessibility value (its width) is empty on the Mac.
+    Pending on Mac (driver, run 51788947488): the resizer's accessibility value (its width) is empty on the Mac.
     Given I note the width of the "pages panel"
     When I drag the "pages panel" resizer by 60 pixels
     Then the "pages panel" is 60 pixels wider than noted

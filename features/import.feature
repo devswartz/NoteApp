@@ -5,7 +5,7 @@ Feature: Import a PDF from the page menu
 
   @smoke @pending-mac @pending-ipad
   Scenario: Import PDF from the page menu makes a page with the printout
-    Pending on Mac (driver, run 49055872016): XCUITest reports the page options button not hittable (title bar area); the click needs a coordinate tap.
+    Pending on Mac (driver, run 51788947488): the page is made and opened, but the printout is not inserted on the offline live page yet (as on iPad).
     Pending on iPad (driver, run 49055872016): the page is made and opened, but the printout is not inserted on the offline live page yet.
     Given I am signed in with sample data
     And I open the page "Welcome"

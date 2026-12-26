@@ -10,7 +10,7 @@ Feature: Tasks on a page
 
   @smoke @pending-mac @pending-ipad
   Scenario: One click on a task's text puts the caret there
-    Pending on Mac (driver, run 49055872016): the readout does not see the caret in a task title yet.
+    Pending on Mac (driver, run 51788947488): the readout has the caret in the task now, but the words typed there do not show at the end of its title.
     Pending on iPad (driver, run 49055872016): the readout does not see the caret in a task title yet.
     Given I open the page "Task page"
     When I click once at the end of the title of task "Review the launch checklist"
@@ -20,7 +20,7 @@ Feature: Tasks on a page
 
   @smoke @pending-mac @pending-ipad
   Scenario: Ticking a task does not scroll the page
-    Pending on Mac (driver, run 49055872016): the page scroll view is not found by its id on the Mac yet.
+    Pending on Mac (driver, run 51788947488): the scroll mark reads the wrong box (the old document's default fragment), as on iPad.
     Pending on iPad (driver, run 49055872016): the scroll mark reads the wrong box (the old document's default fragment) yet.
     Given I open the page "Long task page"
     And I scroll until task "Task far down" is in view
@@ -49,9 +49,8 @@ Feature: Tasks on a page
     When I open the page "Welcome"
     Then the page tasks badge shows no count
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Ticking a task lowers the page Tasks badge
-    Pending on Mac (driver, run 49055872016): the click on a task's checkbox (equal-height line estimate) misses it on the Mac.
     Given I open the page "Task page"
     Then the page tasks badge shows 2
     When I click the checkbox of task "Draft release notes"
