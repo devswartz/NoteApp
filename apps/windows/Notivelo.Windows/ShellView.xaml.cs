@@ -413,6 +413,9 @@ public sealed partial class ShellView : UserControl
 
     private string? _devPage = Environment.GetEnvironmentVariable("NOTIVELO_PAGE");
 
+    /// <summary>The page last put in the Recent list (so a redraw of the same page does not read the settings again).</summary>
+    private string? _visited;
+
     private void Refresh()
     {
         if (_restorePending) RestoreNotes();
@@ -425,6 +428,13 @@ public sealed partial class ShellView : UserControl
         // a page that was deleted (or moved to the Trash) is no longer the one shown
         if (_pageId is not null && _source.CanEditTree && !_source.Loading && _source.PageTitleOf(_pageId) is null
             && !(_shownTrashed == _pageId && _source.IsTrashedPage(_pageId))) _pageId = null;
+        // an opened page leads the sidebar's Recent group (the web's sidebar.visit)
+        if (_route == AppRoute.Notes && _pageId is { } seen && seen != _visited)
+        {
+            _visited = seen;
+            var was = AppSettings.RecentPages();
+            if (was.Count == 0 || was[0] != seen) AppSettings.SetRecentPages(Notivelo.Windows.Text.Left9Rules.Visit(was, seen));
+        }
         // The page is open (a live page) only while it is shown; leaving the Notes view closes it.
         _source.OpenPage(_route == AppRoute.Notes ? _pageId : null);
         _rail.SetRoute(_route);

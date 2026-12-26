@@ -565,7 +565,7 @@ internal sealed class SidebarView : ThemedControl
         return target;
     }
 
-    /// <summary>RECENT (LOOK 4.3): a folded group with a clock, up to 5 recently edited pages when opened.</summary>
+    /// <summary>RECENT (LOOK 4.3): a folded group with a clock, up to 5 of the pages last opened on this device when opened (of any workspace, like the favourites).</summary>
     private UIElement RecentGroup()
     {
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
@@ -590,8 +590,12 @@ internal sealed class SidebarView : ThemedControl
         {
             // as the web's NotesPanel: not the open page, not a favourite (that group lists it already), at most 5
             var favs = new HashSet<string>(Host?.Favourites() ?? new List<string>());
-            foreach (var (p, _, _) in _source.RecentPages(5 + favs.Count + 1).Where(r => r.Page.Id != SelectedPageId && !favs.Contains(r.Page.Id)).Take(5))
-                box.Children.Add(PageRow(p, -1, "recent-row-"));
+            var all = new Dictionary<string, PageSummary>();
+            void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
+            foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
+            PageSummary? Find(string pageId) => all.TryGetValue(pageId, out var found) ? found : _source.PageElsewhere(pageId);
+            foreach (var recent in Left9Rules.RecentRows(AppSettings.RecentPages(), favs, SelectedPageId, x => Find(x) is not null))
+                box.Children.Add(PageRow(Find(recent)!, -1, "recent-row-"));
         }
         return box;
     }

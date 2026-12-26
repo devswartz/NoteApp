@@ -458,9 +458,32 @@ class TreeEditsTest {
     fun recentLeavesOutFavouritesAndTheOpenPage() {
         val pages = (1..8).map { page("r$it", "s", updatedAt = "2026-11-2${it}T10:00:00Z") }
         val index = TreeIndex(Tree(emptyList(), listOf(section("s", "n")), pages))
-        // Newest first: r8 is open, r7 a favourite; five are left.
-        assertEquals(listOf("r6", "r5", "r4", "r3", "r2"), Favourites.recent(index, listOf("r7"), "r8").map { it.id })
-        assertEquals(listOf("r8", "r7", "r6", "r5", "r4"), Favourites.recent(index, emptyList(), null).map { it.id })
+        // The pages last opened, newest first (not the last edited): r8 is open, r7 a favourite, "gone" was deleted; five are left.
+        val visited = listOf("r8", "r1", "r7", "gone", "r3", "r2", "r6", "r5", "r4")
+        assertEquals(listOf("r1", "r3", "r2", "r6", "r5"), Favourites.recent(index, visited, listOf("r7"), "r8").map { it.id })
+        assertEquals(listOf("r8", "r1", "r7", "r3", "r2"), Favourites.recent(index, visited, emptyList(), null).map { it.id })
+        // A page never opened on this device is not in Recent, however lately it was edited.
+        assertEquals(emptyList<String>(), Favourites.recent(index, emptyList(), emptyList(), null).map { it.id })
+    }
+
+    @Test
+    fun anOpenedPageLeadsRecentAndEightAreKept() {
+        assertEquals(listOf("b", "a"), Favourites.visit(listOf("a"), "b"))
+        assertEquals(listOf("a", "b", "c"), Favourites.visit(listOf("b", "a", "c"), "a"))
+        val same = listOf("a", "b")
+        assertEquals(same, Favourites.visit(same, "a"))
+        val full = (1..8).map { "p$it" }
+        assertEquals(listOf("x") + full.take(7), Favourites.visit(full, "x"))
+    }
+
+    @Test
+    fun openingAPagePutsItFirstInRecent() {
+        val store = MemoryStore(refreshToken = "t")
+        val m = AppViewModel(backend, store, dispatcher)
+        m.openPage("p2")
+        m.openPage("p1")
+        assertEquals(listOf("p1", "p2"), m.state.value.recentPages.take(2))
+        assertEquals(m.state.value.recentPages.joinToString(","), store.recentPages)
     }
 
     @Test

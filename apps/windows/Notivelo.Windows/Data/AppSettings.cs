@@ -37,6 +37,8 @@ internal static class AppSettings
         /// <summary>Favourites (pinned pages), in order: one list on this device across every workspace (under <see cref="DeviceFavourites"/>), as the web keeps
         /// them in the browser. Older versions kept one list per workspace id: those are read into the one list, and dropped at the next change.</summary>
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
+        /// <summary>The pages last opened on this device, newest first (the sidebar's Recent group), as the web keeps them in the browser.</summary>
+        public List<string> RecentPages { get; set; } = new();
         /// <summary>Sections folded in the sidebar tree, per account and workspace ("&lt;user&gt;|&lt;workspace&gt;" → section ids), and the workspaces folded in the
         /// notebook dropdown per account: kept on this device, as the web keeps its tree's collapsed nodes in the browser.</summary>
         public Dictionary<string, List<string>> CollapsedSections { get; set; } = new();
@@ -214,6 +216,8 @@ internal static class AppSettings
         return keys.SelectMany(k => stored.TryGetValue(k, out var l) ? l : Enumerable.Empty<string>()).Distinct().ToList();
     }
     public static List<string> Favourites() => MergedFavourites(Load().Favourites);
+    public static List<string> RecentPages() => new(Load().RecentPages);
+    public static void SetRecentPages(List<string> pages) { Load().RecentPages = pages; Save(); }
     /// <summary>The sidebar sections folded by this account in this workspace.</summary>
     public static HashSet<string> CollapsedSections(string user, string workspaceId) =>
         Load().CollapsedSections.TryGetValue(user + "|" + workspaceId, out var l) ? new HashSet<string>(l) : new HashSet<string>();
