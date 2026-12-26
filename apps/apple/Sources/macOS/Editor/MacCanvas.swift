@@ -2491,17 +2491,7 @@ extension MacCanvasView {
         var out: [PageFind.Match] = []
         for id in readingOrder {
             guard let view = boxViews[id] else { continue }
-            var ranges: [NSRange] = []
-            if !query.isEmpty {
-                let text = view.findableText as NSString
-                var from = 0
-                while from < text.length {
-                    let r = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: NSRange(location: from, length: text.length - from))
-                    guard r.location != NSNotFound, r.length > 0 else { break }
-                    ranges.append(r)
-                    from = r.location + r.length
-                }
-            }
+            let ranges = FindRules.ranges(of: query, in: view.findableText)
             view.findMatches = ranges
             view.findCurrent = nil
             out += ranges.map { PageFind.Match(box: id, range: $0) }

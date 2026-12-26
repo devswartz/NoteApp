@@ -694,20 +694,17 @@ struct SectionScreen: View {
     }
 }
 
-/// Find in page (⌘F, Mac): the find bar over the page's top right; it closes when another page opens. Nothing elsewhere.
+/// Find in page (⌘F; on iPad and iPhone also the page's ⋯ menu): the find bar over the page's top right; it closes when another
+/// page opens.
 private struct PageFindLayer: ViewModifier {
     let pageId: String
 
     func body(content: Content) -> some View {
-        #if os(macOS)
         content
             .overlay(alignment: .topTrailing) {
                 if PageFind.shared.open { PageFindBar().coversCanvas() }
             }
             .onChange(of: pageId) { _, _ in PageFind.shared.close() }
             .onDisappear { PageFind.shared.close() }
-        #else
-        content
-        #endif
     }
 }

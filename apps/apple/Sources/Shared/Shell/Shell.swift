@@ -500,6 +500,19 @@ struct AppShell: View {
         guard !shell.hasOverlay else { return }
         if case .tasks = shell.route { shell.printTasks(session) } else if case .page = shell.route { shell.printPage(session) }
     }
+
+    /// Cmd-F on an iPad or iPhone keyboard: find in the open page (`PageFind`); with no page open, the search over every page
+    /// (the Mac's Edit > Find in Page…, MacCommands).
+    private func findHere() {
+        guard !shell.hasOverlay else { return }
+        if case .page = shell.route { PageFind.shared.show() } else { shell.openSearch() }
+    }
+
+    /// Cmd-G / Shift-Cmd-G: the next or previous match on the open page (it opens the find bar when it is shut).
+    private func findStep(_ by: Int) {
+        guard !shell.hasOverlay, case .page = shell.route else { return }
+        PageFind.shared.step(by)
+    }
     #endif
 
     var body: some View {
@@ -537,6 +550,11 @@ struct AppShell: View {
                 Button("") { shell.goHistory(back: false, session) }.keyboardShortcut("]", modifiers: .command).opacity(0).accessibilityHidden(true)
                 // Print (Cmd-P, hardware keyboard): the task list on screen, or the open page.
                 Button("") { printHere() }.keyboardShortcut("p", modifiers: .command).opacity(0).accessibilityHidden(true)
+                // Find in page (Cmd-F on an open page, as the Mac's Edit menu; elsewhere the search), then Cmd-G and Shift-Cmd-G
+                // for the next and previous match.
+                Button("") { findHere() }.keyboardShortcut("f", modifiers: .command).opacity(0).accessibilityHidden(true)
+                Button("") { findStep(1) }.keyboardShortcut("g", modifiers: .command).opacity(0).accessibilityHidden(true)
+                Button("") { findStep(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true)
             }
             #else
             // The Mac's main menu has the shortcuts (MacCommands, View > Hide Sidebar is Cmd+backslash).
