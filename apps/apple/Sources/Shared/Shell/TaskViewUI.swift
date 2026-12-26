@@ -499,7 +499,8 @@ struct TaskBlocksView: View {
         }
         .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { visible($0, shown).map(\.id) }, focus: $focusedRow,
                                                shift: reorder == nil ? nil : { id, delta in stepRow(id, delta) },
-                                               groupOf: { id in groups.first { $0.contains(id) } ?? [id] }))
+                                               groupOf: { id in groups.first { $0.contains(id) } ?? [id] },
+                                               unfold: { id in openSubs = TaskTabRule.unfolded(openSubs, parent: id, all: shell.tv.expandSubs) }))
         .onAppear { shell.registerPrintable(blocks) }
         .onChange(of: blocks.map { $0.key + $0.tasks.map(\.id).joined() }) { shell.registerPrintable(blocks) }
     }
