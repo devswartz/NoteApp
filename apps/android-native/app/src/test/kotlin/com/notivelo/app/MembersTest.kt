@@ -3,6 +3,8 @@ package com.notivelo.app
 import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
+import com.notivelo.app.data.InviteExtrasRules
+import com.notivelo.app.data.InviteGive
 import com.notivelo.app.data.MemberRules
 import com.notivelo.core.InviteResult
 import com.notivelo.core.PendingInvite
@@ -41,6 +43,20 @@ class PeopleBackend(private val base: FakeBackend = FakeBackend()) : Backend by 
 
     override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult {
         log += "invite:$email:$role"
+        fail?.let { throw it }
+        invites += PendingInvite(email, role ?: "member", "u1", "2026-12-01T00:00:00Z", "2026-12-15T00:00:00Z")
+        return InviteResult("invited", emailed, "https://app.example/invite/tok-$email")
+    }
+
+    var extras = com.notivelo.core.InviteExtras(emptyList(), emptyList())
+
+    override fun inviteExtras(workspaceId: String): com.notivelo.core.InviteExtras {
+        fail?.let { throw it }
+        return extras
+    }
+
+    override fun inviteMemberWith(workspaceId: String, email: String, role: String?, teamIds: List<String>, notebooks: List<com.notivelo.core.InviteNotebook>): InviteResult {
+        log += "inviteWith:$email:$role:${teamIds.joinToString(",")}:${notebooks.joinToString(",") { "${it.id}=${it.role}" }}"
         fail?.let { throw it }
         invites += PendingInvite(email, role ?: "member", "u1", "2026-12-01T00:00:00Z", "2026-12-15T00:00:00Z")
         return InviteResult("invited", emailed, "https://app.example/invite/tok-$email")
@@ -108,6 +124,66 @@ class MembersTest {
         assertEquals(1, m.sent)
         assertFalse(m.busy)
         assertEquals("Invite sent to new@example.com. You can also copy the link.", vm.state.value.notice)
+    }
+
+    @Test
+    fun openingReadsTheTeamsAndNotebooksAnInviteCanCarry() {
+        backend.extras = com.notivelo.core.InviteExtras(
+            listOf(com.notivelo.core.TaskTeam("t1", "Design", "#0ea5e9", null, emptyList())),
+            listOf(com.notivelo.core.InviteNotebookChoice("n1", "Handbook")),
+        )
+        vm.openMembers()
+        val x = vm.state.value.membersScreen!!.extras!!
+        assertEquals(listOf("Design"), x.teams.map { it.name })
+        assertEquals(listOf("Handbook"), x.notebooks.map { it.name })
+    }
+
+    @Test
+    fun anInviteCarriesItsTeamsAndNotebooks() {
+        vm.openMembers()
+        vm.inviteMemberWith(" New@Example.com", "member", listOf("t1", "t2"), listOf(InviteGive("n1", "edit"), InviteGive("n2", "manage"), InviteGive("n3", "view")))
+        assertTrue(backend.log.toString(), "inviteWith:new@example.com:member:t1,t2:n1=EDIT,n2=MANAGE,n3=VIEW" in backend.log)
+        val m = vm.state.value.membersScreen!!
+        assertEquals(1, m.sent)
+        assertEquals("new@example.com", m.linkFor)
+        assertEquals("Invite sent to new@example.com. You can also copy the link.", vm.state.value.notice)
+    }
+
+    @Test
+    fun anInviteWithNoTeamsOrNotebooksIsThePlainInvite() {
+        vm.openMembers()
+        vm.inviteMemberWith("a@b.co", "viewer", emptyList(), emptyList())
+        assertTrue("invite:a@b.co:viewer" in backend.log)
+        assertFalse(backend.log.any { it.startsWith("inviteWith:") })
+    }
+
+    @Test
+    fun theTeamsAndNotebooksOfAnInviteFollowTheWebsRules() {
+        assertFalse(InviteExtrasRules.offered(0, 0))
+        assertTrue(InviteExtrasRules.offered(1, 0))
+        assertTrue(InviteExtrasRules.offered(0, 1))
+        assertEquals("Add to Teams", InviteExtrasRules.teamsLabel(0))
+        assertEquals("Teams (2)", InviteExtrasRules.teamsLabel(2))
+        assertEquals("Give notebooks", InviteExtrasRules.notebooksLabel(0))
+        assertEquals("Notebooks (1)", InviteExtrasRules.notebooksLabel(1))
+        assertEquals("Notebooks you manage", InviteExtrasRules.NOTEBOOKS_HEADING)
+        val teams = InviteExtrasRules.toggleTeam(InviteExtrasRules.toggleTeam(emptyList(), "t2"), "t1")
+        assertEquals(listOf("t2", "t1"), teams)
+        assertEquals(listOf("t1"), InviteExtrasRules.toggleTeam(teams, "t2"))
+        var give = InviteExtrasRules.toggleNotebook(emptyList(), "n1")
+        assertEquals(listOf(InviteGive("n1", "edit")), give)
+        give = InviteExtrasRules.setRole(give, "n1", "manage")
+        assertEquals(listOf(InviteGive("n1", "manage")), give)
+        assertEquals(emptyList<InviteGive>(), InviteExtrasRules.toggleNotebook(give, "n1"))
+        assertEquals(listOf("View", "Edit", "Manage"), InviteExtrasRules.roles.map(InviteExtrasRules::roleLabel))
+        assertEquals("Team", InviteExtrasRules.teamChip(null))
+        assertEquals("Notebook", InviteExtrasRules.notebookChip(null))
+        assertEquals("Don’t add to Design", InviteExtrasRules.removeTeamLabel("Design"))
+        assertEquals("Don’t add to team", InviteExtrasRules.removeTeamLabel(null))
+        assertEquals("Don’t give Handbook", InviteExtrasRules.removeNotebookLabel("Handbook"))
+        assertEquals("Don’t give notebook", InviteExtrasRules.removeNotebookLabel(null))
+        assertEquals("Access to Handbook", InviteExtrasRules.accessLabel("Handbook"))
+        assertEquals("Access to notebook", InviteExtrasRules.accessLabel(null))
     }
 
     @Test

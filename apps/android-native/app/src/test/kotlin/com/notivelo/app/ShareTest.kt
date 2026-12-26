@@ -240,7 +240,7 @@ class ShareTest {
         m.pages.toggleFavourite("p1")
         m.pages.open(TreeDialog.Share("p1"))
         m.pages.close()
-        assertEquals(listOf("p1"), m.state.value.pages.favourites["w1"])
-        assertEquals(PagesState(favourites = mapOf("w1" to listOf("p1"))), m.state.value.pages)
+        assertEquals(listOf("p1"), m.state.value.pages.favourites)
+        assertEquals(PagesState(favourites = listOf("p1")), m.state.value.pages)
     }
 }

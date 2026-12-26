@@ -65,7 +65,7 @@ class AppViewModel(
     private val updates: UpdateSource = NoUpdateSource,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
-    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen)))
+    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen), recentPages = com.notivelo.app.ui.pages.Favourites.parse(store.recentPages)))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
@@ -123,12 +123,23 @@ class AppViewModel(
     /** A page made offline (the server doesn't know its id yet) that is open live; it is closed while a sync may reach the server. */
     private var localOpen: String? = null
 
+    /** A page was opened: it leads the sidebar's Recent group from now on (kept on this device). */
+    private fun visited(id: String) {
+        val next = com.notivelo.app.ui.pages.Favourites.visit(_state.value.recentPages, id)
+        if (next == _state.value.recentPages) return
+        store.recentPages = com.notivelo.app.ui.pages.Favourites.write(next)
+        _state.update { it.copy(recentPages = next) }
+    }
+
     init {
         invites.load()
         restore()
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
-            _state.map { it.pageId }.distinctUntilChanged().collect { openPageHandle(it) }
+            _state.map { it.pageId }.distinctUntilChanged().collect { id ->
+                if (id != null) visited(id)
+                openPageHandle(id)
+            }
         }
         // The focused workspace follows what is open: remembered for the next launch. (Saved views are above workspaces.)
         viewModelScope.launch {
@@ -1688,6 +1699,15 @@ class AppViewModel(
             }
         }
         loadMemberPolicy(ws, onScreen = true)
+        // The Teams and notebooks an invite can carry; quiet when it fails (no pickers).
+        viewModelScope.launch {
+            try {
+                val extras = blocking { backend.inviteExtras(ws) }
+                updateMembers(ws) { it.copy(extras = extras) }
+            } catch (e: Exception) {
+                // Quiet: the invite form shows no pickers.
+            }
+        }
     }
 
     override fun loadMemberPolicy(workspaceId: String) = loadMemberPolicy(workspaceId, onScreen = false)
@@ -1710,9 +1730,18 @@ class AppViewModel(
         _state.update { it.copy(membersScreen = null) }
     }
 
-    override fun inviteMember(email: String, role: String) = peopleCall("Could not send the invite.") { ws ->
+    override fun inviteMember(email: String, role: String) = inviteMemberWith(email, role, emptyList(), emptyList())
+
+    override fun inviteMemberWith(email: String, role: String, teamIds: List<String>, notebooks: List<InviteGive>) = peopleCall("Could not send the invite.") { ws ->
         val to = email.trim().lowercase()
-        val r = blocking { backend.inviteMember(ws, to, role) }
+        val give = notebooks.map {
+            com.notivelo.core.InviteNotebook(it.id, when (it.role) {
+                "view" -> com.notivelo.core.GrantRole.VIEW
+                "manage" -> com.notivelo.core.GrantRole.MANAGE
+                else -> com.notivelo.core.GrantRole.EDIT
+            })
+        }
+        val r = blocking { if (teamIds.isEmpty() && give.isEmpty()) backend.inviteMember(ws, to, role) else backend.inviteMemberWith(ws, to, role, teamIds, give) }
         val people = blocking { backend.people(ws) }
         updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(to, r.inviteUrl), linkFor = if (r.inviteUrl != null) to else null, sent = it.sent + 1) }
         _state.update { it.copy(notice = MemberRules.invitedToast(r, to)) }

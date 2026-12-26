@@ -15,6 +15,23 @@
   <data name="about_thirdPartyNoText" xml:space="preserve"><value>No licence file in the package; licence: {0}.</value></data>
   <data name="about_thirdPartyShow" xml:space="preserve"><value>Show notices</value></data>
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
+  <data name="accessRequest_approve" xml:space="preserve"><value>Approve</value></data>
+  <data name="accessRequest_askTo" xml:space="preserve"><value>Ask to</value></data>
+  <data name="accessRequest_decline" xml:space="preserve"><value>Decline</value></data>
+  <data name="accessRequest_loading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="accessRequest_message" xml:space="preserve"><value>Message (optional)</value></data>
+  <data name="accessRequest_messageHint" xml:space="preserve"><value>Why you need it</value></data>
+  <data name="accessRequest_notFound" xml:space="preserve"><value>Request not found</value></data>
+  <data name="accessRequest_notFoundText" xml:space="preserve"><value>It may have been withdrawn, or you can no longer manage that notebook.</value></data>
+  <data name="accessRequest_request" xml:space="preserve"><value>Request access</value></data>
+  <data name="accessRequest_roleToGive" xml:space="preserve"><value>Role to give</value></data>
+  <data name="accessRequest_send" xml:space="preserve"><value>Send request</value></data>
+  <data name="accessRequest_sending" xml:space="preserve"><value>Sending…</value></data>
+  <data name="accessRequest_title" xml:space="preserve"><value>Access request</value></data>
+  <data name="accessRequest_titleIn" xml:space="preserve"><value>Access request · {0}</value></data>
+  <data name="accessRequest_withdraw" xml:space="preserve"><value>Withdraw</value></data>
+  <data name="accessRequest_withdrawRequest" xml:space="preserve"><value>Withdraw request</value></data>
+  <data name="accessRequest_withdrawn" xml:space="preserve"><value>Request withdrawn</value></data>
   <data name="android_tasks_pickWorkspaces" xml:space="preserve"><value>Pick workspaces</value></data>
   <data name="android_tasks_scopeGone" xml:space="preserve"><value>This view’s workspaces are gone. Pick workspaces.</value></data>
   <data name="android_tasks_shareIn" xml:space="preserve"><value>Share in {0}</value></data>
@@ -305,8 +322,10 @@
   <data name="shortcuts_setDueDate" xml:space="preserve"><value>Set due date</value></data>
   <data name="shortcuts_setPriority" xml:space="preserve"><value>Set priority</value></data>
   <data name="shortcuts_settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="shortcuts_settingsNote" xml:space="preserve"><value>Press ? anywhere to see these.</value></data>
   <data name="shortcuts_strikethrough" xml:space="preserve"><value>Strikethrough</value></data>
   <data name="shortcuts_then" xml:space="preserve"><value>then</value></data>
+  <data name="shortcuts_title" xml:space="preserve"><value>Keyboard shortcuts</value></data>
   <data name="shortcuts_toggleRibbon" xml:space="preserve"><value>Toggle ribbon</value></data>
   <data name="shortcuts_toggleSidebar" xml:space="preserve"><value>Toggle sidebar</value></data>
   <data name="shortcuts_turnLineIntoTask" xml:space="preserve"><value>Turn line into task</value></data>
@@ -318,6 +337,7 @@
   <data name="sidebar_createOne" xml:space="preserve"><value>Create one</value></data>
   <data name="sidebar_dropToPin" xml:space="preserve"><value>Drop a page here to pin it</value></data>
   <data name="sidebar_favourites" xml:space="preserve"><value>Favourites</value></data>
+  <data name="sidebar_newName" xml:space="preserve"><value>New name</value></data>
   <data name="sidebar_newPage" xml:space="preserve"><value>New page</value></data>
   <data name="sidebar_noPagesYet" xml:space="preserve"><value>No pages in this section yet.</value></data>
   <data name="sidebar_noSectionsYet" xml:space="preserve"><value>No sections yet.</value></data>

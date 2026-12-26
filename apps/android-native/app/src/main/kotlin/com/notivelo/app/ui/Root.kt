@@ -131,6 +131,7 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.DragBadgeHost(dragBadge)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.TreeHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.settings.FeedbackHost(state, actions)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.share.AccessRequestHost(state, actions)
         state.quickAdd?.let { q ->
             if (state.phase == Phase.SignedIn) com.notivelo.app.ui.tasks.QuickAddSheet(state, actions, q)
         }

@@ -63,7 +63,7 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
     // keeps its own row in its date group, with "↳ Parent".
     val fold = state.taskModel.supported
     val shown = remember(blocks) { blocks.flatMap { b -> b.tasks.map { it.id } }.toSet() }
-    var openSubs by remember { mutableStateOf(emptySet<String>()) }
+    val openSubs = TaskSubs.open // kept outside the list: Tab opens the parent a task went under (TaskKeys.kt)
     val groupRows = blocks.map { g -> if (fold) TaskModelRules.visible(g.tasks, shown) else g.tasks }
     // Manual order: where each row and group is (root px), the row being dragged.
     val bounds = remember { HashMap<String, Rect>() }
@@ -158,7 +158,7 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
                     val subs = TaskModelRules.subtasksUnder(state.tasks, t.id)
                     if (subs.isNotEmpty()) {
                         val open = t.id in openSubs
-                        Box(Modifier.padding(start = shift)) { SubtaskFold(subs.size, open) { openSubs = if (open) openSubs - t.id else openSubs + t.id } }
+                        Box(Modifier.padding(start = shift)) { SubtaskFold(subs.size, open) { TaskSubs.open = if (open) TaskSubs.open - t.id else TaskSubs.open + t.id } }
                         if (open) for (sub in subs) Box(Modifier.padding(start = 28.dp + shift)) { TaskRow(sub, state, actions, phone, today) }
                     }
                 }

@@ -442,12 +442,14 @@ class TreeEditsTest {
     }
 
     @Test
-    fun favouritesAreKeptPerWorkspaceInOrder() {
-        val text = Favourites.write(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x"), "w3" to emptyList()))
-        assertEquals("w1=p2,p1\nw2=x", text)
-        assertEquals(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x")), Favourites.parse(text))
-        assertNull(Favourites.write(emptyMap()))
-        assertEquals(emptyMap<String, List<String>>(), Favourites.parse(null))
+    fun favouritesAreOneListPerDeviceInOrder() {
+        val text = Favourites.write(listOf("p2", "p1", "x"))
+        assertEquals("p2,p1,x", text)
+        assertEquals(listOf("p2", "p1", "x"), Favourites.parse(text))
+        assertNull(Favourites.write(emptyList()))
+        assertEquals(emptyList<String>(), Favourites.parse(null))
+        // What older versions stored (one line per workspace) becomes the one list.
+        assertEquals(listOf("p2", "p1", "x"), Favourites.parse("w1=p2,p1\nw2=x,p1\nw3="))
         assertEquals(listOf("a", "b"), Favourites.toggle(listOf("a"), "b"))
         assertEquals(listOf("a"), Favourites.toggle(listOf("a", "b"), "b"))
     }
@@ -456,9 +458,32 @@ class TreeEditsTest {
     fun recentLeavesOutFavouritesAndTheOpenPage() {
         val pages = (1..8).map { page("r$it", "s", updatedAt = "2026-11-2${it}T10:00:00Z") }
         val index = TreeIndex(Tree(emptyList(), listOf(section("s", "n")), pages))
-        // Newest first: r8 is open, r7 a favourite; five are left.
-        assertEquals(listOf("r6", "r5", "r4", "r3", "r2"), Favourites.recent(index, listOf("r7"), "r8").map { it.id })
-        assertEquals(listOf("r8", "r7", "r6", "r5", "r4"), Favourites.recent(index, emptyList(), null).map { it.id })
+        // The pages last opened, newest first (not the last edited): r8 is open, r7 a favourite, "gone" was deleted; five are left.
+        val visited = listOf("r8", "r1", "r7", "gone", "r3", "r2", "r6", "r5", "r4")
+        assertEquals(listOf("r1", "r3", "r2", "r6", "r5"), Favourites.recent(index, visited, listOf("r7"), "r8").map { it.id })
+        assertEquals(listOf("r8", "r1", "r7", "r3", "r2"), Favourites.recent(index, visited, emptyList(), null).map { it.id })
+        // A page never opened on this device is not in Recent, however lately it was edited.
+        assertEquals(emptyList<String>(), Favourites.recent(index, emptyList(), emptyList(), null).map { it.id })
+    }
+
+    @Test
+    fun anOpenedPageLeadsRecentAndEightAreKept() {
+        assertEquals(listOf("b", "a"), Favourites.visit(listOf("a"), "b"))
+        assertEquals(listOf("a", "b", "c"), Favourites.visit(listOf("b", "a", "c"), "a"))
+        val same = listOf("a", "b")
+        assertEquals(same, Favourites.visit(same, "a"))
+        val full = (1..8).map { "p$it" }
+        assertEquals(listOf("x") + full.take(7), Favourites.visit(full, "x"))
+    }
+
+    @Test
+    fun openingAPagePutsItFirstInRecent() {
+        val store = MemoryStore(refreshToken = "t")
+        val m = AppViewModel(backend, store, dispatcher)
+        m.openPage("p2")
+        m.openPage("p1")
+        assertEquals(listOf("p1", "p2"), m.state.value.recentPages.take(2))
+        assertEquals(m.state.value.recentPages.joinToString(","), store.recentPages)
     }
 
     @Test
@@ -466,11 +491,22 @@ class TreeEditsTest {
         val m = model()
         m.pages.toggleFavourite("p2")
         m.pages.toggleFavourite("p1")
-        val ids = m.state.value.pages.favourites["w1"]!!
+        val ids = m.state.value.pages.favourites
         assertEquals(listOf("p2", "p1"), ids)
         assertEquals(listOf("p2", "p1"), Favourites.pages(TreeIndex(tree), ids).map { it.id })
         assertEquals(listOf("p1"), Favourites.pages(TreeIndex(tree), listOf("gone", "p1")).map { it.id })
         m.pages.toggleFavourite("p2")
-        assertEquals(listOf("p1"), m.state.value.pages.favourites["w1"])
+        assertEquals(listOf("p1"), m.state.value.pages.favourites)
+    }
+
+    @Test
+    fun favouritesOfEveryWorkspaceAreOneListOnTheDevice() {
+        // What an older version stored: one line per workspace. All of them show, whichever workspace is open.
+        val store = MemoryStore(refreshToken = "t").also { it.favourites = "w2=x\nw1=p1" }
+        val m = AppViewModel(backend, store, dispatcher)
+        assertEquals(listOf("x", "p1"), m.state.value.pages.favourites)
+        m.pages.toggleFavourite("p2")
+        assertEquals(listOf("x", "p1", "p2"), m.state.value.pages.favourites)
+        assertEquals("x,p1,p2", store.favourites)
     }
 }

@@ -115,6 +115,8 @@ object TaskModelRules {
             TaskPasteKind.MOVED -> "${what(n)} moved"
             TaskPasteKind.DETACHED -> "${what(n)} taken off ${if (n == 1) "its page" else "their pages"}"
             TaskPasteKind.DUPLICATED -> "Pasted ${if (n == 1) "1 copy" else "$n copies"}"   // the web's words (taskPlacement.ts)
+            // cut or copied in another account: new tasks from what was copied (the web's recreate)
+            TaskPasteKind.RECREATED -> "Pasted ${if (n == 1) "a new task" else "$n new tasks"} (the originals aren’t in this account)"
             TaskPasteKind.LINKED -> return ""
         }
         return text + tail(r)
@@ -276,12 +278,14 @@ class TaskModelController(
             linked(clip.taskIds)
             return
         }
+        // the workspace in hand: where tasks copied in another account are made anew when there is no page (the Tasks view)
+        val ws = state.value.newTaskWorkspaceId
         val on = shown()
         scope.launch {
             try {
-                val r = withContext(io) { backend.pasteTaskClip(clip, to) }
+                val r = withContext(io) { backend.pasteTaskClip(clip, to, ws) }
                 if (r.kind == TaskPasteKind.MOVED || r.kind == TaskPasteKind.DETACHED) set { it.copy(cut = emptySet()) }
-                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo, on) { backend.pasteTaskClip(clip, to).result.undo }
+                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo, on) { backend.pasteTaskClip(clip, to, ws).result.undo }
             } catch (e: BackendError) {
                 fail(e)
             }
@@ -326,18 +330,13 @@ class TaskModelController(
     }
 
     override fun promote(ids: List<String>) {
-        val tasks = state.value.tasks
-        val subs = tasks.filter { it.id in ids && it.parentId != null }
-        val parent = subs.firstOrNull()?.let { s -> tasks.firstOrNull { it.id == s.parentId } }
-        if (parent == null) {
+        // Every picked subtask goes, each after its own parent's line (the core groups them by parent: the web's promoteTasks).
+        val list = state.value.tasks.filter { it.id in ids && it.parentId != null }.map { it.id }
+        if (list.isEmpty()) {
             say("Only subtasks can be promoted", null, null, null)
             return
         }
-        val list = subs.filter { it.parentId == parent.id }.map { it.id }
-        val to = parent.pageId?.let { TaskPlace(pageId = it, boxId = parent.boxId, afterTaskId = parent.id) }
-        change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") {
-            if (to != null) backend.moveTasks(list, to) else backend.detachTasks(list)
-        }
+        change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") { backend.promoteTasks(list) }
     }
 
     override fun makeSubtasks(ids: List<String>, parentId: String?) {

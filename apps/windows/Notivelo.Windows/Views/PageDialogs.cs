@@ -452,6 +452,8 @@ internal static partial class PageDialogs
                 case LockMode.LockPage:
                     err = hasPassword ? null : await src.SetLockPassword(first.Password, null);
                     if (err is null) err = await src.LockPage(pageId!);
+                    // a page that got locked leaves Recent (the web's forgetRecent)
+                    if (err is null) { var recent = AppSettings.RecentPages(); if (recent.Remove(pageId!)) AppSettings.SetRecentPages(recent); }
                     done = "Page locked"; break;
                 default: err = await src.RemovePageLock(pageId!, current.Password); done = "Lock removed"; break;
             }

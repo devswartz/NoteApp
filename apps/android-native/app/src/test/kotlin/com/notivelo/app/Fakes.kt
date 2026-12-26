@@ -50,6 +50,8 @@ class MemoryStore(
     override var wsMemory: String? = null
     override var notebookOpen: String? = null
     override var pendingInvite: String? = null
+    override var favourites: String? = null
+    override var recentPages: String? = null
 }
 
 /** A [Backend] that answers from maps, or throws what a test sets. */

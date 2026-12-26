@@ -29,12 +29,12 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.PageMeta
 
 /**
- * The favourite pages the phone's Notes screen lists (the web's NotesHome.tsx, `favPages`): every workspace's, as the screen
+ * The favourite pages the phone's Notes screen lists (the web's NotesHome.tsx, `favPages`): the device's one list, as the screen
  * lists every workspace's notebooks, each once, in the order they were added; a page that is gone is left out.
  * [index] is the tree of all the workspaces together.
  */
-fun phoneFavourites(index: TreeIndex?, favourites: Map<String, List<String>>): List<PageMeta> =
-    if (index == null) emptyList() else Favourites.pages(index, favourites.values.flatten().distinct())
+fun phoneFavourites(index: TreeIndex?, favourites: List<String>): List<PageMeta> =
+    if (index == null) emptyList() else Favourites.pages(index, favourites.distinct())
 
 /** The Favourites group at the top of the phone's Notes screen: nothing at all when there are no favourites. */
 @Composable

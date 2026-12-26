@@ -84,6 +84,64 @@ internal sealed class SidebarView : ThemedControl
         return built;
     }
 
+    // ---- rename in place (the web's RenameInput): Rename in a row's menu turns its name into a box; Enter or leaving saves, Esc cancels ----
+
+    private string? _renameKey;
+    private string _renameText = "";
+    private TextBox? _renameBox;   // the box of the current build: a LostFocus from an older one (a redraw replaced it) saves nothing
+
+    private void StartRename(string key, string current)
+    {
+        _renameKey = key; _renameText = current;
+        Rebuild();
+    }
+
+    private TextBox RenameBox(string key, TreeKind kind, string id, string current)
+    {
+        var tb = new TextBox
+        {
+            Text = _renameText, FontSize = 13, MaxLength = 200, Padding = new Thickness(8, 2, 8, 2), MinHeight = 24, Height = 24, BorderBrush = B("Accent"), Background = B("Bg"), Foreground = B("Text"),
+            FontFamily = Ui.Font, VerticalAlignment = VerticalAlignment.Center,
+        };
+        _renameBox = tb;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tb, "rename-input");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tb, L10n.SidebarNewName);
+        tb.TextChanged += (_, _) => { if (_renameBox == tb && _renameKey == key) _renameText = tb.Text; };
+        tb.Tapped += (_, e) => e.Handled = true;
+        tb.DoubleTapped += (_, e) => e.Handled = true;
+        tb.RightTapped += (_, e) => e.Handled = true;
+        tb.KeyDown += (_, e) =>
+        {
+            if (e.Key == VirtualKey.Enter) { e.Handled = true; FinishRename(key, kind, id, current, save: true); }
+            else if (e.Key == VirtualKey.Escape) { e.Handled = true; FinishRename(key, kind, id, current, save: false); }
+        };
+        tb.LostFocus += (_, _) => { if (_renameBox == tb && _renameKey == key) FinishRename(key, kind, id, current, save: true, refocus: false); };
+        tb.Loaded += (_, _) =>
+        {
+            // the box takes the keyboard once it is in the tree; a focus call this early can miss, so try again on the next passes until it has it
+            var tries = 0;
+            void Take()
+            {
+                if (_renameBox != tb || _renameKey != key) return;
+                if (tb.Focus(FocusState.Programmatic) && FocusManager.GetFocusedElement(tb.XamlRoot) == tb) { tb.SelectAll(); return; }
+                if (++tries < 20) tb.DispatcherQueue.TryEnqueue(Take);
+            }
+            Take();
+        };
+        return tb;
+    }
+
+    private void FinishRename(string key, TreeKind kind, string id, string current, bool save, bool refocus = true)
+    {
+        if (_renameKey != key) return;
+        var text = RenameRules.Result(current, _renameText, save);
+        _renameKey = null; _renameText = ""; _renameBox = null;
+        if (text is not null) Host?.Tree.Rename(kind, id, text);
+        if (refocus) _focusKey = key;
+        Rebuild();
+        if (refocus) FocusRow(key);
+    }
+
     // ---- row helper -------------------------------------------------------------------------------------------
 
     /// <summary><paramref name="picked"/>: one of several picked pages (the web's .sb-row.is-multi): the soft accent fill with an accent line on its left edge.</summary>
@@ -385,11 +443,13 @@ internal sealed class SidebarView : ThemedControl
             PopupMenu.Show(Host.Overlay, items, picker, id: "menu-notebook-picker", width: 272);
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "notebook-picker");
-        head.Children.Add(picker);
+        // Rename in the notebook's menu: the box stands where the picker was (as the web)
+        var nbKey = "nb:" + nb.Id;
+        head.Children.Add(_renameKey == nbKey ? RenameBox(nbKey, TreeKind.Notebook, nb.Id, nb.Name) : picker);
         var more = Ui.IconButton("ellipsis", 15, 24, 24, "Notebook options");
         more.Margin = new Thickness(4, 0, 0, 0);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "notebook-more");
-        more.Click += (_, _) => Host?.Tree.NotebookMenu(more, nb);
+        more.Click += (_, _) => Host?.Tree.NotebookMenu(more, nb, () => StartRename(nbKey, nb.Name));
         Grid.SetColumn(more, 1);
         head.Children.Add(more);
         root.Children.Add(head);
@@ -469,7 +529,7 @@ internal sealed class SidebarView : ThemedControl
         return btn;
     }
 
-    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first. With none, the group is there only while a page is dragged, as a place to drop it
+    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages, first: one list on this device, with the pages of every workspace (one of another workspace opens there). With none, the group is there only while a page is dragged, as a place to drop it
     /// (the web's NotesPanel). Pinning is also in the page menu ("Add to favourites").</summary>
     private UIElement? FavouritesGroup()
     {
@@ -477,7 +537,9 @@ internal sealed class SidebarView : ThemedControl
         var all = new Dictionary<string, PageSummary>();
         void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
         foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
-        var ids = Left9Rules.LiveFavourites(Host.Favourites(), new HashSet<string>(all.Keys));
+        var pinned = Host.Favourites();
+        foreach (var id in pinned) if (!all.ContainsKey(id) && _source.PageElsewhere(id) is { } other) all[id] = other;
+        var ids = Left9Rules.LiveFavourites(pinned, new HashSet<string>(all.Keys));
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         var head = GroupHeading(L10n.SidebarFavourites, false);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-favourites");
@@ -503,7 +565,7 @@ internal sealed class SidebarView : ThemedControl
         return target;
     }
 
-    /// <summary>RECENT (LOOK 4.3): a folded group with a clock, up to 5 recently edited pages when opened.</summary>
+    /// <summary>RECENT (LOOK 4.3): a folded group with a clock, up to 5 of the pages last opened on this device when opened (of any workspace, like the favourites).</summary>
     private UIElement RecentGroup()
     {
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
@@ -528,8 +590,12 @@ internal sealed class SidebarView : ThemedControl
         {
             // as the web's NotesPanel: not the open page, not a favourite (that group lists it already), at most 5
             var favs = new HashSet<string>(Host?.Favourites() ?? new List<string>());
-            foreach (var (p, _, _) in _source.RecentPages(5 + favs.Count + 1).Where(r => r.Page.Id != SelectedPageId && !favs.Contains(r.Page.Id)).Take(5))
-                box.Children.Add(PageRow(p, -1, "recent-row-"));
+            var all = new Dictionary<string, PageSummary>();
+            void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
+            foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
+            PageSummary? Find(string pageId) => all.TryGetValue(pageId, out var found) ? found : _source.PageElsewhere(pageId);
+            foreach (var recent in Left9Rules.RecentRows(AppSettings.RecentPages(), favs, SelectedPageId, x => Find(x) is not null))
+                box.Children.Add(PageRow(Find(recent)!, -1, "recent-row-"));
         }
         return box;
     }
@@ -609,7 +675,9 @@ internal sealed class SidebarView : ThemedControl
         var tab = new Border { Width = 4, Height = 14, CornerRadius = new CornerRadius(2), Background = Ui.Hex(s.ColorHex), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(tab, 1);
         g.Children.Add(tab);
-        var nameTb = Ui.Text(s.Name, 14, selectedHere ? B("Accent") : B("Text2"), selectedHere ? 600 : 400);
+        var secKey = "sec:" + s.Id;
+        var renaming = canEdit && _renameKey == secKey;
+        FrameworkElement nameTb = renaming ? RenameBox(secKey, TreeKind.Section, s.Id, s.Name) : Ui.Text(s.Name, 14, selectedHere ? B("Accent") : B("Text2"), selectedHere ? 600 : 400);
         Grid.SetColumn(nameTb, 2);
         g.Children.Add(nameTb);
         var row = Row(30, 6, selectedHere, () => OpenSection(s), g, new Thickness(6 + 14 * depth, 0, 4, 0));
@@ -617,7 +685,7 @@ internal sealed class SidebarView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, s.Name);
         if (canEdit)
         {
-            Draggable(row, TreeKind.Section, s.Id);
+            if (!renaming) Draggable(row, TreeKind.Section, s.Id);
             DropTarget(row, TreeKind.Section, s.Id);
             // hover actions: "+" New page, "..." Section options (always there for the UI tests, drawn on hover)
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, Opacity = 0 };
@@ -628,13 +696,14 @@ internal sealed class SidebarView : ThemedControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L10n.SidebarSectionOptions + ": " + s.Name);
             add.Tapped += (_, e) => e.Handled = true; more.Tapped += (_, e) => e.Handled = true;
             add.Click += (_, _) => Host!.Tree.NewPage(s.Id);
-            more.Click += (_, _) => Host!.Tree.SectionMenu(more, _nb, s);
+            void RenameHere() => StartRename(secKey, s.Name);
+            more.Click += (_, _) => Host!.Tree.SectionMenu(more, _nb, s, rename: RenameHere);
             actions.Children.Add(add); actions.Children.Add(more);
             Grid.SetColumn(actions, 3);
             g.Children.Add(actions);
             row.PointerEntered += (_, _) => actions.Opacity = 1;
             row.PointerExited += (_, _) => actions.Opacity = 0;
-            row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.SectionMenu(null, _nb, s, e.GetPosition(null)); };
+            row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.SectionMenu(null, _nb, s, e.GetPosition(null), RenameHere); };
         }
         var focus = Focusable(row, "sec:" + s.Id, () => OpenSection(s), s.Name, parentRow, s.Id, hasChildren ? open : null);
         parent.Children.Add(focus);
@@ -738,7 +807,10 @@ internal sealed class SidebarView : ThemedControl
         var g = Cols(Px(14), Star, Auto, Auto);
         g.ColumnSpacing = 6;
         g.Children.Add(PageGlyph(p.Emoji, selected));
-        var t = Ui.Text(p.Title, 14, selected ? B("Accent") : B("Text2"), selected ? 500 : 400);
+        var rowKey = idPrefix + p.Id;
+        var title = p.Title == "Untitled" ? "" : p.Title;   // an untitled page starts with an empty box
+        var renaming = Host is not null && _renameKey == rowKey;
+        FrameworkElement t = renaming ? RenameBox(rowKey, TreeKind.Page, p.Id, title) : Ui.Text(p.Title, 14, selected ? B("Accent") : B("Text2"), selected ? 500 : 400);
         Grid.SetColumn(t, 1);
         g.Children.Add(t);
         if (p.Locked)
@@ -761,19 +833,20 @@ internal sealed class SidebarView : ThemedControl
         if (picked) Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(row, "selected");
         if (Host is not null)
         {
-            if (fav) { Draggable(row, TreeKind.Page, p.Id, favourite: true); FavouriteTarget(row, p.Id); }
-            else if (_canEdit && draggable && idPrefix != "recent-row-") { Draggable(row, TreeKind.Page, p.Id); DropTarget(row, TreeKind.Page, p.Id); }
+            if (fav) { if (!renaming) Draggable(row, TreeKind.Page, p.Id, favourite: true); FavouriteTarget(row, p.Id); }
+            else if (_canEdit && draggable && idPrefix != "recent-row-") { if (!renaming) Draggable(row, TreeKind.Page, p.Id); DropTarget(row, TreeKind.Page, p.Id); }
             var more = Ui.IconButton("ellipsis", 15, 24, 24, L10n.SidebarPageOptions);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, (fav ? "fav-more-" : idPrefix == "recent-row-" ? "recent-more-" : "page-more-") + p.Id);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L10n.SidebarPageOptions + ": " + p.Title);
             more.Opacity = selected ? 1 : 0;
             more.Tapped += (_, e) => e.Handled = true;
-            more.Click += (_, _) => Host!.Tree.PageMenu(more, p);
+            void RenameHere() => StartRename(rowKey, title);
+            more.Click += (_, _) => Host!.Tree.PageMenu(more, p, rename: RenameHere);
             Grid.SetColumn(more, 3);
             g.Children.Add(more);
             row.PointerEntered += (_, _) => more.Opacity = 1;
             row.PointerExited += (_, _) => more.Opacity = selected ? 1 : 0;
-            row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.PageMenu(null, p, e.GetPosition(null)); };
+            row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.PageMenu(null, p, e.GetPosition(null), rename: RenameHere); };
         }
         return Focusable(row, idPrefix + p.Id, () => { Host?.ClearPageSel(); PageSelected?.Invoke(p.Id); }, p.Title.Length == 0 ? "Untitled" : p.Title, parent);
     }

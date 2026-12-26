@@ -34,8 +34,11 @@ internal static class AppSettings
         public Dictionary<string, List<string>> TaskOrders { get; set; } = new();
         /// <summary>The user last signed in per server (JSON of <c>OfflineStart.Kept</c>), so a cold start without network can open the shell from the stored data.</summary>
         public Dictionary<string, string> LastUsers { get; set; } = new();
-        /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
+        /// <summary>Favourites (pinned pages), in order: one list on this device across every workspace (under <see cref="DeviceFavourites"/>), as the web keeps
+        /// them in the browser. Older versions kept one list per workspace id: those are read into the one list, and dropped at the next change.</summary>
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
+        /// <summary>The pages last opened on this device, newest first (the sidebar's Recent group), as the web keeps them in the browser.</summary>
+        public List<string> RecentPages { get; set; } = new();
         /// <summary>Sections folded in the sidebar tree, per account and workspace ("&lt;user&gt;|&lt;workspace&gt;" → section ids), and the workspaces folded in the
         /// notebook dropdown per account: kept on this device, as the web keeps its tree's collapsed nodes in the browser.</summary>
         public Dictionary<string, List<string>> CollapsedSections { get; set; } = new();
@@ -204,7 +207,17 @@ internal static class AppSettings
     public static void SetLastUser(string server, string json) { Load().LastUsers[server] = json; Save(); }
     public static void ClearLastUser(string server) { if (Load().LastUsers.Remove(server)) Save(); }
 
-    public static List<string> Favourites(string workspaceId) => Load().Favourites.TryGetValue(workspaceId, out var l) ? new List<string>(l) : new List<string>();
+    /// <summary>The key of the device's one list of favourites in <c>Favourites</c> (no workspace id is "*").</summary>
+    public const string DeviceFavourites = "*";
+    /// <summary>The favourites of the device: its one list first, then what older versions kept per workspace (in key order), each page once.</summary>
+    public static List<string> MergedFavourites(IReadOnlyDictionary<string, List<string>> stored)
+    {
+        var keys = stored.Keys.Where(k => k != DeviceFavourites).OrderBy(k => k, StringComparer.Ordinal).Prepend(DeviceFavourites);
+        return keys.SelectMany(k => stored.TryGetValue(k, out var l) ? l : Enumerable.Empty<string>()).Distinct().ToList();
+    }
+    public static List<string> Favourites() => MergedFavourites(Load().Favourites);
+    public static List<string> RecentPages() => new(Load().RecentPages);
+    public static void SetRecentPages(List<string> pages) { Load().RecentPages = pages; Save(); }
     /// <summary>The sidebar sections folded by this account in this workspace.</summary>
     public static HashSet<string> CollapsedSections(string user, string workspaceId) =>
         Load().CollapsedSections.TryGetValue(user + "|" + workspaceId, out var l) ? new HashSet<string>(l) : new HashSet<string>();
@@ -226,7 +239,7 @@ internal static class AppSettings
         Save();
     }
 
-    public static void SetFavourites(string workspaceId, List<string> pages) { if (pages.Count == 0) Load().Favourites.Remove(workspaceId); else Load().Favourites[workspaceId] = pages; Save(); }
+    public static void SetFavourites(List<string> pages) { var all = Load().Favourites; all.Clear(); if (pages.Count > 0) all[DeviceFavourites] = pages; Save(); }
 
     public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);
     public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }

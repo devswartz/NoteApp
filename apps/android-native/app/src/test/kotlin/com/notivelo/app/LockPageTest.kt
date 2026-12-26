@@ -71,6 +71,15 @@ class LockPageTest {
     }
 
     @Test
+    fun aPageThatGotLockedLeavesRecent() {
+        val m = model()
+        m.openPage("p1")
+        assertEquals(listOf("p1"), m.state.value.recentPages)
+        m.pages.lockPage("p1")
+        assertEquals(emptyList<String>(), m.state.value.recentPages)
+    }
+
+    @Test
     fun aRefusedLockShowsTheWebsWords() {
         val m = model()
         backend.fail = BackendError.Other("not_private: only you can see it")

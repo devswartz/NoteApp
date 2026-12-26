@@ -51,6 +51,9 @@ final class SessionModel {
     var viewsVersion = 0
     /// Ticks not yet confirmed by the server (task id → done).
     private(set) var pendingDone: [String: Bool] = [:]
+    /// Tasks ticked a moment ago (`TaskLinger`): the open lists keep their rows, dimmed.
+    private(set) var lingering: Set<String> = []
+    @ObservationIgnored private var lingerTurn: [String: Int] = [:]
     private(set) var loadError: String?
     private(set) var loading = false
     /// The device has a network path (the offline banner waits 30 s after this turns false).
@@ -1196,7 +1199,8 @@ final class SessionModel {
         if let last = prefetchedAt[ws], Date().timeIntervalSince(last) < 600 { return }
         prefetching = true
         let defaults = UserDefaults.standard
-        let favourites = (defaults.dictionary(forKey: "favouritePages") as? [String: [String]])?[ws] ?? []
+        // Every favourite on the device (one list per account, across workspaces); ids of other workspaces are not this run's.
+        let favourites = ((defaults.dictionary(forKey: "favouritePages") as? [String: [String]]) ?? [:]).values.flatMap { $0 }
         let first = (defaults.stringArray(forKey: "recentPages") ?? []) + favourites
         let core = self.core
         flushQueue.async { [weak self] in
@@ -1224,6 +1228,18 @@ final class SessionModel {
         }
     }
 
+    /// Keep a task just ticked among the open ones for `TaskLinger.seconds` (a second tick in that time starts it again).
+    private func linger(_ id: String) {
+        let turn = (lingerTurn[id] ?? 0) + 1
+        lingerTurn[id] = turn
+        lingering.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + TaskLinger.seconds) { [weak self] in
+            guard let self, self.lingerTurn[id] == turn else { return }
+            self.lingerTurn[id] = nil
+            self.lingering.remove(id)
+        }
+    }
+
     /// Tick or untick: shown at once, sent to the server, then the list is fetched again.
     func setDone(_ task: CoreTask, _ done: Bool) {
         let id = task.id
@@ -1231,6 +1247,7 @@ final class SessionModel {
             BddStore.shared.setDone(id, done)
             return
         }
+        if done, !isDone(task) { linger(id) } else if !done { lingering.remove(id) }
         pendingDone[id] = done
         call(localFirst: true, { try $0.setTaskDone(taskId: id, done: done) }) { result in
             switch result {

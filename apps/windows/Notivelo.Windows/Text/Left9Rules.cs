@@ -63,7 +63,7 @@ public static class Left9Rules
     /// <summary>The next theme of "Switch theme" (the web's cycleTheme order: light, dark, hybrid, system).</summary>
     public static ThemeMode NextTheme(ThemeMode m) => m switch { ThemeMode.Light => ThemeMode.Dark, ThemeMode.Dark => ThemeMode.Hybrid, ThemeMode.Hybrid => ThemeMode.System, _ => ThemeMode.Light };
 
-    // ---- Favourites (pinned pages, kept per workspace on this device) ----
+    // ---- Favourites (pinned pages: one list on this device, across workspaces) ----
 
     /// <summary>The list with the page added at the end, or removed when it was there.</summary>
     /// <summary>With nothing pinned, a drag of a page (not one already in the Favourites) shows "Drop a page here to pin it".</summary>
@@ -115,6 +115,20 @@ public static class Left9Rules
 
     /// <summary>The pinned pages that still exist, in the pinned order (a deleted or moved-away page just stops showing).</summary>
     public static List<string> LiveFavourites(IEnumerable<string> list, IReadOnlySet<string> existing) => list.Where(existing.Contains).Distinct().ToList();
+
+    // ---- Recent (the pages last opened on this device, newest first: the web's sidebar recents) ----
+
+    /// <summary>This many opened pages are remembered (the web's RECENT_MAX); the group shows <see cref="RecentShown"/>.</summary>
+    public const int RecentKept = 8;
+    public const int RecentShown = 5;
+
+    /// <summary><paramref name="visited"/> with <paramref name="id"/> opened just now: first, once, the oldest dropped.</summary>
+    public static List<string> Visit(IReadOnlyList<string> visited, string id) =>
+        visited.Count > 0 && visited[0] == id ? visited.ToList() : visited.Where(x => x != id).Prepend(id).Take(RecentKept).ToList();
+
+    /// <summary>The Recent group's pages: the last opened that still exist, without the favourites and the page that is open (the web's NotesPanel).</summary>
+    public static List<string> RecentRows(IEnumerable<string> visited, IReadOnlySet<string> favourites, string? openPageId, Func<string, bool> exists) =>
+        visited.Where(id => id != openPageId && !favourites.Contains(id) && exists(id)).Distinct().Take(RecentShown).ToList();
 
     // ---- create page from a link ----
 

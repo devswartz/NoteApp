@@ -162,8 +162,9 @@ public sealed partial class ShellView : UserControl
         _rail.ToggleSidebar += () => { _sidebarOpen = !_sidebarOpen; ApplySidebar(); _rail.SetSidebarOpen(_sidebarOpen); };
         _rail.CurrentTheme = () => _theme;
         _rail.ThemeSelected += m => SetTheme(m);
-        _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
-        _pagesPanel.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        // a favourite of another workspace opens there (FollowPage does nothing for a page of the workspace in hand)
+        _sidebar.PageSelected += id => { _source.FollowPage(id); _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        _pagesPanel.PageSelected += id => { _source.FollowPage(id); _pageId = id; _route = AppRoute.Notes; Refresh(); };
         // a click on a section (the web's sectionTarget): it is the open section; its last page opens through PageSelected
         Action<string> sectionOpened = id => { _openSection = id; _sectionPlace = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
         _sidebar.SectionOpened += sectionOpened;
@@ -412,6 +413,9 @@ public sealed partial class ShellView : UserControl
 
     private string? _devPage = Environment.GetEnvironmentVariable("NOTIVELO_PAGE");
 
+    /// <summary>The page last put in the Recent list (so a redraw of the same page does not read the settings again).</summary>
+    private string? _visited;
+
     private void Refresh()
     {
         if (_restorePending) RestoreNotes();
@@ -424,6 +428,13 @@ public sealed partial class ShellView : UserControl
         // a page that was deleted (or moved to the Trash) is no longer the one shown
         if (_pageId is not null && _source.CanEditTree && !_source.Loading && _source.PageTitleOf(_pageId) is null
             && !(_shownTrashed == _pageId && _source.IsTrashedPage(_pageId))) _pageId = null;
+        // an opened page leads the sidebar's Recent group (the web's sidebar.visit)
+        if (_route == AppRoute.Notes && _pageId is { } seen && seen != _visited)
+        {
+            _visited = seen;
+            var was = AppSettings.RecentPages();
+            if (was.Count == 0 || was[0] != seen) AppSettings.SetRecentPages(Notivelo.Windows.Text.Left9Rules.Visit(was, seen));
+        }
         // The page is open (a live page) only while it is shown; leaving the Notes view closes it.
         _source.OpenPage(_route == AppRoute.Notes ? _pageId : null);
         _rail.SetRoute(_route);

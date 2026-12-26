@@ -4,9 +4,10 @@ namespace Notivelo.Windows.Data;
 
 // Models and pure rules for the notification inbox, the save state, the public share link and account deletion (Apple's Inbox.swift, AppBadge.swift, SettingsAccount).
 
-/// <summary>One notification of the inbox. <see cref="ActorName"/> is the person who caused it (none for a reminder).</summary>
+/// <summary>One notification of the inbox. <see cref="ActorName"/> is the person who caused it (none for a reminder). <see cref="RequestId"/>: the access
+/// request it opens (an ask to decide, or a decline).</summary>
 public sealed record InboxItem(
-    string Id, string Kind, string? ActorName, string? ActorColor, string Title, string Body, string CreatedAt, bool IsRead, string? WorkspaceId, string? PageId, string? TaskId);
+    string Id, string Kind, string? ActorName, string? ActorColor, string Title, string Body, string CreatedAt, bool IsRead, string? WorkspaceId, string? PageId, string? TaskId, string? RequestId = null);
 
 public sealed record InboxPage(IReadOnlyList<InboxItem> Items, int Unread, string? NextBefore);
 
@@ -59,7 +60,7 @@ public static class AuditRules
 
     public static string InboxIcon(string kind) => kind switch
     {
-        "mention" => "at-sign", "comment" => "message-square", "shared" => "share-2", "invite" => "user-plus", "assigned" => "user-plus", "reminder" => "alarm-clock", _ => "bell",
+        "mention" => "at-sign", "comment" => "message-square", "shared" => "share-2", "invite" => "user-plus", "assigned" => "user-plus", "reminder" => "alarm-clock", "access_request" => "key-round", _ => "bell",
     };
 
     /// <summary>Mark one read in a loaded list (the list and count follow at once; the server is told after).</summary>

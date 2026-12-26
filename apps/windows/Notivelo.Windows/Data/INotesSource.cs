@@ -335,6 +335,11 @@ public interface INotesSource
     // set_member_role, remove_member, leave_workspace, invite_info, accept_invite; online only). The offline sample keeps them in memory. ----
     Task<PageToolResult<PeopleInfo>> LoadPeople() => Task.FromResult(PageToolResult<PeopleInfo>.Fail("Not available."));
     Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role) => Task.FromResult(PageToolResult<InviteOutcome>.Fail("Not available."));
+    /// <summary>What an invite can carry besides the role (parity gap 53; core invite_extras): the workspace's Teams and the notebooks you manage. Both empty, or a failure: no pickers.</summary>
+    Task<PageToolResult<Notivelo.Windows.Text.InviteExtrasInfo>> LoadInviteExtras() => Task.FromResult(PageToolResult<Notivelo.Windows.Text.InviteExtrasInfo>.Fail("Not available."));
+    /// <summary>The invite, also naming Teams to add the person to and notebooks to give them on joining (core invite_member_with). With neither it is the plain invite.</summary>
+    Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role, IReadOnlyList<string> teamIds, IReadOnlyList<Notivelo.Windows.Text.InviteNotebookPick> notebooks) =>
+        teamIds.Count == 0 && notebooks.Count == 0 ? InviteToWorkspace(email, role) : Task.FromResult(PageToolResult<InviteOutcome>.Fail("Not available."));
     Task<PageToolResult<InviteOutcome>> ResendWorkspaceInvite(string email) => Task.FromResult(PageToolResult<InviteOutcome>.Fail("Not available."));
     Task<PageToolResult<bool>> RevokeWorkspaceInvite(string email) => Task.FromResult(PageToolResult<bool>.Fail("Not available."));
     Task<PageToolResult<bool>> SetMemberRole(string userId, string role) => Task.FromResult(PageToolResult<bool>.Fail("Not available."));
@@ -588,6 +593,8 @@ public interface INotesSource
         w.Id == CurrentWorkspaceId ? Notebooks : Array.Empty<Notebook>(), Array.Empty<OtherNotebookInfo>())).ToList();
     /// <summary>Show a notebook of any workspace (the workspace in hand follows it).</summary>
     void OpenNotebook(string workspaceId, string notebookId) { if (workspaceId != CurrentWorkspaceId) SelectWorkspace(workspaceId); SelectNotebook(notebookId); }
+    /// <summary>A page of a workspace other than the one in hand, as a row shows it (the Favourites list every workspace's pages); null when no loaded tree has it.</summary>
+    PageSummary? PageElsewhere(string pageId) => null;
     /// <summary>The workspace a page belongs to (null: not in any loaded tree).</summary>
     string? WorkspaceOfPage(string pageId) => CurrentWorkspaceId;
     /// <summary>Make the page's workspace the one in hand (opening a page from search, a task or a link).</summary>
@@ -620,6 +627,16 @@ public interface INotesSource
     /// then refreshes the trees. Notebook menu "Move to workspace…" and a drop on a workspace group in the notebook dropdown.</summary>
     Task<PageToolResult<NotebookMovePlan>> MoveNotebookToWorkspace(string notebookId, string workspaceId, bool dryRun) => Task.FromResult(PageToolResult<NotebookMovePlan>.Fail("Not available."));
     Task<string?> TakeOverNotebook(string notebookId) => Task.FromResult<string?>("This needs a newer server.");
+    // ---- request access to a notebook (the web's v1.5.40; Data/AccessRequests.cs) ----
+    /// <summary>My pending requests, both ways; not Supported on a server without the feature (and in the sample).</summary>
+    Task<PageToolResult<AccessRequestsInfo>> LoadAccessRequests() => Task.FromResult(new PageToolResult<AccessRequestsInfo>(AccessRequestsInfo.None));
+    /// <summary>One request, for who asked or who can decide it; Code "missing" when there is none to see.</summary>
+    Task<PageToolResult<AccessRequestInfo>> LoadAccessRequest(string id) => Task.FromResult(PageToolResult<AccessRequestInfo>.Fail("Not available."));
+    /// <summary>Ask for a notebook by its id, or by a page in it; <paramref name="askRole"/> is an index of AccessRequestRules.AskRoles.</summary>
+    Task<PageToolResult<AccessRequestInfo>> RequestAccess(string? notebookId, string? pageId, int askRole, string message) => Task.FromResult(PageToolResult<AccessRequestInfo>.Fail("Not available."));
+    /// <summary>Approve with a role (an index of AccessRequestRules.DecideRoles), or decline (null).</summary>
+    Task<PageToolResult<AccessRequestInfo>> DecideAccessRequest(string id, int? role) => Task.FromResult(PageToolResult<AccessRequestInfo>.Fail("Not available."));
+    Task<string?> WithdrawAccessRequest(string id) => Task.FromResult<string?>("Not available.");
     /// <summary>The id was made on this device and the server doesn't know it yet (a notebook made offline can't be shared until the sync remaps it).</summary>
     bool IsLocalId(string id) => false;
     /// <summary>The workspace a notebook belongs to.</summary>

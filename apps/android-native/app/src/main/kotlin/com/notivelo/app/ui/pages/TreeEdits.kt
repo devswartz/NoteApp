@@ -73,8 +73,8 @@ data class PagesState(
     val dialog: TreeDialog? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    /** Favourite page ids per workspace id, newest last (device-local; the web keeps them in `sidebarState`). */
-    val favourites: Map<String, List<String>> = emptyMap(),
+    /** Favourite page ids, one list per device across every workspace, newest last (the web keeps them in `sidebarState`). */
+    val favourites: List<String> = emptyList(),
     /** The Share and Version history dialogs' lists (ui/share). */
     val share: com.notivelo.app.ui.share.ShareState = com.notivelo.app.ui.share.ShareState(),
     val history: com.notivelo.app.ui.share.HistoryState = com.notivelo.app.ui.share.HistoryState(),
