@@ -1428,7 +1428,11 @@ final class MacBoxView: NSTextView, EditorTarget {
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
-        guard editor != nil, let id = titleHit(at: p) else { return false }
+        guard editor != nil, let id = titleHit(at: p) else {
+            BddTrace.note("titleMiss:\(Int(p.x)),\(Int(p.y))")
+            return false
+        }
+        BddTrace.note("titleHit:\(id)")
         // The caret goes where the title was clicked (`updateTitleField`), in this one click.
         titleClickX = p.x
         runCommand("focusTitle", ["id": id])

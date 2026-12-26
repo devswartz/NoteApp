@@ -316,7 +316,10 @@ enum Steps {
             let tick = Driver.element(app, "box:\(box)").descendants(matching: .checkBox).matching(named).firstMatch
             if tick.waitForExistence(timeout: 3), !tick.frame.isEmpty {
                 let width = (a[0] as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 16)]).width
-                Driver.clickAt(tick, dx: 26 + max(width - 2, 1), dy: tick.frame.height / 2)
+                // The page may be shown zoomed: the tick is 24 wide at 100 % (`MacBoxView.drawnElements`), so its width on
+                // screen gives the scale (run 51939204082: the unscaled distance missed the title and the box took the caret).
+                let scale = tick.frame.width / 24
+                Driver.clickAt(tick, dx: (26 + max(width - 3, 1)) * scale, dy: tick.frame.height / 2)
                 return
             }
             #endif
