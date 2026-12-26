@@ -62,7 +62,13 @@ fun FavouritesAndRecent(
     favouriteDrag.onDrop = { id, target, after -> actions.pages.moveFavourite(id, target, after) }
     if (drag != null) {
         drag.onFavourite = { id -> if (id !in favouriteIds) actions.pages.toggleFavourite(id) }
-        DisposableEffect(drag) { onDispose { drag.registerFavourites(null) } }
+        // A page let go on a favourite row is pinned before that row (notesRows.tsx: toggleFavorite, then moveFavorite).
+        drag.favouriteRows = favouriteDrag
+        drag.onFavouriteAt = { id, target ->
+            if (id !in favouriteIds) actions.pages.toggleFavourite(id)
+            actions.pages.moveFavourite(id, target, false)
+        }
+        DisposableEffect(drag) { onDispose { drag.registerFavourites(null); drag.favouriteRows = null } }
     }
     // The group's bounds: a favourite carried beside the sidebar marks no row and is not moved (ListDrag.kt).
     Column(Modifier.fillMaxWidth().onGloballyPositioned { favouriteDrag.registerArea(it.boundsInRoot()) }) {

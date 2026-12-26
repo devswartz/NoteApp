@@ -88,6 +88,13 @@ object PagesPanelRules {
     fun drop(index: TreeIndex, id: String, target: String, after: Boolean): TreeMove.Page? =
         TreeDrop.resolve(index, NodeKind.Page, id, NodeKind.Page, target, if (after) DropZone.After else DropZone.Before) as? TreeMove.Page
 
+    /** Several picked pages let go on a row of the panel, or below the last row: kept together, before or after it, or at the end. */
+    fun dropSeveral(index: TreeIndex, ids: List<String>, target: String, after: Boolean): com.notivelo.app.ui.pages.PagesDrop.Move? =
+        com.notivelo.app.ui.pages.PagesDrop.resolve(index, ids, NodeKind.Page, target, if (after) DropZone.After else DropZone.Before)
+
+    fun dropSeveralAtEnd(index: TreeIndex, ids: List<String>, section: Section): com.notivelo.app.ui.pages.PagesDrop.Move? =
+        com.notivelo.app.ui.pages.PagesDrop.resolve(index, ids, NodeKind.Section, section.id, DropZone.Into)
+
     /** A page let go below the last row: the end of the section (null when it is the last one already). */
     fun dropAtEnd(index: TreeIndex, id: String, section: Section): TreeMove.Page? =
         TreeDrop.resolve(index, NodeKind.Page, id, NodeKind.Section, section.id, DropZone.Into) as? TreeMove.Page
@@ -115,8 +122,20 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions, treeDra
     // Drag to reorder (manual order only), and out to a section or the Favourites heading of the sidebar ([treeDrag]).
     val panelDrag = remember { ListDragState() }
     panelDrag.tree = treeDrag
-    panelDrag.onDrop = { id, target, after -> PagesPanelRules.drop(index, id, target, after)?.let { actions.pages.placePage(it.id, it.sectionId, it.index) } }
-    panelDrag.onDropEnd = { id -> section?.let { s -> PagesPanelRules.dropAtEnd(index, id, s) }?.let { actions.pages.placePage(it.id, it.sectionId, it.index) } }
+    // Select mode: a drag of one of several picked pages carries them all (the web's multi-page drag), with the "3 pages" badge.
+    val picked = state.pages.selectedPages
+    panelDrag.carried = { com.notivelo.app.ui.pages.PagesDrop.carried(index, picked, it) }
+    panelDrag.badge = com.notivelo.app.ui.pages.LocalDragBadge.current
+    panelDrag.onDrop = { id, target, after ->
+        val several = com.notivelo.app.ui.pages.PagesDrop.carried(index, picked, id)
+        if (several.size > 1) PagesPanelRules.dropSeveral(index, several, target, after)?.let { actions.pages.placePages(it.ids, it.sectionId, it.index) }
+        else PagesPanelRules.drop(index, id, target, after)?.let { actions.pages.placePage(it.id, it.sectionId, it.index) }
+    }
+    panelDrag.onDropEnd = { id ->
+        val several = com.notivelo.app.ui.pages.PagesDrop.carried(index, picked, id)
+        if (several.size > 1) section?.let { s -> PagesPanelRules.dropSeveralAtEnd(index, several, s) }?.let { actions.pages.placePages(it.ids, it.sectionId, it.index) }
+        else section?.let { s -> PagesPanelRules.dropAtEnd(index, id, s) }?.let { actions.pages.placePage(it.id, it.sectionId, it.index) }
+    }
     var sortOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
         Row(
