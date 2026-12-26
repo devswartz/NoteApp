@@ -342,8 +342,10 @@ public static class L10n
     public static string ShortcutsSetDueDate => Get("shortcuts_setDueDate", "Set due date");
     public static string ShortcutsSetPriority => Get("shortcuts_setPriority", "Set priority");
     public static string ShortcutsSettings => Get("shortcuts_settings", "Settings");
+    public static string ShortcutsSettingsNote => Get("shortcuts_settingsNote", "Press ? anywhere to see these.");
     public static string ShortcutsStrikethrough => Get("shortcuts_strikethrough", "Strikethrough");
     public static string ShortcutsThen => Get("shortcuts_then", "then");
+    public static string ShortcutsTitle => Get("shortcuts_title", "Keyboard shortcuts");
     public static string ShortcutsToggleRibbon => Get("shortcuts_toggleRibbon", "Toggle ribbon");
     public static string ShortcutsToggleSidebar => Get("shortcuts_toggleSidebar", "Toggle sidebar");
     public static string ShortcutsTurnLineIntoTask => Get("shortcuts_turnLineIntoTask", "Turn line into task");

@@ -317,6 +317,8 @@
   "pageMenu.printPageColour": "Print page colour",
   "shortcuts.filter": "Filter…",
   "shortcuts.then": "then",
+  "shortcuts.title": "Keyboard shortcuts",
+  "shortcuts.settingsNote": "Press ? anywhere to see these.",
   "find.inPage": "Find in page",
   "find.noMatches": "No matches",
   "find.count": "{current} of {total}",
