@@ -8,8 +8,9 @@ Feature: Tasks on a page
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-ipad
+  @smoke @pending-mac @pending-ipad
   Scenario: One click on a task's text puts the caret there
+    Pending on Mac (driver, runs 51962396030 and 51973157702): XCUITest does not find the task's tick in the box, so the click cannot be aimed at the end of the title; the fallback click lands right of the title, or misses the box.
     Pending on iPad (driver, run 49055872016): the readout does not see the caret in a task title yet.
     Given I open the page "Task page"
     When I click once at the end of the title of task "Review the launch checklist"
