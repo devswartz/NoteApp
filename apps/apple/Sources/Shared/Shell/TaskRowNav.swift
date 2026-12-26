@@ -14,6 +14,8 @@ struct TaskRowNav {
     var shift: ((String, Int) -> Void)? = nil
     /// The rows of the group a row is in (Shift+G selects them).
     var groupOf: ((String) -> [String])? = nil
+    /// A task went under this parent (Tab): its subtasks unfold, so the task stays in sight.
+    var unfold: ((String) -> Void)? = nil
 
     /// Focus the row `step` places from `id`, staying inside the list (nothing when `id` isn't in it).
     func move(from id: String, by step: Int) {

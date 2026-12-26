@@ -218,6 +218,7 @@ internal sealed partial class TasksView
                 if (under is null || !_byId.TryGetValue(under, out var underTask)) Host?.Toast(Notivelo.Windows.Text.TaskTabRules.NothingAbove);
                 else
                 {
+                    _openSubs.Add(under);   // its subtasks unfold, so the tasks stay in sight (never into a closed "1 subtask")
                     TaskActions.Run(Host, _source, () => _source.MoveTasks(targets, new Notivelo.Native.TaskPlace(ParentTaskId: under)), Notivelo.Windows.Text.TaskTabRules.Said(targets.Count, underTask.Title));
                     if (picked) { _sel.AfterAction(); RebuildKeepScroll(); }
                 }

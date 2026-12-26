@@ -60,6 +60,14 @@ object TaskFocus {
     var moving: List<String>? by mutableStateOf(null)
 }
 
+/**
+ * The parents whose subtasks show under them in the task lists ("▸ N subtasks" is folded by default), for this run of the app. Tab
+ * opens the parent a task went under, so the task stays in sight.
+ */
+object TaskSubs {
+    var open: Set<String> by mutableStateOf(emptySet())
+}
+
 /** Pure rules of the task list's keys (tested in `TaskKeysTest`). [name] is lower case: "j", "space", "enter", "esc", "up", "f2", "1". */
 object TaskKeys {
     fun action(name: String, ctrl: Boolean, shift: Boolean = false): TaskKeyAction? {
@@ -156,8 +164,10 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
                         if (sub.isNotEmpty()) actions.taskModel.promote(sub)
                     } else {
                         // One change with Undo (it stays on the view's Undo after the toast), under a row that is on screen: never a
-                        // task the list hides.
-                        actions.taskModel.makeSubtasks(editable, TaskModelRules.parentAbove(ids, state.tasks, editable))
+                        // task the list hides. Its subtasks unfold, so the tasks stay in sight.
+                        val parent = TaskModelRules.parentAbove(ids, state.tasks, editable)
+                        if (parent != null) TaskSubs.open = TaskSubs.open + parent
+                        actions.taskModel.makeSubtasks(editable, parent)
                     }
                     return@onPreviewKeyEvent true
                 }

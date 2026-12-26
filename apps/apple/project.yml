@@ -239,6 +239,7 @@ targets:
       - path: Sources/Shared/Shell/FavouriteList.swift
       - path: Sources/Shared/Shell/PageRights.swift
       - path: Sources/Shared/Shell/ContinuePage.swift
+      - path: Sources/Shared/Shell/TaskTabRule.swift
       - path: Sources/Shared/Shell/FavouriteDrag.swift
       - path: Sources/Shared/Shell/NotesPlace.swift
       - path: Sources/Shared/Shell/MoveSelection.swift
