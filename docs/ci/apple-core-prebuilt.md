@@ -1,8 +1,9 @@
 # Fewer hosted CI minutes: prebuilt Apple core, Xcode Cloud, self-hosted runners
 
 Why (2026-12-14): NoteApp is to go private. Last month used about 108,700 billed minutes (audit: ubuntu 19,381; windows
-13,734 × 2; macos-15 6,185 × 10; plus 11,457 minutes on `xcode-27`, GitHub's standard Xcode 27 macOS image (not a larger runner: free while
-public, ×10 = ~114,600 more once private). Free = 2,000, Pro = 3,000. This page is what changed on `rewrite/native` (test branch `ci/apple-core-test`), what still
+13,734 × 2; macos-15 6,185 × 10; plus 11,457 minutes on GitHub's hosted Xcode 27 macOS image (not a larger runner: free while
+public, ×10 = ~114,600 more once private). Free = 2,000, Pro = 3,000. That image is no longer used: Apple builds run on the
+self-hosted Mac. This page is what changed on `rewrite/native` (test branch `ci/apple-core-test`), what still
 needs Devon or the homelab, and where every job could run.
 
 ## 1. Prebuilt Apple core
@@ -48,7 +49,7 @@ iPad/iPhone simulator and Mac builds passed against it: the apple job took 7 min
 
 | Workflow | Before | Now |
 |---|---|---|
-| `apple-native.yml` | every push to `rewrite/**` touching Apple/core paths, on `xcode-27`; runs of a ref queued | `rewrite/native`, manual runs, and feature-branch pushes whose head commit has `[apple]` or `[testflight]`. A plain push cancels the ref's older run (TestFlight/manual runs have their own groups and are never cancelled by a push). Core prebuilt (−12 min/run). |
+| `apple-native.yml` | every push to `rewrite/**` touching Apple/core paths, on hosted macOS; runs of a ref queued | `rewrite/native`, manual runs, and feature-branch pushes whose head commit has `[apple]` or `[testflight]`. A plain push cancels the ref's older run (TestFlight/manual runs have their own groups and are never cancelled by a push). Core prebuilt (−12 min/run). |
 | `rust.yml` | every PR; job `apple` on `macos-15` every run | PRs only with core paths; Swift tests once per key. |
 | `windows.yml` | x64 self-hosted + arm64 hosted + hosted installers on every push | feature-branch pushes: x64 self-hosted only. arm64 + installers on `rewrite/native`, PRs into `main`, manual runs, `[packages]`/`[testflight]`. `NV_WIN_ARM64_SELF_HOSTED=true` moves arm64 to `notivelo-win` too. |
 | `windows-core.yml` | hosted `windows-package` on every run, every PR | `windows-package` on `main`, `rewrite/native`, PRs into `main`, manual runs; PRs only with core paths. |
@@ -134,14 +135,14 @@ enough to stay on hosted macOS.
 
 ## 4. Inventory: every workflow, where it runs, where it could run
 
-Measured last 30 days (average job minutes × runs). "Billed" = quota minutes (Windows ×2, macOS ×10; `xcode-27` is a standard hosted macOS
+Measured last 30 days (average job minutes × runs). "Billed" = quota minutes (Windows ×2, macOS ×10; the hosted Xcode 27 image was a standard hosted macOS
 image, ×10 like `macos-15`; free while the repo is public).
 
 | Workflow (branch) | Runs on now | Runs/30 d, min/run | Cheapest place | Saving |
 |---|---|---|---|---|
-| `apple-native` (native) | `xcode-27` | 143 × 30.5 | the build Mac (`NV_RUNNER_*` after private) or hosted `macos-15` with `[apple]` opt-in + prebuilt core | −12 min/run from the core; opt-in roughly halves runs; the build Mac → 0. ~4,400 macOS min (×10 once private) → ~1,300 or 0 |
-| `apple-checks` / `bdd` Apple / `store-screenshots` | `xcode-27` | ~95 runs, 10–115 | Xcode Cloud (gates, ~13 h) and the build Mac (screenshots) | ~1,800 macOS min → 0 |
-| `apple-release` (main) | `xcode-27` | 16 × 36 | `xcode-27` for archive+upload only, core prebuilt | −17 min/run (~270 min) |
+| `apple-native` (native) | the self-hosted Mac (was hosted) | 143 × 30.5 | done: the self-hosted Mac, with `[apple]` opt-in + prebuilt core | −12 min/run from the core; opt-in roughly halves runs; the build Mac → 0. ~4,400 macOS min (×10 once private) → ~1,300 or 0 |
+| `apple-checks` / `bdd` Apple / `store-screenshots` | the self-hosted Mac (was hosted) | ~95 runs, 10–115 | done: the self-hosted Mac (Xcode Cloud stays an option for the gates) | ~1,800 macOS min → 0 |
+| `apple-release` (main) | the self-hosted Mac (was hosted) | 16 × 36 | done: the self-hosted Mac, core prebuilt | −17 min/run (~270 min) |
 | `rust` (native+main) | ubuntu + `macos-15` | 93 × (1.5 + 2.2) | homelab Linux; macOS once per key | ~2,000 billed (macOS) + ~140 Linux |
 | `windows` (native) | self-hosted x64 + hosted arm64/installers | 108 × 9.9 hosted | `notivelo-win` (the Windows runner PC) for all, after ARM64 build tools | ~2,100 raw → ~600 (packages set) → 0 (`NV_WIN_ARM64_SELF_HOSTED`) = up to ~4,200 billed |
 | `windows-core` (native) | self-hosted + hosted package | 47 × 9.0 | package on native/main only; later `notivelo-win` | ~600 billed |
@@ -153,7 +154,7 @@ image, ×10 like `macos-15`; free while the repo is public).
 | `licences` | ubuntu | 145 × ~1 | paths + `rewrite/native`/`main` only; homelab | ~100 |
 | `release`, `release-finish`, `publish`, `site`, `microsoft-store` | ubuntu (mostly waiting) | 20–40 | homelab Linux | ~1,000 |
 
-Biggest wins in order: (1) `xcode-27` → prebuilt core + Xcode Cloud + the build Mac; (2) a homelab Linux runner
+Biggest wins in order: (1) hosted macOS → prebuilt core + Xcode Cloud + the build Mac (Apple jobs have moved); (2) a homelab Linux runner
 (`NV_RUNNER_LINUX`) for `ci`/`rust`/`licences`/`release*`, then Android; (3) Windows arm64 + packaging on the Windows runner PC;
 (4) retire `desktop`/`mobile` builds once the native apps replace them.
 
