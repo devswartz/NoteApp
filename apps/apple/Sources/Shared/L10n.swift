@@ -47,7 +47,7 @@ enum L10n {
     static var appleTasksCalendarTrayLabel: String { NSLocalizedString("apple.tasks.calendar.trayLabel", value: "Tasks without a date", comment: "") }
     static var appleTasksCalendarUntitled: String { NSLocalizedString("apple.tasks.calendar.untitled", value: "Untitled", comment: "") }
     static var appleTasksCalendarWeek: String { NSLocalizedString("apple.tasks.calendar.week", value: "Week", comment: "") }
-    static var appleTasksPresentationCalendarHint: String { NSLocalizedString("apple.tasks.presentation.calendarHint", value: "Show these tasks on a calendar (⇧⌘C)", comment: "") }
+    static var appleTasksPresentationCalendarHint: String { NSLocalizedString("apple.tasks.presentation.calendarHint", value: "Show these tasks on a calendar (⌘6)", comment: "") }
     static var appleTasksPresentationCommand: String { NSLocalizedString("apple.tasks.presentation.command", value: "Show Tasks as a Calendar or a List", comment: "") }
     static var appleTasksPresentationShowCalendar: String { NSLocalizedString("apple.tasks.presentation.showCalendar", value: "Show as a calendar", comment: "") }
     static var appleTasksPresentationShowList: String { NSLocalizedString("apple.tasks.presentation.showList", value: "Show as a list", comment: "") }
