@@ -340,7 +340,7 @@ collapsed, and phones have no ribbon.
 | M | Move to page… |
 | Ctrl/Cmd+X, C, V | Cut, copy, paste (paste lands after the focused row or in the focused group) |
 | Ctrl/Cmd+Shift+C | Copy link |
-| Tab / Shift+Tab | Make subtask of the row above / promote |
+| Tab / Shift+Tab | Make subtask of the nearest row above that stays on screen (never a task completed a moment ago; its subtasks unfold so the task stays in sight) / promote |
 | Delete or Backspace | Delete to Trash (toast with Undo; Ctrl/Cmd+Z also undoes) |
 | Enter | Open details (one) |
 | R / F2 | Rename (one) |

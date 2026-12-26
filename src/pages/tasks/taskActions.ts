@@ -6,7 +6,9 @@ import { useStore } from '../../store/state.ts';
 import { cancelCut, copyTaskLinks, copyTasks, cutTasks, pasteTasks, useTaskClip } from '../../store/taskClipboard.ts';
 import { detachTasks, makeSubtasks, moveToWorkspace, promoteTasks } from '../../store/taskPlacement.ts';
 import { openPlaceDialog } from '../../components/TaskPlaceDialog.tsx';
+import { parentRowAbove } from '../../lib/taskViews.ts';
 import { selection, useSelection } from './selection.ts';
+import { subtaskFold } from './taskViewState.ts';
 import { editableTargets, onEditable, reportSkipped } from './rights.ts';
 import type { TaskPatch } from '../../../shared/types.ts';
 
@@ -121,20 +123,22 @@ export function moveSelectedToWorkspace(ids: string[], workspaceId: string, afte
 }
 
 /**
- * Tab on a row: the tasks become subtasks of the task row right above the first of them (on screen, a top-level task
- * that isn't one of them). Nothing above: a hint.
+ * Tab on a row: the tasks become subtasks of the nearest task row above the first of them that is on screen and stays
+ * there (parentRowAbove: never a hidden row or a task completed a moment ago). Its subtasks unfold, so the tasks stay
+ * in sight. Nothing above: a hint.
  */
 export function indentUnderAbove(ids: string[]) {
   if (!ids.length) return;
-  const rows = [...document.querySelectorAll<HTMLElement>('.tasks-page .task-row[data-task-id]:not(.is-subtask-row)')].map((el) => el.dataset.taskId!);
-  const set = new Set(ids);
-  const first = rows.findIndex((id) => set.has(id));
-  for (let i = first - 1; i >= 0; i--) {
-    const t = lookupTask(rows[i]);
-    if (t && !set.has(t.id) && !t.parentId) {
-      onEditable(ids, (ok) => void makeSubtasks(ok, t.id).then(() => selection.clear()));
-      return;
-    }
+  const rows = [...document.querySelectorAll<HTMLElement>('.tasks-page .task-row[data-task-id]:not(.is-subtask-row)')]
+    .filter((el) => el.getClientRects().length > 0) // on screen: not in a hidden part of the page
+    .map((el) => el.dataset.taskId!);
+  const parent = parentRowAbove(rows, new Set(ids), lookupTask, useStore.getState().lingering);
+  if (!parent) {
+    toast('No task above to put it under');
+    return;
   }
-  toast('No task above to put it under');
+  onEditable(ids, (ok) => {
+    subtaskFold.open(parent.id);
+    void makeSubtasks(ok, parent.id).then(() => selection.clear());
+  });
 }
