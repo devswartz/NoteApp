@@ -73,6 +73,7 @@ private fun NotebooksScreen(state: com.notivelo.app.data.AppState, index: TreeIn
     Screen {
         WText("Notes", 24f, p.text, weight = 700, lineHeight = 1.25f, tracking = -0.02f)
         Spacer(Modifier.height(22.dp))
+        PhoneFavouritesGroup(state, index, actions)
         val notebooks = index?.notebooks.orEmpty()
         if (notebooks.isEmpty() && state.workspaceTrees.isEmpty()) {
             if (!loading) WText("No notebooks yet.", 15f, p.textMuted, lineHeight = 1.5f)
