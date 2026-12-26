@@ -360,7 +360,6 @@ struct InboxRowView: View {
             left: .init(label: L10n.inboxDismiss, icon: "trash", destructive: true, run: { inbox.dismiss(n.id, session) })
         ) {
             button(p)
-                .onHover { hover = $0 }
                 .overlay(alignment: .topTrailing) {
                     HStack(spacing: 0) {
                         if unread {
@@ -371,6 +370,9 @@ struct InboxRowView: View {
                     }
                     .padding(4)
                 }
+                // After the overlay, as Catch up's rows: the pointer over the two buttons is still over the row. Before it,
+                // the buttons hid again as the pointer reached them (BDD run 51788947488, "Dismiss one notification").
+                .onHover { hover = $0 }
         }
         .accessibilityAction(named: L10n.inboxMarkRead) { if unread { inbox.markRead(n.id, session) } }
         .accessibilityAction(named: L10n.inboxDismiss) { inbox.dismiss(n.id, session) }

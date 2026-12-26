@@ -206,6 +206,18 @@ final class BddStore {
         }
     }
 
+    /// Pages dragged to a section: to its end, or to place `at` among the pages that stay there; they keep the order given.
+    func move(pages ids: [String], to section: String, at: Int?) {
+        let moving = Set(ids)
+        var order = tree.pages.filter { $0.sectionId == section && !moving.contains($0.id) }.sorted { $0.position < $1.position }.map(\.id)
+        order.insert(contentsOf: ids, at: min(max(at ?? order.count, 0), order.count))
+        for (k, id) in order.enumerated() {
+            guard let i = tree.pages.firstIndex(where: { $0.id == id }) else { continue }
+            tree.pages[i].sectionId = section
+            tree.pages[i].position = Double(k + 1)
+        }
+    }
+
     /// A page imported from a PDF (Import PDF…): a page in the section, named after the file.
     func addPage(section: String, title: String) -> String {
         made += 1
@@ -233,6 +245,13 @@ enum BddTrace {
         BddFirstResponder.found = nil
         UIApplication.shared.sendAction(#selector(UIResponder.bddNoteFirst(_:)), to: nil, from: nil, for: nil)
         return BddFirstResponder.found.map { String(describing: type(of: $0)) } ?? "none"
+        #elseif os(macOS)
+        // The key window's (typing goes there): a field being edited has the shared field editor, so the field's class too.
+        guard let window = NSApp.keyWindow else { return NSApp.mainWindow == nil ? "nowindow" : "nokeywindow" }
+        guard let r = window.firstResponder else { return "none" }
+        var name = String(describing: type(of: r))
+        if let t = r as? NSTextView, t.isFieldEditor, let d = t.delegate { name += ">" + String(describing: type(of: d)) }
+        return name
         #else
         return "n/a"
         #endif
@@ -368,9 +387,16 @@ final class BddProbe {
         // The box with the caret by its id (docs/testing/bdd.md: `caret=<boxId>…`), "box" when the view isn't known.
         let caret = focus.active || taskWithCaret != nil ? (caretBoxId(focus.box) ?? "box") : "none"
         let caretTask = taskWithCaret ?? "none"
+        // The task whose title field has the keyboard: typing goes into that title.
+        #if os(macOS)
+        let titleBox = focus.box as? MacBoxView
+        let titleFocus = titleBox?.titleFieldHasKeyboard == true ? (titleBox?.focusedTitleId ?? "none") : "none"
+        #else
+        let titleFocus = (focus.box as? BoxTextView)?.focusedTitleId ?? "none"
+        #endif
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
-            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));canUndo=\(PageHistory.shared.canUndo);"
+            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);titleFocus=\(titleFocus);trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));canUndo=\(PageHistory.shared.canUndo);"
             + "taskList=\(taskList);lines=\(lines.joined(separator: "|"))"
     }
 }

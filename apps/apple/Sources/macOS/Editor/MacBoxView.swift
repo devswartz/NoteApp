@@ -448,6 +448,9 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// A task's title field is being edited (it has the keyboard, not the box).
     private var titleHasKeyboard: Bool { editor?.session.state().focusTaskId != nil && titleField?.currentEditor() != nil }
 
+    /// The task title field is the one being typed in (BDD readout, `titleFocus`).
+    var titleFieldHasKeyboard: Bool { titleField?.currentEditor() != nil }
+
     /// An engine command from the ribbon or a menu, sent like any edit.
     @discardableResult
     func command(_ name: String, _ argsJSON: String) -> Bool {
@@ -1425,7 +1428,11 @@ final class MacBoxView: NSTextView, EditorTarget {
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
-        guard editor != nil, let id = titleHit(at: p) else { return false }
+        guard editor != nil, let id = titleHit(at: p) else {
+            BddTrace.note("titleMiss:\(Int(p.x)),\(Int(p.y))")
+            return false
+        }
+        BddTrace.note("titleHit:\(id)")
         // The caret goes where the title was clicked (`updateTitleField`), in this one click.
         titleClickX = p.x
         runCommand("focusTitle", ["id": id])

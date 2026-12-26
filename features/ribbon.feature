@@ -17,9 +17,8 @@ Feature: Ribbon buttons on the wide layout
     Then the page shows a task "First line"
     And the page has 1 task
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: The Task menu opens with its task commands
-    Pending on Mac (driver, run 51788947488): the menu opens, but choosing Make task in it does not make the line a task (as on iPad).
     Pending on iPad (driver, run 49055872016): choosing Make task in the menu does not reach the item yet (menu row lookup).
     When I click at the end of the text "First line"
     And I click the "Task menu" ribbon button

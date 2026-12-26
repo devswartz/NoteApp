@@ -248,7 +248,7 @@ Changing the sample data changes every platform's starting state. Do it only tog
 
 The runtime collects every `files.next_pick` argument of the scenario before launch and passes them in order (Windows `NV_BDD_PICKS`, Apple `-bddPicks`), because a native app can't take new settings after launch. The step itself then only checks that its file is next in the queue.
 
-`bdd-page-state` value format (one string, `;`-separated, keys in any order): `title=<page title>;boxes=N;bullets=N;numbered=N;tables=N;images=N;pictureBoxes=N;tasks=N;printouts=N;ink=N;saved=0|1;scrollY=N;caret=<boxId>:<line>:<col>|none;caretTask=<taskId>:<offset>|none`. It reads the same model the renderer draws from. **Rule:** the readout is only for counts, caret, scroll and save state. Anything a user sees and acts on (menu items, the badge number, notification rows, text) is checked on the real element. Windows already does this through `ItemStatus` on boxes (`block=…;sel=…;focus=…`), and `bdd-page-state` follows that pattern.
+`bdd-page-state` value format (one string, `;`-separated, keys in any order): `title=<page title>;boxes=N;bullets=N;numbered=N;tables=N;images=N;pictureBoxes=N;tasks=N;printouts=N;ink=N;saved=0|1;scrollY=N;caret=<boxId>:<line>:<col>|none;caretTask=<taskId>:<offset>|none;titleFocus=<taskId>|none` (`titleFocus`: the task whose title field has the keyboard). It reads the same model the renderer draws from. **Rule:** the readout is only for counts, caret, scroll and save state. Anything a user sees and acts on (menu items, the badge number, notification rows, text) is checked on the real element. Windows already does this through `ItemStatus` on boxes (`block=…;sel=…;focus=…`), and `bdd-page-state` follows that pattern.
 
 ## 7. Accessibility identifiers
 

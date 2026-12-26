@@ -274,6 +274,10 @@ extension Shell {
         }
         let pages = TreeIndex(tree).pages(in: section)
         if let last = recents.first(where: { r in pages.contains { $0.id == r } }) ?? pages.first?.id {
+            // The open page was moved here and the panes were kept on the section it came from (`panePin`): opening it again
+            // changes nothing, so the click itself lets go of the pin and the panes show this section (BDD run 51939204082:
+            // after a drag into "Projects", a click on "Projects" still listed the pages of "Work").
+            if route == .page(last), let pin = panePin, pin.pageId == last, pin.sectionId != id { panePin = nil }
             open(page: last)
         } else {
             route = .section(id)
