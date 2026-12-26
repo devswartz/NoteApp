@@ -20,7 +20,7 @@ public static class NoteTaskPicks
         {
             "moved" => What(n) + " moved",
             "detached" => What(n) + " taken off " + (n == 1 ? "its page" : "their pages"),
-            "duplicated" => What(n) + " copied",
+            "duplicated" => "Pasted " + (n == 1 ? "1 copy" : n + " copies"),   // the web's words (taskPlacement.ts)
             _ => "",
         };
         return WithNotes(text, queued, changes);
