@@ -589,7 +589,9 @@ interface Backend {
 
     /** A task clipboard read back from the system clipboard's JSON (our mime) or HTML (`data-nv-clip`); null: not ours. */
     fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = null
-    fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?): com.notivelo.core.TaskPasteResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** [workspaceId]: the workspace in hand, where tasks copied in another account are made anew when there is no page (the Tasks view). */
+    fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?, workspaceId: String?): com.notivelo.core.TaskPasteResult =
+        throw BackendError.Other(NO_TASK_MODEL)
 }
 
 const val NO_TASK_MODEL = "This server can't move or copy tasks yet."
@@ -800,7 +802,6 @@ class CoreBackend(private val storePath: String) : Backend {
                 "unified_required" -> "This server can't share notebooks with Teams yet."
                 "has_manager" -> "Someone can still manage this notebook."
                 "tasks2_unsupported" -> NO_TASK_MODEL
-                "foreign_clip" -> "These tasks are from another account or server."
                 else -> e.details
             },
             e.status.toInt(),
@@ -859,7 +860,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun pendingCutTaskIds(): List<String> = core?.pendingCutTaskIds().orEmpty()
     override fun cancelTaskCut() { core?.cancelTaskCut() }
     override fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = try { com.notivelo.core.readTaskClip(json, html) } catch (e: Exception) { null }
-    override fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?) = call { current().pasteTaskClip(clip, to) }
+    override fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?, workspaceId: String?) =
+        call { current().pasteTaskClipIn(clip, to, workspaceId) }
 
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }

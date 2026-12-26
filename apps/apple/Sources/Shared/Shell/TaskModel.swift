@@ -275,7 +275,9 @@ extension SessionModel {
             linked?(clip.taskIds)
             return
         }
-        call({ try $0.pasteTaskClip(clip: clip, to: to) }) { result in
+        // The workspace in hand: where tasks copied in another account are made anew when there is no page (the Tasks view).
+        let ws = quickAddTargets(shell.tv.workspaces).start ?? defaultWorkspaceId ?? workspaceId
+        call({ try $0.pasteTaskClipIn(clip: clip, to: to, workspaceId: ws) }) { result in
             switch result {
             case let .success(r):
                 if r.kind == .moved || r.kind == .detached { NoteTasks.shared.cut = [] }
@@ -287,11 +289,18 @@ extension SessionModel {
                 case .detached: text = "\(what) taken off \(n == 1 ? "its page" : "their pages")"
                 case .duplicated: text = "Pasted \(n == 1 ? "1 copy" : "\(n) copies")"   // the web's words (taskPlacement.ts)
                 case .linked: text = ""
+                // Cut or copied in another account: new tasks from what was copied (the web's recreate).
+                case .recreated: text = "Pasted \(n == 1 ? "a new task" : "\(n) new tasks") (the originals aren’t in this account)"
                 }
                 if r.result.queued { text += " · will sync when online" }
                 if !r.result.changes.isEmpty { text += " · " + r.result.changes.joined(separator: ", ") }
-                // One step on Undo, as every other batch change: it can be taken back after the toast has gone.
-                shell.say(text, undo: self.keepTaskStep(r.result.undo) { try $0.pasteTaskClip(clip: clip, to: to).result.undo })
+                let undo = r.result.undo
+                if case .nothing = undo {
+                    shell.say(text)
+                } else {
+                    // One step on Undo, as every other batch change: it can be taken back after the toast has gone.
+                    shell.say(text, undo: self.keepTaskStep(undo) { try $0.pasteTaskClipIn(clip: clip, to: to, workspaceId: ws).result.undo })
+                }
                 self.scheduleTaskRefresh()
             case let .failure(e):
                 if !(e is CancellationError) { shell.say(CoreBridge.message(e)) }

@@ -78,6 +78,8 @@ class TaskModelRulesTest {
         assertEquals("Pasted 1 copy", TaskModelRules.pasted(TaskPasteKind.DUPLICATED, 1, r))
         assertEquals("2 tasks taken off their pages", TaskModelRules.pasted(TaskPasteKind.DETACHED, 2, r))
         assertEquals("", TaskModelRules.pasted(TaskPasteKind.LINKED, 1, r))
+        assertEquals("Pasted a new task (the originals aren’t in this account)", TaskModelRules.pasted(TaskPasteKind.RECREATED, 1, r))
+        assertEquals("Pasted 3 new tasks (the originals aren’t in this account)", TaskModelRules.pasted(TaskPasteKind.RECREATED, 3, r))
         val queued = TaskChangeResult(emptyList(), listOf("Shared with Design"), true, TaskUndo.Nothing)
         assertEquals("Task moved · will sync when online · Shared with Design", TaskModelRules.pasted(TaskPasteKind.MOVED, 1, queued))
     }
