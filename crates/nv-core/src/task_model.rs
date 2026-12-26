@@ -1072,6 +1072,7 @@ impl Core {
                         index: None,
                         after_task_id: Some(parent),
                         parent_task_id: None,
+                        workspace_id: None,
                     },
                     attach: false,
                 },
