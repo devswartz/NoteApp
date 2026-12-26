@@ -37,6 +37,7 @@ enum PaletteCommands {
         PaletteCommand(id: "tasks.presentation", icon: "calendar-days", title: L10n.appleTasksPresentationCommand, group: "Navigation", keys: "G C",
                        keywords: "calendar list month week"),
         PaletteCommand(id: "nav.notes", icon: "notebook-text", title: "Go to Notes", group: "Navigation", keys: "G N"),
+        PaletteCommand(id: "nav.activity", icon: "activity", title: L10n.paletteGoToActivity, group: "Navigation", keys: "G V", keywords: "history changes who"),
         PaletteCommand(id: "nav.trash", icon: "trash", title: L10n.paletteGoToTrash, group: "Navigation", keys: "G R"),
         PaletteCommand(id: "nav.settings", icon: "settings", title: "Go to Settings", group: "Navigation", keys: "G S"),
         PaletteCommand(id: "nav.workspaceSettings", icon: "settings", title: "Go to Workspace settings", group: "Navigation", keywords: "members teams tags general invite"),
@@ -99,6 +100,7 @@ enum PaletteCommands {
         case "nav.all": shell.route = .tasks(.all)
         case "tasks.presentation": shell.togglePresentation(session)
         case "nav.notes": shell.route = .notes
+        case "nav.activity": shell.openSettings("activity", workspace: true) // Settings > Workspaces > the open workspace > Activity
         case "nav.settings": shell.openSettings()
         case "nav.workspaceSettings": shell.openSettings("workspace", workspace: true) // Settings > Workspaces > the open workspace
         default: break

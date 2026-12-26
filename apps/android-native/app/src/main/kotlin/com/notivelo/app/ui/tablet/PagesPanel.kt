@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +43,12 @@ import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.PageRow
 import com.notivelo.app.ui.TreeMetrics
+import com.notivelo.app.ui.pages.DropZone
+import com.notivelo.app.ui.pages.ListDragState
+import com.notivelo.app.ui.pages.NodeKind
+import com.notivelo.app.ui.pages.TreeDragState
+import com.notivelo.app.ui.pages.TreeDrop
+import com.notivelo.app.ui.pages.TreeMove
 import com.notivelo.app.ui.pages.canEditSection
 import com.notivelo.app.ui.palette.LocalShellUi
 import com.notivelo.app.ui.rightRule
@@ -73,22 +81,42 @@ object PagesPanelRules {
         else -> pages
     }
 
-    /** The open page's section, else the open section, else the first section of the notebook the sidebar shows. */
+    /** Pages are dragged only by someone who can edit, in manual order (NotesPanel.tsx `draggable={sort === 'manual'}`). */
+    fun draggable(canEdit: Boolean, sort: String): Boolean = canEdit && sort == "manual"
+
+    /** A page let go on the top or bottom half of another row of the panel: before or after it (null: nothing changes). */
+    fun drop(index: TreeIndex, id: String, target: String, after: Boolean): TreeMove.Page? =
+        TreeDrop.resolve(index, NodeKind.Page, id, NodeKind.Page, target, if (after) DropZone.After else DropZone.Before) as? TreeMove.Page
+
+    /** A page let go below the last row: the end of the section (null when it is the last one already). */
+    fun dropAtEnd(index: TreeIndex, id: String, section: Section): TreeMove.Page? =
+        TreeDrop.resolve(index, NodeKind.Page, id, NodeKind.Section, section.id, DropZone.Into) as? TreeMove.Page
+
+    /**
+     * The open section (opening a page makes its section the open one), else the open page's section, else the first section
+     * of the notebook the sidebar shows. The open section comes first: when the open page is moved to another section the
+     * panel stays on the section it came from, as the tree does (the web's pane pin).
+     */
     fun section(state: AppState, index: TreeIndex): Section? {
-        index.page(state.pageId)?.let { p -> index.section(p.sectionId)?.let { return it } }
         index.section(state.sectionId)?.let { return it }
+        index.page(state.pageId)?.let { p -> index.section(p.sectionId)?.let { return it } }
         val nb = index.resolveNotebook(state.notebookId) ?: return null
         return index.sections(nb).firstOrNull()
     }
 }
 
 @Composable
-fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
+fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions, treeDrag: TreeDragState? = null) {
     val p = pal()
     val ui = LocalShellUi.current
     val section = PagesPanelRules.section(state, index)
     val canEdit = section != null && state.canEditSection(section.id)
     val sort = ui.pageSort
+    // Drag to reorder (manual order only), and out to a section or the Favourites heading of the sidebar ([treeDrag]).
+    val panelDrag = remember { ListDragState() }
+    panelDrag.tree = treeDrag
+    panelDrag.onDrop = { id, target, after -> PagesPanelRules.drop(index, id, target, after)?.let { actions.pages.placePage(it.id, it.sectionId, it.index) } }
+    panelDrag.onDropEnd = { id -> section?.let { s -> PagesPanelRules.dropAtEnd(index, id, s) }?.let { actions.pages.placePage(it.id, it.sectionId, it.index) } }
     var sortOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
         Row(
@@ -128,10 +156,11 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
                 }
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { panelDrag.registerArea(it.boundsInRoot()) }.verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
             if (section != null) {
                 val pages = PagesPanelRules.sorted(index.pages(section), sort)
-                for (page in pages) PanelPage(state, page, actions)
+                val drag = if (PagesPanelRules.draggable(canEdit, sort)) panelDrag else null
+                for (page in pages) PanelPage(state, page, actions, drag)
                 // Only the section's own pages: its subsections are in the section tree, not repeated here (as in OneNote).
                 if (pages.isEmpty()) {
                     WText(stringResource(R.string.sidebar_noPagesYet), 12.5f, p.textMuted, Modifier.padding(start = 6.dp, top = 8.dp), lineHeight = 1.4f, maxLines = 3)
@@ -154,7 +183,7 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
 }
 
 @Composable
-private fun PanelPage(state: AppState, page: PageMeta, actions: ShellActions) {
-    // Long press: the page's menu (no dragging in the panel).
-    PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, TreeMetrics.Tablet, { actions.openPage(page.id) }, {})
+private fun PanelPage(state: AppState, page: PageMeta, actions: ShellActions, drag: ListDragState?) {
+    // Long press: the page's menu, or (with [drag]) picks the row up.
+    PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, TreeMetrics.Tablet, { actions.openPage(page.id) }, {}, listDrag = drag)
 }

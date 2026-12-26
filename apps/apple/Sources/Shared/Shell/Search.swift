@@ -65,13 +65,13 @@ enum SearchLogic {
                       sub: wsPrefix(p.sectionId) + crumb(p.sectionId, tree))
         }
         if needle.isEmpty {
-            let recent = tree.pages.filter { !$0.locked }.sorted { $0.updatedAt > $1.updatedAt }.prefix(6)
+            let recent = tree.pages.sorted { $0.updatedAt > $1.updatedAt }.prefix(6)
             var out: [(title: String, hits: [SearchHit])] = []
             if !recent.isEmpty { out.append(("Recent pages", recent.map { pageHit($0) })) }
             out.append(("Actions", actionHits("", session)))
             return out
         }
-        var pages = tree.pages.filter { !$0.locked && (($0.title.isEmpty ? "untitled" : $0.title).lowercased().contains(needle)) }
+        var pages = tree.pages.filter { ($0.title.isEmpty ? "untitled" : $0.title).lowercased().contains(needle) }
             .prefix(8).map { pageHit($0) }
         var tasks: [SearchHit] = []
         func taskHit(id: String, title: String, due: String?, done: Bool) -> SearchHit {
@@ -105,12 +105,13 @@ enum SearchLogic {
                                        title: hit.title.isEmpty ? "Untitled" : hit.title, sub: sub.isEmpty ? nil : sub))
             }
             let inChips: (CoreTask) -> Bool = { chips.isEmpty || chips.contains($0.workspaceId) }
-            var found = session.shownTasks.filter { !$0.locked && inChips($0) && $0.title.lowercased().contains(needle) }
-            for hit in remote?.tasks ?? [] where !found.contains(where: { $0.id == hit.task.id }) {
-                if let local = session.shownTasks.first(where: { $0.id == hit.task.id }), inChips(local) { found.append(local) }
-            }
-            let ordered = found.filter { !session.isDone($0) } + found.filter { session.isDone($0) }
-            tasks = ordered.prefix(8).map { taskHit(id: $0.id, title: $0.title, due: $0.dueDate, done: session.isDone($0)) }
+            let local = session.shownTasks.filter { !$0.locked && inChips($0) && $0.title.lowercased().contains(needle) }
+            // The server's hits: the device's copy when it has one, else the task as the server sent it (a task the
+            // device's list does not hold is shown too, as on the web).
+            let server = (remote?.tasks ?? []).map { hit -> CoreTask in session.shownTasks.first(where: { $0.id == hit.task.id }) ?? UnifiedAPI.listTask(hit.task) }
+                .filter { !$0.locked && inChips($0) }
+            let ordered = SearchTaskMerge.merge(local: local, remote: server, id: { $0.id }, done: { session.isDone($0) })
+            tasks = ordered.map { taskHit(id: $0.id, title: $0.title, due: $0.dueDate, done: session.isDone($0)) }
         }
         var out: [(title: String, hits: [SearchHit])] = []
         if !pages.isEmpty { out.append(("Pages", pages)) }
@@ -147,7 +148,9 @@ struct SearchLayer: View {
     @State private var index = 0
     @State private var contentHeight: CGFloat = 0
     /// The workspace chips under the field (empty: every workspace).
-    @State private var wsChips: Set<String> = []
+    /// Remembered on this device, like web's `noteapp.searchWsFilter`.
+    @State private var wsChips: Set<String> = LookData.state == nil ? Set(UserDefaults.standard.stringArray(forKey: SearchLayer.chipsKey) ?? []) : []
+    static let chipsKey = "searchWorkspaceChips"
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
@@ -246,15 +249,21 @@ struct SearchLayer: View {
             session.search(shell.searchQuery, workspaces: Array(wsChips))
         }
         .onChange(of: wsChips) {
+            if LookData.state == nil { UserDefaults.standard.set(wsChips.sorted(), forKey: SearchLayer.chipsKey) }
             index = 0
             session.clearSearch()
             session.search(shell.searchQuery, workspaces: Array(wsChips))
         }
         .onDisappear { session.clearSearch() }
+        .onAppear {
+            // A remembered workspace the account no longer has is dropped (web does the same).
+            let have = Set(session.workspaces.map(\.id))
+            if !have.isEmpty, !wsChips.isSubset(of: have) { wsChips.formIntersection(have) }
+        }
         .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }
         .background {
             Button("") {
-                if flat.indices.contains(index), case let .task(id) = flat[index].kind, let t = session.shownTasks.first(where: { $0.id == id }) {
+                if flat.indices.contains(index), case let .task(id) = flat[index].kind, let t = session.searchedTask(id) {
                     session.setDone(t, !session.isDone(t))
                 }
             }
@@ -325,7 +334,8 @@ struct SearchLayer: View {
                 shell.say("That page isn’t in the native preview.")
             }
         case let .task(id):
-            if session.shownTasks.contains(where: { $0.id == id }) {
+            // A hit only the server knew joins the task list first, so its details can open.
+            if session.searchedTask(id) != nil {
                 shell.openTask(id)
             } else {
                 shell.closeSearch()

@@ -26,8 +26,7 @@ Feature: Notifications inbox
 
   @smoke @pending-mac
   Scenario: Dismiss one notification
-    Pending on Mac (driver, run 49120045657): the hover-only Dismiss button is clicked before it shows, so the click opens the
-    row instead (the popover closes and the other rows are gone); the driver needs to wait for the button after the hover.
+    Pending on Mac (driver, run 51788947488): the hover-only Dismiss button does not show to the driver after it hovers over the row (the wait for it times out).
     When I open the notifications
     And I dismiss the notification "Ben Okafor assigned you Draft release notes"
     Then the notifications list does not show "Ben Okafor assigned you Draft release notes"

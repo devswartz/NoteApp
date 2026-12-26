@@ -233,8 +233,7 @@ enum Steps {
         },
         "image.drag_to_canvas": { w, _ in
             let app = try Driver.app(w)
-            let scroll = Driver.element(app, "page-scroll")
-            try Driver.wait("the page") { scroll.exists }
+            let scroll = try Driver.pageScroll(app)
             let (el, at) = try Driver.picture(w, inPictureBox: false)
             let state = try Driver.state(w)
             let boxes = Driver.lines(state).map { Driver.element(app, "box:\($0.0)") }.filter(\.exists)
@@ -267,6 +266,17 @@ enum Steps {
         "task.count": { w, a in try Driver.waitState(w, "\(a[0]) task(s)") { $0["tasks"] == a[0] } },
         "task.click_checkbox": { w, a in
             let (box, line, count) = try Driver.line(w, task: a[0])
+            #if os(macOS)
+            // The Mac draws a task line as a picture and names its tick for VoiceOver (a checkbox "Task: <title>", where the
+            // circle is drawn): the click goes to its middle. The line estimate's left end is in the box view's gutter there.
+            let app = try Driver.app(w)
+            let named = NSPredicate(format: "label CONTAINS %@", a[0])
+            let tick = Driver.element(app, "box:\(box)").descendants(matching: .checkBox).matching(named).firstMatch
+            if tick.waitForExistence(timeout: 3), !tick.frame.isEmpty {
+                Driver.click(tick)
+                return
+            }
+            #endif
             try Driver.clickInBox(w, box: box, line: line, of: count, atEnd: false)
         },
         "task.done": { w, a in try Driver.waitState(w, "task \"\(a[0])\" to be done") { s in Driver.tasks(s).first { $0.title == a[0] }?.done == true } },
@@ -330,7 +340,14 @@ enum Steps {
             let row = Driver.labelled(app, a[0], contains: true)
             try Driver.wait("the notification \"\(a[0])\"") { row.exists }
             #if os(macOS)
+            // The Dismiss button shows only while the pointer is over the row, and until it shows a click there goes to the
+            // row (which opens the notification). Over the row, then over the button (still inside the row), a moment each.
             row.hover()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let dismiss = Driver.element(app, "inbox-dismiss-\(id)")
+            try Driver.wait("the Dismiss button of \"\(a[0])\"") { dismiss.exists && Driver.hittable(dismiss) }
+            dismiss.hover()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             #endif
             try Driver.clickId(w, "inbox-dismiss-\(id)")
         },
@@ -370,7 +387,7 @@ enum Steps {
             #if os(macOS)
             let app = try Driver.app(w)
             let row = Driver.pageRow(app, a[0])
-            try Driver.wait("the page \"(a[0])\" in the page list") { row.exists && Driver.hittable(row) }
+            try Driver.wait("the page \"\(a[0])\" in the page list") { row.exists && Driver.hittable(row) }
             XCUIElement.perform(withKeyModifiers: .command) { row.click() }
             #else
             throw BddStepFailure(description: "pending: select mode is not driven on iPad")
@@ -378,23 +395,27 @@ enum Steps {
         },
         "pages.selected_count": { w, a in
             let app = try Driver.app(w)
-            guard let n = Int(a[0]) else { throw BddStepFailure(description: "bad count (a[0])") }
+            guard let n = Int(a[0]) else { throw BddStepFailure(description: "bad count \(a[0])") }
             let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-' OR identifier BEGINSWITH 'sidebar-page:'")
-            try Driver.wait("(n) pages to be selected") {
+            try Driver.wait("\(n) pages to be selected") {
                 app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.filter { $0.isSelected }.count == n
             }
         },
         "pages.drag_selection": { w, a in
             #if os(macOS)
             let app = try Driver.app(w)
-            guard let id = Fixture.shared.sections[a[0]] else { throw BddStepFailure(description: "no sample section \"(a[0])\"") }
-            let section = Driver.element(app, "section-row-(id)")
-            try Driver.wait("the section \"(a[0])\" on screen") { section.exists && Driver.hittable(section) }
+            // These strings had lost their "\" (run 51779765209: the step waited 10 s for an element with the literal id
+            // "section-row-(id)" and the drag never began).
+            guard let id = Fixture.shared.sections[a[0]] else { throw BddStepFailure(description: "no sample section \"\(a[0])\"") }
+            let section = Driver.element(app, "section-row-\(id)")
+            try Driver.wait("the section \"\(a[0])\" on screen") { section.exists && Driver.hittable(section) }
             let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-'")
             guard let from = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.first(where: { $0.isSelected }) else {
                 throw BddStepFailure(description: "no selected page row to drag")
             }
-            from.click(forDuration: 0.3, thenDragTo: section)
+            // Slowly, and held over the section before letting go: a drag session needs the pointer to move after the press
+            // before it starts, and the section row a moment under the pointer before it takes the drop (its middle: "inside").
+            from.click(forDuration: 0.5, thenDragTo: section, withVelocity: .slow, thenHoldForDuration: 0.5)
             #else
             throw BddStepFailure(description: "pending: multi-page drag is not driven on iPad")
             #endif
@@ -439,8 +460,7 @@ enum Steps {
         },
         "ink.stroke": { w, _ in
             let app = try Driver.app(w)
-            let scroll = Driver.element(app, "page-scroll")
-            try Driver.wait("the page") { scroll.exists }
+            let scroll = try Driver.pageScroll(app)
             let state = try Driver.state(w)
             let boxes = Driver.lines(state).map { Driver.element(app, "box:\($0.0)") }.filter(\.exists)
             let bottom = boxes.map { $0.frame.maxY }.max() ?? scroll.frame.minY + 200
@@ -573,7 +593,9 @@ enum Driver {
 
     static func click(_ el: XCUIElement) {
         #if os(macOS)
-        el.click()
+        // At the element's middle, by coordinate: `el.click()` first asks whether the element is hittable, which the Mac
+        // answers wrongly for SwiftUI controls near the title bar (the page options button, Draw), and then refuses.
+        el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         #else
         el.tap()
         #endif
@@ -732,10 +754,32 @@ enum Driver {
         let el = element(app, "box:\(box)")
         try wait("the box \(box)") { el.exists }
         let f = el.frame
-        let pad: CGFloat = 6
-        let lineHeight = (f.height - 2 * pad) / CGFloat(max(count, 1))
-        let y = pad + lineHeight * (CGFloat(line) + 0.5)
-        clickAt(el, dx: atEnd ? f.width - 16 : 14, dy: y)
+        #if os(macOS)
+        // The Mac's box view has gutters around the box (`MacBoxView.gutterLeft` 20, `gutterTop` 10) that belong to the canvas:
+        // a click there is a click on the page, not in the box. The text starts 7 below and 11 right of the box's corner.
+        let left: CGFloat = 20, top: CGFloat = 10 + 6, bottom: CGFloat = 6
+        #else
+        let left: CGFloat = 0, top: CGFloat = 6, bottom: CGFloat = 6
+        #endif
+        let lineHeight = (f.height - top - bottom) / CGFloat(max(count, 1))
+        let y = top + lineHeight * (CGFloat(line) + 0.5)
+        clickAt(el, dx: atEnd ? f.width - 16 : left + 14, dy: y)
+    }
+
+    /// The open page's scroll view. `page-scroll` on the iPad; the Mac's canvas view carries that id but is not an
+    /// accessibility element itself, so there it is the scroll view around the page's boxes (or its title).
+    static func pageScroll(_ app: XCUIApplication) throws -> XCUIElement {
+        let byId = element(app, "page-scroll")
+        #if os(macOS)
+        if byId.waitForExistence(timeout: 2) { return byId }
+        let inside = NSPredicate(format: "identifier BEGINSWITH 'box:' OR identifier == 'page-title'")
+        let around = app.scrollViews.containing(inside).firstMatch
+        try wait("the page") { around.exists }
+        return around
+        #else
+        try wait("the page") { byId.exists }
+        return byId
+        #endif
     }
 
     /// Where the sample picture ("Image page": bx-image's second and last block, 160 x 90) is drawn in its box element: its
@@ -883,8 +927,8 @@ enum Driver {
         let app = try app(w)
         let (box, row, count) = try Driver.line(w, task: title)
         let el = element(app, "box:\(box)")
-        let scroll = element(app, "page-scroll")
-        try wait("the page") { el.exists && scroll.exists }
+        try wait("the box \(box)") { el.exists }
+        let scroll = try pageScroll(app)
         func lineY() -> CGFloat {
             let f = el.frame
             return f.minY + 6 + (f.height - 12) / CGFloat(max(count, 1)) * (CGFloat(row) + 0.5)

@@ -287,7 +287,7 @@ extension SessionModel {
                 switch r.kind {
                 case .moved: text = "\(what) moved"
                 case .detached: text = "\(what) taken off \(n == 1 ? "its page" : "their pages")"
-                case .duplicated: text = "\(what) copied"
+                case .duplicated: text = "Pasted \(n == 1 ? "1 copy" : "\(n) copies")"   // the web's words (taskPlacement.ts)
                 case .linked: text = ""
                 // Cut or copied in another account: new tasks from what was copied (the web's recreate).
                 case .recreated: text = "Pasted \(n == 1 ? "a new task" : "\(n) new tasks") (the originals aren’t in this account)"
