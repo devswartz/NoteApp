@@ -64,7 +64,8 @@ final class PageHistory {
             return
         }
         host.boxCall({ page in step.stamp = page.markUndoStep(newChange: true) }) { error in
-            if error == nil { TaskHistory.shared.record(step, on: scope) }
+            // The toast's Undo may have taken it back already: then it is not a step to undo again.
+            if error == nil, !step.undone { TaskHistory.shared.record(step, on: scope) }
         }
     }
 

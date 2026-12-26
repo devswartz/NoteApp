@@ -32,23 +32,33 @@ internal sealed class OverlayHost : Grid
         LayoutUpdated += (_, _) => PlaceToasts();
     }
 
-    private const double ToastFloor = 28;
+    private const double ToastFloor = Notivelo.Windows.Text.ToastRules.Floor;
     private readonly List<WeakReference<FrameworkElement>> _under = new();
 
     /// <summary>Toasts stay above <paramref name="bar"/> (a select bar along the bottom) while it is on screen, so their Undo never lies over its buttons.</summary>
-    public void KeepToastsAbove(FrameworkElement bar) => _under.Add(new(bar));
+    public void KeepToastsAbove(FrameworkElement bar)
+    {
+        if (_under.Any(w => w.TryGetTarget(out var b) && ReferenceEquals(b, bar))) return;
+        _under.Add(new(bar));
+        // A bar is redrawn after each action, right after that action's toast shows: the toasts are placed again when the bar comes on
+        // screen, changes size or goes (the layout pass alone can run before the new bar counts as loaded). The handlers live on the bar.
+        bar.Loaded += (_, _) => PlaceToasts();
+        bar.SizeChanged += (_, _) => PlaceToasts();
+        bar.Unloaded += (_, _) => PlaceToasts();
+    }
 
     private void PlaceToasts()
     {
         _under.RemoveAll(w => !w.TryGetTarget(out _));
         if (_toasts.Children.Count == 0 || ActualHeight <= 0) return;
-        var lift = ToastFloor;
+        var tops = new List<double>();
         foreach (var w in _under)
         {
             if (!w.TryGetTarget(out var bar) || !OnScreen(bar)) continue;
-            try { lift = Math.Max(lift, ActualHeight - bar.TransformToVisual(this).TransformPoint(default).Y + 8); }
+            try { tops.Add(bar.TransformToVisual(this).TransformPoint(default).Y); }
             catch (Exception) { /* not in this window's tree yet */ }
         }
+        var lift = Notivelo.Windows.Text.ToastRules.Lift(ActualHeight, tops);
         if (Math.Abs(_toasts.Margin.Bottom - lift) > 0.5) _toasts.Margin = new Thickness(0, 0, 0, lift);
     }
 

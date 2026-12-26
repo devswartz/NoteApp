@@ -166,7 +166,11 @@ class TreeDragState(private val slopPx: Float = 12f) {
 
     /** That page let go here: pinned over the Favourites heading, else moved to the end of the lit section ([onMove]). */
     fun dropPage(id: String) {
-        if (dragging != null) return
+        // The tree's own drag keeps its mark; the page from the panel is let go all the same.
+        if (dragging != null) {
+            guestPage = false
+            return
+        }
         val h = hit
         val idx = index
         val toFavourites = overFavourites

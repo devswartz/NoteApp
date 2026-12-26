@@ -95,7 +95,7 @@ class AppViewModel(
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) }, onNotebookMoved = ::notebookMoved, onTasksChanged = { refreshTasks() })
 
     /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
-    override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
+    override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine, ::shownPage)
 
     /** The batch task changes on Undo/Redo (per page, and for the Tasks views), as the Mac and Windows keep them. */
     private val taskSteps = TaskHistory()
@@ -830,6 +830,8 @@ class AppViewModel(
             _state.update { it.copy(selection = emptySet(), notice = BulkText.skipped(BulkSkips(viewOnly = viewOnly), null)) }
             return
         }
+        // The view the change is made on, read before the server answers: by then another page may be open.
+        val on = shownPage()
         viewModelScope.launch {
             val outcome = try {
                 blocking { backend.bulkSetTasksAcross(editable, changes) }
@@ -839,25 +841,39 @@ class AppViewModel(
                 return@launch
             }
             if (outcome == null) {
-                bulkTaskByTask(editable, changes, label, viewOnly)
+                bulkTaskByTask(editable, changes, label, viewOnly, on)
                 return@launch
             }
             val skips = TasksAcross.skips(outcome).let { it.copy(viewOnly = it.viewOnly + viewOnly) }
             val changed = editable.size - outcome.skipped.size
             val fresh = outcome.result.tasks.associateBy { it.id }
             _state.update { st -> st.copy(selection = emptySet(), tasks = st.tasks.map { t -> fresh[t.id] ?: t }) }
-            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo) { backend.bulkSetTasksAcross(editable, changes)?.result?.undo }
-            else sayTask(BulkText.skipped(skips, null), null, null)
+            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo, on) { backend.bulkSetTasksAcross(editable, changes)?.result?.undo }
+            else sayTask(BulkText.skipped(skips, null), null, on, null)
             refreshTasks()
         }
     }
 
-    /** Older servers and the look scenes: each task written on its own (one Undo of the reversed changes). */
-    private fun bulkTaskByTask(ids: List<String>, changes: TaskChanges, label: String, viewOnly: Int) {
+    /**
+     * Older servers and the look scenes: each task written on its own. The reversed changes are one step on the Undo of the view it
+     * was made on ([on]), which the toast's Undo takes too; Redo writes the changes again.
+     */
+    private fun bulkTaskByTask(ids: List<String>, changes: TaskChanges, label: String, viewOnly: Int, on: String?) {
         val s = _state.value
-        toastStep = null
+        val steps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        undoSteps = emptyList()
         boxUndo = null
-        undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        toastStep = keepStep(
+            on,
+            back = {
+                for ((id, c) in steps) updateTask(id, c)
+                null
+            },
+            again = {
+                for (id in ids) updateTask(id, changes)
+                null
+            },
+        )
         _state.update { it.copy(selection = emptySet(), undoLabel = BulkText.done(label, ids.size, BulkSkips(viewOnly = viewOnly), null)) }
         for (id in ids) updateTask(id, changes)
     }
@@ -904,14 +920,14 @@ class AppViewModel(
      * A task-model toast: with Undo when there is something to take back, else a plain notice. The change is then one step on Undo/Redo
      * too (the page's on a note, the Tasks views' elsewhere), and [again] makes it once more.
      */
-    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?, again: (() -> com.notivelo.core.TaskUndo?)?) {
+    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?, on: String?, again: (() -> com.notivelo.core.TaskUndo?)?) {
         if (text.isEmpty()) return
         if (undo == null || undo is com.notivelo.core.TaskUndo.Nothing) {
             _state.update { it.copy(notice = text) }
             return
         }
         undoSteps = emptyList()
-        toastStep = keepTaskStep(undo, again)
+        toastStep = keepTaskStep(undo, again, on)
         boxUndo = null
         _state.update { it.copy(undoLabel = text) }
     }
@@ -922,8 +938,11 @@ class AppViewModel(
         return if (s.tab == Tab.Notes && handle != null && s.pageId != null && s.page?.pageId == s.pageId) s.pageId else null
     }
 
-    /** Put a batch task change on the Undo of the view in hand. On a page it takes a number from the page's counter, so it is ordered with typing, ink and boxes. */
-    private fun keepTaskStep(undo: com.notivelo.core.TaskUndo, again: (() -> com.notivelo.core.TaskUndo?)?): TaskStep {
+    /**
+     * Put a batch task change on the Undo of the view it was made on ([on]: its page, null on the Tasks views; read when the change is
+     * made, not when the server answers). On a page it takes a number from the page's counter, so it is ordered with typing, ink and boxes.
+     */
+    private fun keepTaskStep(undo: com.notivelo.core.TaskUndo, again: (() -> com.notivelo.core.TaskUndo?)?, on: String?): TaskStep {
         var token: com.notivelo.core.TaskUndo? = undo
         suspend fun call(work: () -> Unit): String? {
             val error = try {
@@ -936,14 +955,13 @@ class AppViewModel(
             return error
         }
         val makeAgain: suspend () -> String? = { call { again?.let { make -> token = make() } } }
-        val pid = shownPage()
-        val step = taskSteps.record(
-            pid ?: "",
-            back = { token?.let { t -> call { backend.undoTasks(t) } } },
-            again = if (again == null) null else makeAgain,
-            failed = { msg -> _state.update { it.copy(notice = msg) } },
-        )
-        val h = handle
+        return keepStep(on, back = { token?.let { t -> call { backend.undoTasks(t) } } }, again = if (again == null) null else makeAgain)
+    }
+
+    /** The same for any way back and again. A page that is no longer the one on screen keeps the step to itself: it is not another view's to undo. */
+    private fun keepStep(pid: String?, back: suspend () -> String?, again: (suspend () -> String?)?): TaskStep {
+        val step = taskSteps.record(pid ?: "", back = back, again = again, failed = { msg -> _state.update { it.copy(notice = msg) } })
+        val h = if (pid != null && pid == shownPage()) handle else null
         if (pid != null && h != null) {
             viewModelScope.launch {
                 step.stamp = blocking { try { h.markUndoStep(true) } catch (e: Exception) { 0L } }

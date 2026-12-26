@@ -53,6 +53,7 @@ class NotebookDragState(private val slopPx: Float = 12f) {
         private set
     var hit by mutableStateOf<NotebookDropHit?>(null)
         private set
+    private var pointerX = 0f
     private var pointerY = 0f
     private var startY = 0f
     private var moved = false
@@ -69,17 +70,19 @@ class NotebookDragState(private val slopPx: Float = 12f) {
         if (dragging == id) cancel()
     }
 
-    fun start(id: String, localY: Float) {
+    fun start(id: String, localY: Float, localX: Float = 0f) {
         val r = bounds[id] ?: return
         dragging = id
+        pointerX = r.left + localX
         pointerY = r.top + localY
         startY = pointerY
         moved = false
         update()
     }
 
-    fun move(dy: Float) {
+    fun move(dy: Float, dx: Float = 0f) {
         if (dragging == null) return
+        pointerX += dx
         pointerY += dy
         if (kotlin.math.abs(pointerY - startY) > slopPx) moved = true
         update()
@@ -87,8 +90,20 @@ class NotebookDragState(private val slopPx: Float = 12f) {
 
     private fun update() {
         val id = dragging ?: return
+        // Beside the dropdown: no row is a drop target there, so no line stays and letting go moves nothing (as `TreeDragState`).
+        if (outsideRows()) {
+            hit = null
+            return
+        }
         val over = bounds.entries.firstOrNull { it.key != id && pointerY >= it.value.top && pointerY < it.value.bottom }
         hit = over?.let { NotebookDropHit(it.key, NotebookReorder.after(pointerY, it.value.top, it.value.bottom)) }
+    }
+
+    /** The pointer is left or right of every row of the dropdown. */
+    private fun outsideRows(): Boolean {
+        val rows = bounds.values
+        if (rows.isEmpty()) return false
+        return pointerX < rows.minOf { it.left } || pointerX >= rows.maxOf { it.right }
     }
 
     /** Let go: the move the drop makes, if any. A press that never moved does nothing. */
@@ -114,8 +129,8 @@ fun Modifier.notebookDrag(drag: NotebookDragState?, id: String, color: Color): M
         .onGloballyPositioned { drag.register(id, it.boundsInRoot()) }
         .pointerInput(id) {
             detectDragGesturesAfterLongPress(
-                onDragStart = { o: Offset -> drag.start(id, o.y) },
-                onDrag = { change, amount -> change.consume(); drag.move(amount.y) },
+                onDragStart = { o: Offset -> drag.start(id, o.y, o.x) },
+                onDrag = { change, amount -> change.consume(); drag.move(amount.y, amount.x) },
                 onDragEnd = { drag.end() },
                 onDragCancel = { drag.cancel() },
             )
