@@ -331,6 +331,7 @@ struct TaskRowView: View {
         let p = theme.chrome
         let done = session.isDone(task)
         return rowLine(p, done)
+            .opacity(session.lingering.contains(task.id) ? TaskLinger.opacity : 1)
             .modifier(TaskRowChrome(task: task, compact: compact, hovering: hovering, palette: p))
             .modifier(TaskRowFocusKeys(task: task, nav: nav, canEditTask: canEditTask, canEditTitle: canEditTitle, renaming: renaming,
                                        rename: { startRename() }, handle: rowKey))
