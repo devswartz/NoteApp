@@ -2,7 +2,7 @@
 
 Compiled 2026-12-15 from the audits and the live repo state (read-only; nothing was changed, dispatched or cancelled).
 **Re-checked 2026-12-16 (about 01:00 UTC)** against the live repo, the downloads host and new CI runs; see "Update
-2026-12-16". **Updated again 2026-12-17** (morning and afternoon) and **2026-12-22**: see the updates right below; the newest update wins.
+2026-12-16". **Updated again 2026-12-17** (morning and afternoon), **2026-12-22** and **2026-12-26**: see the updates right below; the newest update wins.
 Target: `devswartz/NoteApp` private by 2026-12-24 (was 2026-12-22), GitHub Actions at $0, every CI job on self-hosted runners (homelab
 the Linux runner VM, the build Mac, the Windows runner PC). Xcode Cloud free tier is the fallback. Prod is on v1.5.93.
 
@@ -21,6 +21,101 @@ Sources (short names used in the Evidence column):
 
 Status key: OK, BREAKS→fix in place (a fix exists on a branch or is done), BREAKS→fix needed, ACCEPTED, UNKNOWN,
 PENDING-VERIFY.
+
+## Update 2026-12-26: release gates self-hosted, Windows UI jobs gated; still NO-GO
+
+**Verdict: NO-GO until Devon's items below are closed.** With the repository variables as they are now, no workflow path on `main` or `rewrite/native` asks for a
+GitHub-hosted runner any more, apart from the spike-branch jobs listed under 2026-12-22. The repository is still public;
+nobody flips it without Devon's explicit OK.
+
+### What changed
+
+| # (12-22) | Blocker | Now |
+|---|---|---|
+| 1 | Release gates on GitHub-hosted runners | **Done, one real release still to prove it.** `NV_RELEASE_GATES_HOSTED=false` since 2026-12-26 14:13 UTC. The gates (e2e, 4 shards and summary; bdd web and summary) run on the `NV_LINUX_LABEL` runners (`notivelo-light`, 4 online). The 8 offline light runners were **not** brought back and stay off. |
+| 2 | `apple-artifacts` reads this repo without a token | **Open (Devon).** The built-in `GITHUB_TOKEN` cannot do it: both readers are workflows of another repository (`devswartz/apple-artifacts`), and a workflow's own token only reaches its own repository. See "The read token" below. |
+| 3 | Billing not verified | Open (Devon), unchanged. |
+| 4 | Soak of the downloads bridge | 11 days on 2026-12-26; the 2-week mark is 2026-12-29. Devon decides. |
+| 5 | Explicit OK to flip | Open (Devon). |
+| new | Jobs that ask for the label `notivelo-win-ui`, which no runner has, would wait in the queue | **Fixed in the workflows** (no runner setup changed): they need repository variable `NV_WIN_UI_RUNNER=true` and are skipped without it. main: `bdd.yml` `windows`. rewrite/native: `bdd.yml` `windows`, `windows.yml` `windows-uitest` and `windows-store-shots`, `store-screenshots.yml` `windows`. |
+
+### Gate dry run on the self-hosted runners
+
+`release.yml` run 51954666002 (`dry_run=true`, `targets=none`, `main` at `72388d58`, dispatched 13:30 UTC with the variable
+at `false`): **green**. Every job ran self-hosted; nothing was tagged, promoted or released.
+
+| Job | Waited for a runner | Ran |
+|---|---|---|
+| plan (release runner) | 3 s | 17 s |
+| bdd web | 3m24s | 12m38s |
+| bdd summary | 2m01s | 22 s |
+| e2e shard 1/4 | 13m29s | 4m32s |
+| e2e shard 2/4 | 6m15s | 3m34s |
+| e2e shard 3/4 | 16m12s | 5m16s |
+| e2e shard 4/4 | 9m51s | 3m37s |
+| e2e (the one-line summary job) | 11m01s | 4 s |
+| promote check, verify prod (release runner) | 1–2 s | 10 s, 5 s |
+
+Dispatch to end: **33m13s** (hosted gates: about 7m30s for a dry run, 8–10 min for a release). No shard failed and none
+needed a retry. The tests themselves are as fast as on 2026-12-17 or faster (shards 3m34s–5m16s; hosted 4m17s); the time
+goes to **waiting**: all four light runners were busy with pull-request CI for the whole run, so the nine gate jobs were
+handed out one at a time, and bdd web ran slowly beside them (12m38s; 2m43s on a quiet host on 2026-12-17).
+
+What this means for releases: with four light runners a web release takes about 10 minutes when the runners are idle and
+30 minutes or more when pull requests are running. That is the price of $0. Ways to shorten it, none of them done here:
+more light runners (Devon's decision of 2026-12-24 keeps the 8 offline ones off), or fewer pull-request jobs at once.
+
+If a release fails in the gates because of the runners and cannot wait: `gh variable set NV_RELEASE_GATES_HOSTED --body true`
+puts the gates back on GitHub-hosted runners (billed minutes once the repository is private), then re-run the failed jobs.
+
+**Not yet proven:** a real release with the gates self-hosted. `main` had no unreleased change on 2026-12-26 (its head was
+the `v1.5.123` tag), so none was made for this; the next web release is the proof.
+
+### The read token (blocker 2)
+
+Two workflows in the private repository `apple-artifacts` read this repository:
+
+| Workflow | What it reads here | How today |
+|---|---|---|
+| `notivelo-core.yml` (every 30 min and on demand) | `git fetch` of a branch, tag or commit | secret `NOTEAPP_READ_TOKEN` if set, else anonymously. The secret is not set (that repository has no secrets), so it works only while this repository is public |
+| `notivelo-shot.yml` (by hand) | lists the `notivelo-mac-release` artifacts and downloads one | `apple-artifacts`' own `GITHUB_TOKEN`, which has no access here once this repository is private |
+
+`permissions:` in a workflow only narrows what its token may do in its own repository; it cannot add another repository.
+So a token made by Devon is needed (or a GitHub App, which is more setup for the same result):
+
+- Type: fine-grained personal access token, resource owner `devswartz`.
+- Repository access: **Only select repositories** → `NoteApp` (not "Public repositories", which stops working at the flip).
+- Repository permissions: **Contents: Read-only** (the fetch) and **Actions: Read-only** (artifact list and download).
+  Metadata: Read-only is added automatically. Nothing else, and no account permissions.
+- Store it as Actions secret `NOTEAPP_READ_TOKEN` in `apple-artifacts`. Give it an expiry and note the date.
+- `notivelo-core.yml` then uses it as it is. `notivelo-shot.yml` must be changed to use it for its two calls to this
+  repository (the artifact list and `gh run download`); until then it fails after the flip. It is run by hand only.
+
+Without the token, after the flip: the scheduled NotiveloCore package run fails every 30 minutes and Xcode Cloud builds
+get no new core package. The release builds on the self-hosted Mac do not use it.
+
+### Windows UI jobs
+
+No runner has the label `notivelo-win-ui` (the Windows PCs are desktops in daily use). A job that asks for a label no
+runner has waits in the queue until GitHub cancels it after 24 hours, and a Microsoft Store release would wait with it.
+Each such job now also needs repository variable `NV_WIN_UI_RUNNER` to be `true`; unset (today) it is skipped:
+
+- main `bdd.yml` `windows`: the summary says "skipped, not tested". On a Store release with Windows changes the installers
+  are built, nothing is submitted to the Microsoft Store and Release results turns red for that row, as before for a
+  Windows BDD that did not pass.
+- rewrite/native: a skipped `windows-uitest` on a `store_package` run also skips `windows-store`.
+
+To use them: give a runner in a logged-in, unlocked session the label, then `gh variable set NV_WIN_UI_RUNNER --body true`;
+remove the variable with the label. No Windows UI job was dispatched for this change.
+
+### Left for Devon
+
+1. Create the read token and set `NOTEAPP_READ_TOKEN` in `apple-artifacts` (above), or decide that Xcode Cloud and the
+   screenshot helper are not needed and switch those two workflows off.
+2. Billing page: plan Free, no payment method or a $0 budget with stop-usage, no larger runners.
+3. Soak: flip now or after 2026-12-29.
+4. A Windows UI runner (label and `NV_WIN_UI_RUNNER=true`) before the next Microsoft Store submission of a Windows change.
+5. The explicit OK to flip, after one real release has passed the self-hosted gates.
 
 ## Update 2026-12-22: audit of every job, NO-GO
 

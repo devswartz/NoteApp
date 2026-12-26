@@ -49,12 +49,12 @@ builds nothing): `gh workflow run release.yml -f dry_run=true`.
 |---|---|---|---|---|
 | ci.yml | changes, check, check-pg, docker, e2e, verify-deploy | ubuntu-latest | notivelo-linux for pull requests and manual runs; **ubuntu-latest for pushes to main and tags** (kept hosted, 2026-12-17) | fork pull requests: every job skipped (the guard below). Required check names unchanged. |
 | ci.yml | e2e-suite, publish | reusable (e2e.yml, publish.yml) | (see those) | none |
-| e2e.yml | e2e-shards (4), e2e | ubuntu-latest | notivelo-linux; **ubuntu-latest when release.yml calls it** (input `hosted`) | none (dispatch, workflow_call) |
+| e2e.yml | e2e-shards (4), e2e | ubuntu-latest | notivelo-linux; ubuntu-latest when release.yml calls it with input `hosted` (only while `NV_RELEASE_GATES_HOSTED=true`; `false` since 2026-12-26) | none (dispatch, workflow_call) |
 | publish.yml | publish | ubuntu-latest | as ci.yml: **ubuntu-latest from pushes to main and tags**, notivelo-linux by hand | none |
 | rust.yml | rust, ink-wasm | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | site.yml | site | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | flow-ci.yml | check, e2e-flow | ubuntu-latest | notivelo-linux | none (push feat/flow, dispatch) |
-| release.yml | plan, promote, tag, verify, finish | ubuntu-latest | **notivelo-release** (ubuntu-latest if `NV_RELEASE_HOSTED=true`) | none; passes `hosted: true` to e2e.yml and bdd.yml (gates stay hosted) |
+| release.yml | plan, promote, tag, verify, finish | ubuntu-latest | **notivelo-release** (ubuntu-latest if `NV_RELEASE_HOSTED=true`) | none; passes `hosted` to e2e.yml and bdd.yml from repository variable `NV_RELEASE_GATES_HOSTED` (`false` since 2026-12-26: the gates run self-hosted) |
 | release-finish.yml | state, start-windows, start-apple, finish | ubuntu-latest | **notivelo-release** (ubuntu-latest if `NV_RELEASE_HOSTED=true`) | none |
 | microsoft-store.yml | store | ubuntu-latest | notivelo-linux | none |
 | store-screenshots.yml | screenshots | ubuntu-latest | notivelo-linux | none |
