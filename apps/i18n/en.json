@@ -339,6 +339,7 @@
   "sidebar.sortManual": "Manual order",
   "sidebar.sortTitle": "Title",
   "sidebar.sortEdited": "Last edited",
+  "sidebar.newName": "New name",
   "quickAdd.keyHintCtrl": "↵ add · Ctrl+↵ add another",
   "block.turnIntoTask": "Turn into task",
   "block.makeSubtask": "Make subtask",

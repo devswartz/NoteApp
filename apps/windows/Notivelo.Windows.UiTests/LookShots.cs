@@ -369,7 +369,7 @@ public class LookShots
             try { Invoke("page-tasks-close"); } catch (Exception) { }
         });
         Step("trash-dialog", () => { WsTab("ws-people"); Invoke("ws-trash-btn"); Find("trash-dialog"); Snap("trash-dialog"); });
-        Step("name-dialog", () => { Invoke("page-more-blocks"); Invoke("menu-rename"); Find("prompt-input"); Snap("name-dialog"); });
+        Step("rename-in-place", () => { Invoke("page-more-blocks"); Invoke("menu-rename"); Find("rename-input"); Settle(400); Snap("rename-in-place"); h.Press(ESCAPE); Settle(300); });
         // page tools (PARITY batch 2): the comments panel, version history, share, the page menu, the icon picker, the lock dialog and the locked page
         Step("page-comments", () =>
         {

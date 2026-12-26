@@ -88,7 +88,8 @@ public static class Steps
             Mouse.Click(MouseButton.Right);
             var menu = app.OpenMenu();
             BddApp.Click(BddApp.Until(() => BddApp.MenuItem(menu, "Rename"), "Rename in the page's menu"));
-            BddApp.Until(() => app.TryFind("prompt-input") is { } e && e.Properties.HasKeyboardFocus.ValueOrDefault, "the Rename field to have the keyboard");
+            // in place, as the web: the row's name becomes a box (no dialog)
+            BddApp.Until(() => app.TryFind("rename-input") is { } e && e.Properties.HasKeyboardFocus.ValueOrDefault, "the Rename field in the row to have the keyboard");
             Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
             Keyboard.Type(a[1]);
             Keys.Type(VirtualKeyShort.RETURN);

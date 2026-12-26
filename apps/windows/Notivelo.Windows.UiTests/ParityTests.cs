@@ -40,10 +40,31 @@ public class ParityTests
         Assert.Equal("Page options: Blocks", NameOf(h, "page-more-blocks"));
         Invoke(h, "page-more-blocks");
         Invoke(h, "menu-rename");
-        SetText(h, "prompt-input", "Renamed page");
-        Invoke(h, "prompt-ok");
+        // in place, as the web: the row's name becomes a box with the name selected, and no dialog opens
+        AppHost.Wait(() =>
+        {
+            var box = h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("rename-input"));
+            if (box is null) return null;
+            if (!box.Properties.HasKeyboardFocus.ValueOrDefault) { box.Focus(); Thread.Sleep(150); }
+            return box.Properties.HasKeyboardFocus.ValueOrDefault ? box : null;
+        }, "the rename box in the page's row to have the keyboard", 15000);
+        Assert.True(Gone(h, "prompt-input"), "Rename opened no dialog");
+        Assert.Equal("New name", NameOf(h, "rename-input"));
+        SetText(h, "rename-input", "Renamed page");
+        AppHost.Wait(() => Find(h, "rename-input").AsTextBox().Text == "Renamed page" ? "x" : null, "the typed name in the rename box");
+        h.Press(ENTER);
         AppHost.Wait(() => NameOf(h, "page-more-blocks") == "Page options: Renamed page" ? "x" : null, "the page renamed in the tree");
-        Assert.True(Gone(h, "prompt-input"));
+        AppHost.Wait(() => Gone(h, "rename-input") ? "x" : null, "the rename box gone after Enter");
+
+        // Esc leaves the name as it was
+        Invoke(h, "page-more-blocks");
+        Invoke(h, "menu-rename");
+        SetText(h, "rename-input", "Should not stay");
+        AppHost.Wait(() => Find(h, "rename-input").AsTextBox().Text == "Should not stay" ? "x" : null, "the typed name in the rename box");
+        Retry(() => Find(h, "rename-input").Focus());
+        h.Press(ESCAPE);
+        AppHost.Wait(() => Gone(h, "rename-input") ? "x" : null, "the rename box gone after Esc");
+        Assert.Equal("Page options: Renamed page", NameOf(h, "page-more-blocks"));
     });
 
     [Fact]
