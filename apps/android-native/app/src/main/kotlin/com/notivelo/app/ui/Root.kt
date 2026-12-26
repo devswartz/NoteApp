@@ -80,7 +80,8 @@ fun NotiveloRoot(
         val tablet = maxWidth >= TABLET_MIN_WIDTH.dp
         // Back and Forward record the phone's places or the tablet's (data/NavBack.kt); said again after a sign-out reset the state.
         androidx.compose.runtime.LaunchedEffect(tablet, state.phoneLayout) { actions.setPhoneLayout(!tablet) }
-        CompositionLocalProvider(LocalWorkspaceLooks provides state.workspaceLooks, com.notivelo.app.ui.palette.LocalShellUi provides shellUi, com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.pages.LocalPagePicks provides remember(state.pages.selecting, state.pages.selectedPages) { com.notivelo.app.ui.pages.PagePicks(state.pages.selecting, state.pages.selectedPages) }, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
+        val dragBadge = remember { com.notivelo.app.ui.pages.DragBadgeState() }
+        CompositionLocalProvider(LocalWorkspaceLooks provides state.workspaceLooks, com.notivelo.app.ui.palette.LocalShellUi provides shellUi, com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.pages.LocalDragBadge provides dragBadge, com.notivelo.app.ui.pages.LocalPagePicks provides remember(state.pages.selecting, state.pages.selectedPages) { com.notivelo.app.ui.pages.PagePicks(state.pages.selecting, state.pages.selectedPages) }, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
         when (state.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize().background(p.bg))
             Phase.SignedOut -> CompositionLocalProvider(LocalPhone provides !tablet) {
@@ -127,6 +128,7 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.JoinInviteDialog(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.LockedPagesHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.PageSelectHost(state, actions, !tablet, handleBack, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding())
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.DragBadgeHost(dragBadge)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.TreeHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.settings.FeedbackHost(state, actions)
         state.quickAdd?.let { q ->
