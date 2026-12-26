@@ -91,7 +91,8 @@ jobs:
       - run: npm run build
 
   # Builds the production image (no push) so Dockerfile breakage shows up on
-  # the PR, not after merge. Layers are cached in the GitHub Actions cache.
+  # the PR, not after merge. GitHub-hosted runners cache layers in the GitHub Actions cache; self-hosted runners don't:
+  # uploading one layer from there took 4-10 minutes (the job hit its timeout), against about a minute to build without it.
   # Runs on every event, tags included: publish waits for it.
   docker:
     name: docker
@@ -111,10 +112,11 @@ jobs:
           platforms: linux/amd64
           push: false
           build-args: GIT_SHA=${{ github.sha }}
+          # Empty on self-hosted runners (see the job's comment).
           cache-from: |
-            type=gha,scope=noteapp
-            type=gha,scope=noteapp-ci
-          cache-to: type=gha,mode=max,scope=noteapp-ci
+            ${{ runner.environment == 'github-hosted' && 'type=gha,scope=noteapp' || '' }}
+            ${{ runner.environment == 'github-hosted' && 'type=gha,scope=noteapp-ci' || '' }}
+          cache-to: ${{ runner.environment == 'github-hosted' && 'type=gha,mode=max,scope=noteapp-ci' || '' }}
 
   # ---------------------------------------------------------------------------
   # E2E — the Playwright suite (tests/e2e/), pull requests only, in two shards that run in
