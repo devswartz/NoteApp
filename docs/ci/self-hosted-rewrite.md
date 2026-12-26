@@ -61,7 +61,12 @@ workflow sees the caller's `github.event_name`):
 | `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms **names** windows (`all`, the default, now means web + apple + android, also in the summary) |
 | `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms `windows` or `both` (default now **`apple`**) |
 
-They need the Windows runner PC in a logged-in session with a runner labelled `notivelo-win-ui`; until then a manual run waits in the queue.
+They need the Windows runner PC in a logged-in session with a runner labelled `notivelo-win-ui`. Since 2026-12-26 each of these four jobs
+also needs repository variable `NV_WIN_UI_RUNNER` to be `true`: set it when a runner gets the label
+(`gh variable set NV_WIN_UI_RUNNER --body true`) and remove it with the label. Without it the job is **skipped** instead of
+waiting in the queue for a runner that does not exist (GitHub cancels such a job only after 24 hours). A skipped
+`windows-uitest` or `bdd` windows on a `store_package` run also skips `windows-store`, so no Store package is built without them;
+a skipped `bdd` windows makes the BDD summary fail with "no results" for windows.
 So every dispatch input that routes a job there defaults to off (manager, 2026-12-15): a dispatch with default inputs never
 queues a job nobody picks up. `store_package=true` still runs `windows-uitest` and `bdd` windows (the Store release gate):
 only start it once the runner exists.

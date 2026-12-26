@@ -150,7 +150,9 @@ jobs:
   windows:
     name: windows (Microsoft Store, 1600x900)
     # By hand only: never on a push (the Windows runner PC is also a desktop in daily use).
-    if: ${{ github.repository == 'devswartz/NoteApp' && github.event_name == 'workflow_dispatch' && inputs.platforms != 'apple' }}
+    # Also needs repo variable NV_WIN_UI_RUNNER=true (set while a runner carries the notivelo-win-ui label, removed with it):
+    # without it the job is skipped instead of waiting in the queue for a runner that does not exist.
+    if: ${{ vars.NV_WIN_UI_RUNNER == 'true' && github.repository == 'devswartz/NoteApp' && github.event_name == 'workflow_dispatch' && inputs.platforms != 'apple' }}
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 90
     env:
