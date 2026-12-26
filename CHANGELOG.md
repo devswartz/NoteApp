@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.123
+
+A web-only release; the desktop and App Store apps are unchanged.
+
+### Fixed
+- Tasks list: Tab makes a task a subtask of the nearest task above that stays on screen, never of a finished one that is hidden or about to leave the list, and opens the parent so the task stays in view (#609).
+
 ## v1.5.122
 
 A web and server release; the desktop and App Store apps are unchanged.
