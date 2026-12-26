@@ -40,7 +40,8 @@ object Shortcuts {
             Shortcut("Indent a list item", listOf("Tab")),
             Shortcut("Outdent a list item", listOf("Shift", "Tab")),
             Shortcut("Close a menu", listOf("Esc")),
-            Shortcut("Insert a block", listOf("/")),
+            Shortcut("Insert block menu", listOf("/")),
+            Shortcut("Turn line into task", listOf("Ctrl", "Enter")),
             Shortcut("Link to a page", listOf("[[")),
             Shortcut("Mention someone", listOf("@")),
         ),
@@ -54,7 +55,7 @@ internal fun ShortcutsSection() {
     val k = bodyScale()
     SettingsCard {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            for ((group, list) in Shortcuts.groups) {
+            for ((group, list) in com.notivelo.app.ui.palette.ShortcutList.groups) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     WText(group, 12f, p.textMuted, Modifier.padding(bottom = 4.dp), weight = 600, lineHeight = 1.3f)
                     for (s in list) {
