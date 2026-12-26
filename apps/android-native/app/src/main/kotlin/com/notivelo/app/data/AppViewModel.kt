@@ -1287,6 +1287,15 @@ class AppViewModel(
         viewModelScope.launch { loadTasks(emptyList()) }
     }
 
+    /** A task ticked just now keeps its row on the Tasks lists for a moment (the web's `lingering`, 1.4 s). */
+    private fun linger(id: String) {
+        _state.update { it.copy(lingering = it.lingering + id) }
+        viewModelScope.launch {
+            delay(com.notivelo.app.ui.tasks.Linger.MILLIS)
+            _state.update { it.copy(lingering = it.lingering - id) }
+        }
+    }
+
     /** Ticks a task at once and asks the server; a refusal puts it back and says so. */
     override fun toggleTask(id: String) {
         val before = _state.value.tasks.firstOrNull { it.id == id } ?: return
@@ -1294,6 +1303,7 @@ class AppViewModel(
         val beforeDetail = _state.value.details[id]
         val done = !before.done
         setTasks { it.withDone(id, done, java.time.Instant.now().toString()) }
+        if (done) linger(id)
         // The web's "Task completed" toast with Undo (not for repeating tasks, which move on to their next date).
         val offerUndo = done && _state.value.details[id]?.recurrence == null
         if (offerUndo) {
