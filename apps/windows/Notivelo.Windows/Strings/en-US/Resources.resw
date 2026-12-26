@@ -305,8 +305,10 @@
   <data name="shortcuts_setDueDate" xml:space="preserve"><value>Set due date</value></data>
   <data name="shortcuts_setPriority" xml:space="preserve"><value>Set priority</value></data>
   <data name="shortcuts_settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="shortcuts_settingsNote" xml:space="preserve"><value>Press ? anywhere to see these.</value></data>
   <data name="shortcuts_strikethrough" xml:space="preserve"><value>Strikethrough</value></data>
   <data name="shortcuts_then" xml:space="preserve"><value>then</value></data>
+  <data name="shortcuts_title" xml:space="preserve"><value>Keyboard shortcuts</value></data>
   <data name="shortcuts_toggleRibbon" xml:space="preserve"><value>Toggle ribbon</value></data>
   <data name="shortcuts_toggleSidebar" xml:space="preserve"><value>Toggle sidebar</value></data>
   <data name="shortcuts_turnLineIntoTask" xml:space="preserve"><value>Turn line into task</value></data>

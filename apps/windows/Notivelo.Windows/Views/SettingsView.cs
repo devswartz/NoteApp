@@ -53,7 +53,7 @@ internal sealed partial class SettingsView : ThemedControl
         nav.Children.Add(NavRow("apps", "plug", "Connected apps"));
         nav.Children.Add(Ui.Text("App", 12, B("TextMuted"), 600).With(t => t.Margin = new Thickness(0, 18, 0, 7)));
         nav.Children.Add(NavRow("opening", "book-open", L10n.OpeningTitle));
-        nav.Children.Add(NavRow("shortcuts", "keyboard", "Keyboard shortcuts"));
+        nav.Children.Add(NavRow("shortcuts", "keyboard", L10n.ShortcutsTitle));
         nav.Children.Add(NavRow("about", "info", "About"));
         if (_serverAdmin) nav.Children.Add(NavRow("admin-stats", "layout-dashboard", "Admin stats"));
         root.Children.Add(nav);
@@ -210,10 +210,10 @@ internal sealed partial class SettingsView : ThemedControl
     /// <summary>Keyboard shortcuts (the web's Settings → Keyboard shortcuts): the list of the "?" sheet, all of it, in a card.</summary>
     private FrameworkElement Shortcuts()
     {
-        var p = Page("Keyboard shortcuts", "Press ? anywhere to see these.");
+        var p = Page(L10n.ShortcutsTitle, L10n.ShortcutsSettingsNote);
         var list = new StackPanel { Spacing = 2 };
         AutomationProperties.SetAutomationId(list, "settings-shortcuts");
-        AutomationProperties.SetName(list, "Keyboard shortcuts");
+        AutomationProperties.SetName(list, L10n.ShortcutsTitle);
         ShortcutSheet.FillList(list, null, B, () => Host?.OpenFeedback(), "settings-shortcuts-feedback");
         p.Children.Add(Card(list));
         return p;

@@ -391,8 +391,10 @@ enum L10n {
     static var shortcutsSetDueDate: String { NSLocalizedString("shortcuts.setDueDate", value: "Set due date", comment: "") }
     static var shortcutsSetPriority: String { NSLocalizedString("shortcuts.setPriority", value: "Set priority", comment: "") }
     static var shortcutsSettings: String { NSLocalizedString("shortcuts.settings", value: "Settings", comment: "") }
+    static var shortcutsSettingsNote: String { NSLocalizedString("shortcuts.settingsNote", value: "Press ? anywhere to see these.", comment: "") }
     static var shortcutsStrikethrough: String { NSLocalizedString("shortcuts.strikethrough", value: "Strikethrough", comment: "") }
     static var shortcutsThen: String { NSLocalizedString("shortcuts.then", value: "then", comment: "") }
+    static var shortcutsTitle: String { NSLocalizedString("shortcuts.title", value: "Keyboard shortcuts", comment: "") }
     static var shortcutsToggleRibbon: String { NSLocalizedString("shortcuts.toggleRibbon", value: "Toggle ribbon", comment: "") }
     static var shortcutsToggleSidebar: String { NSLocalizedString("shortcuts.toggleSidebar", value: "Toggle sidebar", comment: "") }
     static var shortcutsTurnLineIntoTask: String { NSLocalizedString("shortcuts.turnLineIntoTask", value: "Turn line into task", comment: "") }

@@ -301,8 +301,10 @@
     <string name="shortcuts_setDueDate" formatted="false">Set due date</string>
     <string name="shortcuts_setPriority" formatted="false">Set priority</string>
     <string name="shortcuts_settings" formatted="false">Settings</string>
+    <string name="shortcuts_settingsNote" formatted="false">Press ? anywhere to see these.</string>
     <string name="shortcuts_strikethrough" formatted="false">Strikethrough</string>
     <string name="shortcuts_then" formatted="false">then</string>
+    <string name="shortcuts_title" formatted="false">Keyboard shortcuts</string>
     <string name="shortcuts_toggleRibbon" formatted="false">Toggle ribbon</string>
     <string name="shortcuts_toggleSidebar" formatted="false">Toggle sidebar</string>
     <string name="shortcuts_turnLineIntoTask" formatted="false">Turn line into task</string>
