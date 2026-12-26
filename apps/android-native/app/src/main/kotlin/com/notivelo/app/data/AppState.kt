@@ -130,6 +130,8 @@ data class AppState(
     val pageId: String? = null,
     /** The workspace's tasks (the Tasks views, the task lines on pages). */
     val tasks: List<Task> = emptyList(),
+    /** Tasks ticked a moment ago: each keeps its row on the Tasks lists, dimmed, for a moment (the web's `lingering`; ui/tasks/Linger.kt). */
+    val lingering: Set<String> = emptySet(),
     val tab: Tab = Tab.Notes,
     val taskList: TaskList = TaskList.Today,
     /** Upcoming: Mine (false) or Everyone. */
