@@ -130,6 +130,11 @@ data class AppState(
     val phoneNotebookId: String? = null,
     val sectionId: String? = null,
     val pageId: String? = null,
+    /** The phone shell is on screen (Root.kt says so): Notes then drills into [phoneNotebookId]. */
+    val phoneLayout: Boolean = false,
+    /** Whether the Back and the Forward button have somewhere to go (NavBack.kt). */
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
     /** The workspace's tasks (the Tasks views, the task lines on pages). */
     val tasks: List<Task> = emptyList(),
     /** Tasks ticked a moment ago: each keeps its row on the Tasks lists, dimmed, for a moment (the web's `lingering`; ui/tasks/Linger.kt). */
@@ -281,6 +286,12 @@ interface ShellActions {
     fun openSection(id: String) {}
     fun openPage(id: String) {}
     fun back() {}
+
+    /** The Back ([back]) or Forward button: the place shown before, or the one left by going back (NavBack.kt). */
+    fun goHistory(back: Boolean) {}
+
+    /** The shell on screen is the phone's ([phone]) or the tablet's. */
+    fun setPhoneLayout(phone: Boolean) {}
 
     /** The Notes tab / rail button: the overview. */
     fun goNotes() {}

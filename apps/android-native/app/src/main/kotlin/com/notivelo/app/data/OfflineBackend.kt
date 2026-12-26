@@ -29,6 +29,8 @@ import kotlin.concurrent.thread
  * kept here. Page undo is the undo of the box edited last (there is no live page doc offline).
  */
 class OfflineBackend : Backend {
+    override fun placeHistory(): PlaceHistory = CorePlaceHistory()
+
     private val user = User(id = "u-offline", email = "offline@example.test", name = "Offline Tester", color = "#6366f1", emailVerified = true)
     private val page = OfflinePage()
 

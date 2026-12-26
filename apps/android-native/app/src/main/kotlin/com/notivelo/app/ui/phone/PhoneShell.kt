@@ -82,6 +82,7 @@ fun PhoneShell(
                     onBack = actions::back,
                     onSearch = actions::openSearch,
                     onNotYet = notYet,
+                    history = { com.notivelo.app.ui.HistoryButtons(state, actions, width = 32.dp, height = 44.dp, icon = 18.dp) },
                 )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (tasksTab) TasksScreen(state, actions, phone = true, onNotYet = notYet) else NotesContent(state, index, actions, notYet, scrollPx)
@@ -162,6 +163,7 @@ private fun TopBar(
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onNotYet: (String) -> Unit,
+    history: @Composable () -> Unit = {},
 ) {
     val p = pal()
     Box(
@@ -172,12 +174,14 @@ private fun TopBar(
             .statusBarsPadding(),
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
+            // Menu (or the drill-up chevron), then Back and Forward: 44 + 2 x 32, as the iPhone's bar. The right side is as wide, so the title stays centred.
+            Row(Modifier.width(108.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (back) {
                     IconButton44(Ic.chevronLeft, 22, onBack, "phone-back")
                 } else {
                     IconButton44(Ic.menu, 21, onMenu, "phone-menu")
                 }
+                history()
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (subtitled) {
@@ -187,7 +191,7 @@ private fun TopBar(
                     WText(title, 15f, p.text, weight = 600)
                 }
             }
-            Row(Modifier.width(88.dp), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.width(108.dp), horizontalArrangement = Arrangement.End) {
                 com.notivelo.app.ui.notifications.BellButton(44, Ic.bell)
                 IconButton44(Ic.search, 20, onSearch)
             }
