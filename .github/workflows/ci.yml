@@ -275,7 +275,8 @@ jobs:
           fi
 
   # Builds the production image (no push) so Dockerfile breakage shows up on
-  # the PR, not after merge. Layers are cached in the GitHub Actions cache.
+  # the PR, not after merge. GitHub-hosted runners cache layers in the GitHub Actions cache; self-hosted runners don't:
+  # uploading one layer from there took 4-10 minutes (the job hit its timeout), against about a minute to build without it.
   # Runs on every event, tags included: publish waits for it. Skipped on docs-only pull requests.
   docker:
     name: docker
@@ -308,10 +309,11 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
             NODE_REGISTRY=public.ecr.aws/docker/library/
+          # Empty on self-hosted runners (see the job's comment).
           cache-from: |
-            type=gha,scope=noteapp
-            type=gha,scope=noteapp-ci
-          cache-to: type=gha,mode=max,scope=noteapp-ci
+            ${{ runner.environment == 'github-hosted' && 'type=gha,scope=noteapp' || '' }}
+            ${{ runner.environment == 'github-hosted' && 'type=gha,scope=noteapp-ci' || '' }}
+          cache-to: ${{ runner.environment == 'github-hosted' && 'type=gha,mode=max,scope=noteapp-ci' || '' }}
 
       # The cutover tool ships in the image and starts there (the runbook runs it with `docker compose run`).
       - name: Cutover tool runs in the image
