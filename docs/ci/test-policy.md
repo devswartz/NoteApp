@@ -25,11 +25,11 @@ own version of this page with the same rule.
 - The only desktop/mobile UI-test suite on `main` is `apple-checks.yml` (shared with the native track's `apple-native.yml`,
   which runs it on dispatch only), used as the store-release gate above. The app builds in `desktop.yml`, `mobile.yml` and
   `apple-release.yml` keep their triggers.
-- Self-hosted runners: none of `main`'s workflows runs on a self-hosted Windows runner. The only non-GitHub-hosted label is
-  `xcode-27` in `apple-release.yml` and the `apple-checks.yml` it calls, which only run on `workflow_dispatch` /
-  `workflow_call` (never on pull requests, so never on fork code).
-  Nothing uses `pull_request_target`. Any future self-hosted job must keep the guard used on the native track: self-hosted only
-  for `push`, `workflow_dispatch` and pull requests whose `head.repo.full_name == github.repository`.
+- Self-hosted runners: Apple jobs (`apple-release.yml`, the `apple-checks.yml` it calls, the Apple job of `bdd.yml`) run on the
+  self-hosted Mac, `[self-hosted, macOS, notivelo-mac, xcode-26]`. The labels of every other job, and which ones stay
+  GitHub-hosted, are in [self-hosted-main.md](self-hosted-main.md).
+  Nothing uses `pull_request_target`. A self-hosted job in a workflow with a `pull_request` trigger must keep the fork guard:
+  it runs for a pull request only if `head.repo.full_name == github.repository`.
 
 ## Per workflow and job
 
@@ -53,7 +53,7 @@ own version of this page with the same rule.
 | `desktop.yml` | native Windows installer, Store package, draft release (Tauri bundles retired: `tauri=true` by hand only) | tags | — | runs | started by `release-finish.yml` after Windows BDD |
 | `apple-release.yml` | `source` (pins the native commit) | — | — | runs | started by `release-finish.yml` after Apple BDD (store: after the promote, its own BDD) |
 | | `checks` (calls `apple-checks.yml`: XCUITests, scroll test, Mac/iPad look shots; up to ~115 min) | — | — | if `run_ui_tests` | **store release (`submit=true`) only**; `build` needs it |
-| | `build` (native archive + upload, `xcode-27`) → `submit` | — | — | runs (after `checks` if it ran; skipped if it failed) | runs; on a store release only after `checks` passed |
+| | `build` (native archive + upload, self-hosted Mac) → `submit` | — | — | runs (after `checks` if it ran; skipped if it failed) | runs; on a store release only after `checks` passed |
 | `apple-checks.yml` (new, reusable) | the slow Apple suites | — | — | via callers | called by `apple-release.yml` (here) and `apple-native.yml` (native track, dispatch only) |
 | `site.yml` | build + container smoke test (seconds) | push (site paths) | PR (site paths) | runs | — |
 | `publish.yml`, `store-submit.yml`, `microsoft-store.yml`, `mac-app-store.yml` | (no tests) | unchanged | | | |
