@@ -130,6 +130,8 @@ data class AppState(
     val phoneNotebookId: String? = null,
     val sectionId: String? = null,
     val pageId: String? = null,
+    /** The pages last opened on this device, newest first (the sidebar's Recent group; `Favourites.visit`). */
+    val recentPages: List<String> = emptyList(),
     /** The workspace's tasks (the Tasks views, the task lines on pages). */
     val tasks: List<Task> = emptyList(),
     /** Tasks ticked a moment ago: each keeps its row on the Tasks lists, dimmed, for a moment (the web's `lingering`; ui/tasks/Linger.kt). */

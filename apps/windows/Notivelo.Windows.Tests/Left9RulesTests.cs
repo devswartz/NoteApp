@@ -104,6 +104,35 @@ public class Left9RulesTests
     }
 
     [Fact]
+    public void An_opened_page_leads_Recent_and_eight_are_kept()
+    {
+        Assert.Equal(new[] { "b", "a" }, Left9Rules.Visit(new[] { "a" }, "b"));
+        Assert.Equal(new[] { "a", "b", "c" }, Left9Rules.Visit(new[] { "b", "a", "c" }, "a"));
+        Assert.Equal(new[] { "a", "b" }, Left9Rules.Visit(new[] { "a", "b" }, "a"));
+        var full = Enumerable.Range(1, 8).Select(i => "p" + i).ToList();
+        Assert.Equal(new[] { "x" }.Concat(full.Take(7)), Left9Rules.Visit(full, "x"));
+    }
+
+    [Fact]
+    public void Recent_is_the_last_opened_without_favourites_the_open_page_and_deleted_pages()
+    {
+        var visited = new[] { "open", "a", "fav", "gone", "b", "c", "d", "e", "f" };
+        var rows = Left9Rules.RecentRows(visited, new HashSet<string> { "fav" }, "open", id => id != "gone");
+        Assert.Equal(new[] { "a", "b", "c", "d", "e" }, rows);
+        Assert.Empty(Left9Rules.RecentRows(Array.Empty<string>(), new HashSet<string>(), null, _ => true));   // never opened here: not in Recent, however lately edited
+    }
+
+    [Fact]
+    public void Recent_pages_are_kept_in_memory_for_the_offline_sample()
+    {
+        Environment.SetEnvironmentVariable("NOTIVELO_SOURCE", "offline");
+        AppSettings.SetRecentPages(new List<string> { "a", "b" });
+        Assert.Equal(new[] { "a", "b" }, AppSettings.RecentPages());
+        AppSettings.SetRecentPages(new List<string>());
+        Assert.Empty(AppSettings.RecentPages());
+    }
+
+    [Fact]
     public void Favourites_kept_per_workspace_by_older_versions_become_the_one_list()
     {
         var old = new Dictionary<string, List<string>> { ["ws-2"] = new() { "c", "a" }, ["ws-1"] = new() { "a", "b" } };

@@ -306,7 +306,12 @@ class PagesController(
     }
 
     override fun lockPage(pageId: String) {
-        write("Could not lock the page.", { backend.lockPage(pageId) }) { state.update { it.copy(notice = "Page locked") } }
+        write("Could not lock the page.", { backend.lockPage(pageId) }) {
+            // A page that got locked leaves Recent (the web's forgetRecent).
+            val recent = state.value.recentPages - pageId
+            store.recentPages = Favourites.write(recent)
+            state.update { it.copy(notice = "Page locked", recentPages = recent) }
+        }
     }
 
     override fun removeLock(pageId: String, password: String) {

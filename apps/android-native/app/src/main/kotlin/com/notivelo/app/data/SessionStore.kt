@@ -31,6 +31,11 @@ interface SessionStore {
         get() = null
         set(value) {}
 
+    /** The pages last opened on this device, newest first (`Favourites.visit`; the sidebar's Recent group). */
+    var recentPages: String?
+        get() = null
+        set(value) {}
+
     /** Where you were (NavMemory JSON): main area, notebook / section / page, Tasks view, each notebook's last page. Per device. */
     var navMemory: String?
         get() = null
@@ -97,6 +102,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var favourites: String?
         get() = prefs.getString("favourites", null)
         set(v) = put("favourites", v)
+    override var recentPages: String?
+        get() = prefs.getString("recentPages", null)
+        set(v) = put("recentPages", v)
     override var unlockDevice: String?
         get() = prefs.getString("unlockDevice", null)
         set(v) = put("unlockDevice", v)

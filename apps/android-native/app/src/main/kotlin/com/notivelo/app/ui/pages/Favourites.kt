@@ -30,10 +30,20 @@ object Favourites {
     /** The favourites that still exist (in any workspace), in the order they were added. */
     fun pages(index: TreeIndex, ids: List<String>): List<PageMeta> = ids.mapNotNull { index.page(it) }
 
-    /** The Recent group: the most recently edited pages. */
+    /** The Recent group shows this many pages. */
     const val RECENT_LIMIT = 5
 
-    /** The Recent group's pages (the web's NotesPanel): the most recent, leaving out the favourites and the page that is open. */
-    fun recent(index: TreeIndex, favourites: List<String>, openPageId: String?, limit: Int = RECENT_LIMIT): List<PageMeta> =
-        index.recent(Int.MAX_VALUE).filter { it.id !in favourites && it.id != openPageId }.take(limit)
+    /** This many opened pages are remembered (the web's RECENT_MAX). */
+    const val RECENT_KEPT = 8
+
+    /** [visited] with [id] opened just now: first in the list, once, the oldest dropped. */
+    fun visit(visited: List<String>, id: String): List<String> =
+        if (visited.firstOrNull() == id) visited else (listOf(id) + (visited - id)).take(RECENT_KEPT)
+
+    /**
+     * The Recent group's pages (the web's NotesPanel): the pages last opened on this device ([visited], newest first) that
+     * still exist, leaving out the favourites and the page that is open.
+     */
+    fun recent(index: TreeIndex, visited: List<String>, favourites: List<String>, openPageId: String?, limit: Int = RECENT_LIMIT): List<PageMeta> =
+        visited.filter { it !in favourites && it != openPageId }.mapNotNull { index.page(it) }.take(limit)
 }
