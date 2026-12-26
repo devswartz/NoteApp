@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, today } from '../shared/dates.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
-import { DEFAULT_FILTERS, UPCOMING_DAYS, applyFilters, baseCount, groupBy, inBase, isMine, ownRows, placeGroups, sortTasks, subtasksUnder, todayGroups, upcomingDays, upcomingGroups } from '../src/lib/taskViews.ts';
+import { DEFAULT_FILTERS, UPCOMING_DAYS, applyFilters, baseCount, groupBy, inBase, isMine, ownRows, parentRowAbove, placeGroups, sortTasks, subtasksUnder, todayGroups, upcomingDays, upcomingGroups } from '../src/lib/taskViews.ts';
 import type { Task, Tree } from '../shared/types.ts';
 
 /** A filter condition: any of these values, or (not: true) none of them. */
@@ -307,4 +307,33 @@ test('subtask rows (task-model §2): undated ones only under a listed parent; da
   // Under the parent: dated first, then undated, then done.
   const done = task({ parentId: parent.id, title: 'done', status: 'done' });
   assert.deepEqual(subtasksUnder([done, undated, dated]).map((t) => t.title), ['dated', 'undated', 'done']);
+});
+
+// ── Tab in a task list: under the nearest task row above that is on screen and stays there ──
+
+test('Tab in a list: under the nearest shown top-level row above, never a task that is leaving the list', () => {
+  const a = task({ title: 'A' });
+  const gone = task({ title: 'Finished a moment ago', status: 'done' });
+  const b = task({ title: 'B' });
+  const all = new Map([a, gone, b].map((t) => [t.id, t]));
+  const get = (id: string) => all.get(id);
+  // The finished task is still on screen for a moment (its check animation): B must not go under it, or it would
+  // leave the list with it. It goes under A, the task that stays.
+  assert.equal(parentRowAbove([a.id, gone.id, b.id], new Set([b.id]), get, { [gone.id]: true })?.id, a.id);
+  // A completed task that is listed to stay (a view that shows completed tasks) can take it.
+  assert.equal(parentRowAbove([a.id, gone.id, b.id], new Set([b.id]), get)?.id, gone.id);
+  // Only a leaving task above: nowhere to go.
+  assert.equal(parentRowAbove([gone.id, b.id], new Set([b.id]), get, { [gone.id]: true }), null);
+});
+
+test('Tab in a list: passes over the picked rows, subtasks with their own row and unknown rows', () => {
+  const a = task({ title: 'A' });
+  const sub = task({ title: 'Dated subtask', parentId: 'elsewhere', dueDate: T });
+  const b = task({ title: 'B' });
+  const c = task({ title: 'C' });
+  const all = new Map([a, sub, b, c].map((t) => [t.id, t]));
+  const get = (id: string) => all.get(id);
+  assert.equal(parentRowAbove([a.id, sub.id, 'ghost', b.id, c.id], new Set([b.id, c.id]), get)?.id, a.id);
+  assert.equal(parentRowAbove([a.id, b.id, c.id], new Set([c.id, a.id]), get), null, 'the first picked row is the top one');
+  assert.equal(parentRowAbove([a.id, b.id], new Set(['not-listed']), get), null);
 });

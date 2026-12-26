@@ -511,6 +511,23 @@ export function ownRows(list: Task[]): Task[] {
   return list.filter((t) => !t.parentId || !!t.dueDate || !shown.has(t.parentId));
 }
 
+/**
+ * Tab on rows of a task list: the task they go under. `rows` are the top-level rows on screen, top to bottom; it is the
+ * nearest one above the first picked row that can take them. Passed over: the picked rows themselves, subtasks with a
+ * row of their own, and a task completed a moment ago that is about to leave the list (`lingering`): under it the
+ * tasks would go out of sight with it. Null when there is none.
+ */
+export function parentRowAbove(rows: string[], picked: ReadonlySet<string>, task: (id: string) => Task | undefined, lingering: Record<string, true> = {}): Task | null {
+  const first = rows.findIndex((id) => picked.has(id));
+  for (let i = first - 1; i >= 0; i--) {
+    const t = task(rows[i]);
+    if (!t || picked.has(t.id) || t.parentId) continue;
+    if (t.status === 'done' && lingering[t.id]) continue;
+    return t;
+  }
+  return null;
+}
+
 /** A parent's subtasks as listed under it: open ones first (dated by date, then undated by age), then done ones. */
 export function subtasksUnder(subs: Task[]): Task[] {
   const rank = (t: Task) => (t.status === 'done' ? 2 : t.dueDate ? 0 : 1);

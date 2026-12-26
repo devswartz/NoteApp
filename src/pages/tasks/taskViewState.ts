@@ -173,6 +173,16 @@ export const subtaskFold = {
       return { flipped };
     });
   },
+  /** Show this parent's subtasks (a task just went under it: it stays in sight). */
+  open(id: string) {
+    useSubtaskFold.setState((s) => {
+      if (s.all !== s.flipped.has(id)) return s;
+      const flipped = new Set(s.flipped);
+      if (s.all) flipped.delete(id);
+      else flipped.add(id);
+      return { flipped };
+    });
+  },
   setAll(all: boolean) {
     useSubtaskFold.setState({ all, flipped: new Set() });
   },
