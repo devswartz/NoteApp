@@ -22,16 +22,18 @@ enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegio
  */
 object ShellKeys {
     /**
-     * [editing]: a box is being edited, where Ctrl+K belongs to the link editor (the web's editor answers before the global keys).
+     * [editing]: a box is being edited (it has its own undo).
      * [pageOpen]: a page is on screen, so Ctrl+F is Find in page (the all-pages search keeps Ctrl+K and Ctrl+Shift+F).
+     * [linkKey]: Ctrl+K belongs to the link editor: the box being edited has text selected or its caret in a link ([LinkEdit.wantsKey], the
+     * web's editor answers before the global keys only then). With a bare caret Ctrl+K opens the palette as everywhere else.
      */
-    fun resolve(keyCode: Int, ctrl: Boolean, shift: Boolean, alt: Boolean, editing: Boolean, pageOpen: Boolean = false): ShellKey? {
+    fun resolve(keyCode: Int, ctrl: Boolean, shift: Boolean, alt: Boolean, editing: Boolean, pageOpen: Boolean = false, linkKey: Boolean = editing): ShellKey? {
         if (keyCode == KeyEvent.KEYCODE_F6 && !ctrl && !alt) return if (shift) ShellKey.PreviousRegion else ShellKey.NextRegion
         if (keyCode == KeyEvent.KEYCODE_F3 && !ctrl && !alt) return if (!pageOpen) null else if (shift) ShellKey.FindPrevious else ShellKey.FindNext
         if (!ctrl || alt) return null
         return when (keyCode) {
             KeyEvent.KEYCODE_F1 -> if (shift) null else ShellKey.ToggleRibbon
-            KeyEvent.KEYCODE_K -> if (editing || shift) null else ShellKey.Palette
+            KeyEvent.KEYCODE_K -> if (linkKey || shift) null else ShellKey.Palette
             KeyEvent.KEYCODE_F -> if (shift || !pageOpen) ShellKey.Palette else ShellKey.FindInPage
             KeyEvent.KEYCODE_G -> if (!pageOpen) null else if (shift) ShellKey.FindPrevious else ShellKey.FindNext
             KeyEvent.KEYCODE_P -> if (shift || !pageOpen) null else ShellKey.Print
@@ -123,7 +125,8 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
             if (s.phase != Phase.SignedIn || e.action != KeyEvent.ACTION_DOWN) return@handler false
             val ctrl = e.isCtrlPressed || e.isMetaPressed
             val pageOpen = s.tab == com.notivelo.app.data.Tab.Notes && s.pageId != null && s.page?.pageId == s.pageId && s.search == null
-            val key = ShellKeys.resolve(e.keyCode, ctrl, e.isShiftPressed, e.isAltPressed, s.page?.editing != null, pageOpen)
+            val editing = s.page?.editing != null
+            val key = ShellKeys.resolve(e.keyCode, ctrl, e.isShiftPressed, e.isAltPressed, editing, pageOpen, linkKey = editing && com.notivelo.app.edit.EditorFocus.linkKeyWanted())
             if (key == null) {
                 val u = e.unicodeChar
                 // The web's overlayOpen(): the palette, the quick add, a task's detail, the shortcuts overlay (dialogs get their own keys).
