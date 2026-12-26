@@ -430,7 +430,7 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 6. **No hover-only paths** when another way exists (right-click a row instead of its hover-revealed ⋯; `docs/QA.md`).
 7. **Wait for stillness before menu clicks:** a menu is "open" when its items have stopped moving (two equal bounding rectangles 100 ms apart). This is the Windows code-language flake fix (015ec41f), made general.
 8. **Deterministic environment:** UTC, en-US, light theme, fixed window size, animations off (Android `disable-animations: true`; iOS `UIView.setAnimationsEnabled(false)` in BDD mode; Windows/web reduce-motion), no network on native (BDD sources are offline).
-9. **One Apple run at a time** (NOTES.md): the Apple BDD job shares the `apple-native` concurrency group.
+9. **One Apple run at a time** (NOTES.md): the Apple BDD job has its own concurrency group (`apple-bdd-<ref>`), so don't start a manual run while `apple-native.yml` runs.
 
 ## 12. CI
 
@@ -438,10 +438,10 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 
 | Platform | Runner | Why | Budget |
 |---|---|---|---|
-| web | `ubuntu-latest` (GitHub-hosted) | Same as e2e: Chromium + the Node server | 25 min job incl. build; BDD run ≤ 10 min |
-| windows | `windows-latest` (GitHub-hosted) | FlaUI needs an interactive desktop; the self-hosted `notivelo-win` PCs failed modifier/hotkey input (local-runners.md). `notivelo-win` stays for the non-UI x64 build/unit jobs only, and only with the fork guard. | build ~15 min + BDD ≤ 25 min |
-| mac + ipad | `xcode-27` (hosted macOS, as `apple-native.yml`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-native-${{ ref }}` shared with `apple-native.yml` | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
-| android | `ubuntu-latest` with KVM, `reactivecircus/android-emulator-runner@v2.35.0`, the cached AVD from `android-native.yml` | As the existing emulator UI tests | build ~12 min + BDD ≤ 25 min |
+| web | self-hosted Linux (`notivelo-linux`); `ubuntu-latest` when `release.yml` calls it | Same as e2e: Chromium + the Node server | 25 min job incl. build; BDD run ≤ 10 min |
+| windows | self-hosted `notivelo-win-ui` | FlaUI needs an interactive, unlocked desktop | build ~15 min + BDD ≤ 25 min |
+| mac + ipad | the self-hosted Mac (`notivelo-mac`, `xcode-26`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-bdd-${{ ref }}` (not `apple-native-…`, which would deadlock a caller that holds that group) | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
+| android | self-hosted Linux with KVM (`notivelo-linux`, `kvm`), `reactivecircus/android-emulator-runner@v2.35.0`, the cached AVD from `android-native.yml` | As the existing emulator UI tests | build ~12 min + BDD ≤ 25 min |
 
 If a platform's BDD step passes 25 min, the scenarios move into shards (web `--shard`, Windows two filters by feature, Apple iPad and Mac as two jobs; only if the "one Apple run at a time" rule allows it). The budget is not raised.
 
@@ -468,19 +468,19 @@ on:
       features_ref: { type: string, default: '' }
 permissions: { contents: read }
 jobs:
-  web:      # if: platforms is all or contains web; runs-on: ubuntu-latest
+  web:      # if: platforms is all or contains web; runs-on: notivelo-linux (ubuntu-latest from release.yml)
     # checkout web_ref; checkout features_ref (features/ + scripts/bdd/) into .bdd/; npm ci;
     # gen --platform web; npx playwright test -c playwright.bdd.config.ts; [ui_suites] npx playwright test (tests/e2e)
-  windows:  # runs-on: windows-latest; checkout native_ref + .bdd/; core + unpackaged app (steps from windows.yml windows-uitest);
+  windows:  # runs-on: notivelo-win-ui; checkout native_ref + .bdd/; core + unpackaged app (steps from windows.yml windows-uitest);
     # gen --platform windows; dotnet test --filter Category=bdd; [ui_suites] the FlaUI suite (Category!=bdd, LookShots as today)
-  apple:    # runs-on: xcode-27; concurrency: apple-native-${{ inputs.native_ref || github.ref }} (cancel-in-progress: false)
+  apple:    # runs-on: notivelo-mac, xcode-26; concurrency: apple-bdd-${{ inputs.native_ref || github.ref }} (cancel-in-progress: false)
     # core xcframework; gen --platform apple; xcodegen; NotiveloBdd on iPad; NotiveloMacBdd on macOS; [ui_suites] scroll-test.sh
-  android:  # runs-on: ubuntu-latest; KVM; cached AVD; gen --platform android;
+  android:  # runs-on: notivelo-linux, kvm; cached AVD; gen --platform android;
     # connectedDebugAndroidTest (package com.notivelo.app.bdd.gen); [ui_suites] the rest of connectedDebugAndroidTest
   summary:  # needs: [web, windows, apple, android]; if: always(); download bdd-*; node .bdd/scripts/bdd/summary.mjs; fail on failed/missing
 ```
 
-Each platform job uploads `bdd-<platform>` with `if: always()`, and only `summary` decides pass or fail. That way one platform's failure never hides another platform's results. No job in `bdd.yml` runs on a self-hosted runner, and `bdd.yml` has no `pull_request` trigger, so fork code can't reach a runner through it. Manual runs need write access. If a job is ever moved to `notivelo-win`, it gets the same guard as `windows.yml` (`github.event.pull_request.head.repo.full_name == github.repository`, never `pull_request_target`).
+Each platform job uploads `bdd-<platform>` with `if: always()`, and only `summary` decides pass or fail. That way one platform's failure never hides another platform's results. The jobs run on self-hosted runners (docs/ci/self-hosted-main.md). `bdd.yml` has no `pull_request` trigger, so fork code can't reach a runner through it. Manual runs need write access.
 
 On `rewrite/native` the web job checks out `web_ref` (default `main`), because the `src/` copy on the native branch is the v1.5.13 fork and lacks later web features (Import PDF, Clear read).
 
@@ -608,4 +608,4 @@ When Devon reports a bug (or a fix lands for one):
 1. **Commit tags.** Decided (Devon, 2026-12-12): `[checks]` / `[looks]` / `[uitests]` are removed; slow suites and BDD are dispatch only, or run by the release gates. `[testflight]` is build + upload only and never runs or waits for tests.
 2. **Release time.** Gating `release.yml` on the full set adds about 40 min (the Apple job is the longest; one Apple run at a time). The alternative is gating on `@smoke` only and running the rest in parallel with `promote` as report-only. The design uses the full set, as the policy says.
 3. **Android tablet.** The emulator is a phone, so the ribbon and resize scenarios don't run on Android. A tablet AVD would add about 10 min and a second cached AVD.
-4. **Mac UI automation on hosted runners.** The design assumes `xcodebuild test` for a macOS UI test target works on `xcode-27`. If the runner can't grant Accessibility to the test runner, the Mac column is "setup failed". The fallback is to run the Mac BDD scenarios on Devon's Mac at release time, which would need a self-hosted Mac runner (not proposed now).
+4. **Mac UI automation.** Resolved: the Mac and iPad BDD scenarios run on the self-hosted Mac, which has a logged-in desktop session.

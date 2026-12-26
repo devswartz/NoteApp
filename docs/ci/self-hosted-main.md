@@ -59,12 +59,12 @@ builds nothing): `gh workflow run release.yml -f dry_run=true`.
 | microsoft-store.yml | store | ubuntu-latest | notivelo-linux | none |
 | store-screenshots.yml | screenshots | ubuntu-latest | notivelo-linux | none |
 | store-submit.yml | whats-new, submit | ubuntu-latest | notivelo-linux | none |
-| apple-checks.yml | checks | xcode-27 (hosted) | notivelo-mac, xcode-26 | none (workflow_call) |
+| apple-checks.yml | checks | hosted macOS | notivelo-mac, xcode-26 | none (workflow_call) |
 | apple-release.yml | source | ubuntu-latest | notivelo-linux | none (dispatch) |
-| apple-release.yml | build | xcode-27 (hosted) | notivelo-mac, xcode-26 | none |
+| apple-release.yml | build | hosted macOS | notivelo-mac, xcode-26 | none |
 | bdd.yml | web, summary | ubuntu-latest | notivelo-linux; **ubuntu-latest when release.yml calls it** (input `hosted`) | none (dispatch, workflow_call) |
 | bdd.yml | android | ubuntu-latest | notivelo-linux, kvm | none |
-| bdd.yml | apple | xcode-27 (hosted) | notivelo-mac, xcode-26 | none |
+| bdd.yml | apple | hosted macOS | notivelo-mac, xcode-26 | none |
 | bdd.yml | windows | windows-latest | notivelo-win-ui | none; **manual BDD dispatch** (guard `github.workflow == 'BDD'`) **and Microsoft Store releases** (`windows_in_release`), label added by hand for approved sessions; other releases skip it (the summary says skipped) |
 | desktop.yml | build: macOS (universal) | macos-15 | notivelo-mac, xcode-26 | none: tags v*.*.* and dispatch only (it never ran on push to main) |
 | desktop.yml | build: Windows (x64) | windows-latest | notivelo-win-release | as above |
