@@ -430,12 +430,14 @@ internal sealed class SidebarView : ThemedControl
         btn.AllowDrop = true;
         btn.DragOver += (_, e) =>
         {
-            if (!Allowed()) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; return; }
+            if (!Allowed()) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; PopupMenu.Lit.Clear(); return; }
             e.AcceptedOperation = move; e.DragUIOverride.IsCaptionVisible = false;
+            // remembered, so a drag that ends over the header (Esc, a refused drop) puts it out too: only the dragged row hears of that
+            PopupMenu.Lit.Show(btn, Clear);
             btn.BorderBrush = ThemeBrushes.Get("Accent", btn); btn.BorderThickness = new Thickness(2);
             e.Handled = true;
         };
-        btn.DragLeave += (_, _) => Clear();
+        btn.DragLeave += (_, _) => { PopupMenu.Lit.Leave(btn); Clear(); };
         btn.Drop += (_, e) =>
         {
             var d = PopupMenu.DraggedNotebook; var ok = Allowed(); PopupMenu.EndDrag(); Clear(); e.Handled = true;

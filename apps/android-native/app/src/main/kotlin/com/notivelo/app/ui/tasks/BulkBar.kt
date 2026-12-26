@@ -16,7 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
@@ -71,27 +74,45 @@ object SelectBarRules {
     fun toastGap(bar: Boolean): Int = if (bar) 8 else 0
 
     /**
-     * The height, in px, of what the layer shows now (the bar, with the Undo toast above it): 0 when it shows nothing. The shell's
-     * plain notices ("Link copied…", "Could not change the tasks.") read it to sit above the bar instead of on it.
+     * How far above the bottom of the window the top edge of what the layer shows now is, in px (the bar, with the Undo toast above
+     * it): 0 when it shows nothing. The shell's plain notices ("Link copied…", "Could not change the tasks.") and its offline pill read
+     * it to sit above the bar instead of on it, whatever lies under the layer (the tab bar, a note's side panel, "Linked from…").
      */
-    var layerPx by androidx.compose.runtime.mutableIntStateOf(0)
+    var clearPx by androidx.compose.runtime.mutableIntStateOf(0)
 
-    /** How far a notice is lifted from its own place, in dp, over a layer [layerDp] high: clear of it with 8 between, or not at all. */
-    fun noticeLift(layerDp: Float): Float = if (layerDp > 0f) layerDp + 8f else 0f
+    /** [clearPx] of a layer [height] high whose top edge is at [top] in a window [window] high. */
+    fun clearance(window: Float, top: Float, height: Int): Int = if (height > 0) (window - top).toInt().coerceAtLeast(0) else 0
+
+    /**
+     * How far a notice is lifted from its own place, in dp: its bottom edge is [ownDp] above the bottom of the window and the layer's
+     * top edge [clearDp]. Clear of the layer with 8 between; not at all when it is clear already, or with no layer.
+     */
+    fun noticeLift(clearDp: Float, ownDp: Float): Float = if (clearDp > 0f) (clearDp + 8f - ownDp).coerceAtLeast(0f) else 0f
 }
 
-/** Tells the shell how high the select bar's layer is ([SelectBarRules.layerPx]) while it is on screen. */
+/** Tells the shell where the top edge of the select bar's layer is ([SelectBarRules.clearPx]) while it is on screen. */
 @Composable
 fun Modifier.reportsSelectLayer(): Modifier {
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { SelectBarRules.layerPx = 0 } }
-    return onSizeChanged { SelectBarRules.layerPx = it.height }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { SelectBarRules.clearPx = 0 } }
+    return onGloballyPositioned {
+        SelectBarRules.clearPx = SelectBarRules.clearance(it.findRootCoordinates().size.height.toFloat(), it.positionInRoot().y, it.size.height)
+    }
 }
 
-/** A notice's own bottom padding plus the lift over the select bar's layer. */
-@Composable
-fun noticeBottom(base: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
-    val layerDp = with(androidx.compose.ui.platform.LocalDensity.current) { SelectBarRules.layerPx.toDp() }
-    return base + SelectBarRules.noticeLift(layerDp.value).dp
+/** A notice or the offline pill, after its own bottom padding: lifted over the select bar's layer ([SelectBarRules.noticeLift]). */
+fun Modifier.aboveSelectLayer(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val clear = SelectBarRules.clearPx
+    layout(placeable.width, placeable.height) {
+        val at = coordinates
+        val lift = if (at == null || clear == 0) {
+            0
+        } else {
+            val own = at.findRootCoordinates().size.height - at.positionInRoot().y - placeable.height
+            SelectBarRules.noticeLift(clear.toDp().value, own.toDp().value).dp.roundToPx()
+        }
+        placeable.place(0, -lift)
+    }
 }
 
 /**

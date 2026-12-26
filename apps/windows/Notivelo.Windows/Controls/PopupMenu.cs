@@ -62,7 +62,9 @@ internal static class PopupMenu
     private static string? _draggingWorkspace;
     /// <summary>The notebook being dragged in the notebook dropdown and the workspace it is in (null when no drag): the workspace headers use them as drop targets (move it there).</summary>
     internal static (string Id, string? Workspace)? DraggedNotebook => _dragging is { } d ? (d, _draggingWorkspace) : null;
-    internal static void EndDrag() { _dragging = null; _draggingWorkspace = null; }
+    /// <summary>The row or workspace header the drag has lit. It goes out when the drag ends, wherever that is (a drag cancelled over a target tells only its source).</summary>
+    internal static readonly Notivelo.Windows.Text.DropLight Lit = new();
+    internal static void EndDrag() { _dragging = null; _draggingWorkspace = null; Lit.Clear(); }
 
     /// <summary>A row that can be dragged onto another reorderable row (the notebook picker): the top half drops before it, the bottom half after. Move up and Move down in the notebook menu are the keyboard path.</summary>
     private static void MakeReorderable(Button b, string dragId, string? workspace, Action<string, bool>? dropOn, Func<string, Brush> brush, Action close)
@@ -72,14 +74,15 @@ internal static class PopupMenu
         b.DropCompleted += (_, _) => { EndDrag(); b.BorderThickness = new Thickness(0); };
         b.DragOver += (_, e) =>
         {
-            if (dropOn is null || _dragging is null || _dragging == dragId || _draggingWorkspace != workspace) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; return; }
+            if (dropOn is null || _dragging is null || _dragging == dragId || _draggingWorkspace != workspace) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; Lit.Clear(); return; }
             e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
             e.DragUIOverride.IsCaptionVisible = false;
             var after = e.GetPosition(b).Y > b.ActualHeight / 2;
+            Lit.Show(b, () => b.BorderThickness = new Thickness(0));
             b.BorderBrush = brush("Accent"); b.BorderThickness = after ? new Thickness(0, 0, 0, 2) : new Thickness(0, 2, 0, 0);
             e.Handled = true;
         };
-        b.DragLeave += (_, _) => b.BorderThickness = new Thickness(0);
+        b.DragLeave += (_, _) => { Lit.Leave(b); b.BorderThickness = new Thickness(0); };
         b.Drop += (_, e) =>
         {
             var from = _dragging; EndDrag(); b.BorderThickness = new Thickness(0);

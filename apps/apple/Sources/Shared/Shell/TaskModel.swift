@@ -290,8 +290,8 @@ extension SessionModel {
                 }
                 if r.result.queued { text += " · will sync when online" }
                 if !r.result.changes.isEmpty { text += " · " + r.result.changes.joined(separator: ", ") }
-                let undo = r.result.undo
-                shell.say(text) { [weak self] in self?.undoTasks(undo) }
+                // One step on Undo, as every other batch change: it can be taken back after the toast has gone.
+                shell.say(text, undo: self.keepTaskStep(r.result.undo) { try $0.pasteTaskClip(clip: clip, to: to).result.undo })
                 self.scheduleTaskRefresh()
             case let .failure(e):
                 if !(e is CancellationError) { shell.say(CoreBridge.message(e)) }

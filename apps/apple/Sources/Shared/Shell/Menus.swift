@@ -559,6 +559,17 @@ struct MenuLayer: View {
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
+        #if os(macOS)
+        // A drag that is cancelled or let go elsewhere tells nobody here: the workspace it was over stayed lit, and its
+        // rows stayed places to drop. Nothing is being dragged once the mouse button is up (as `TreeDnD`).
+        .task(id: draggedNotebook) {
+            guard draggedNotebook != nil else { return }
+            repeat { try? await _Concurrency.Task.sleep(for: .milliseconds(150)) } while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0
+            // A drop made as the button came up is handled first.
+            try? await _Concurrency.Task.sleep(for: .milliseconds(150))
+            if !_Concurrency.Task.isCancelled { draggedNotebook = nil; dropWorkspace = nil; dropNotebook = nil }
+        }
+        #endif
     }
 
     /// A notebook dropped on another one of the open workspace: it goes before or after it (core `queueMoveNotebook`, the
