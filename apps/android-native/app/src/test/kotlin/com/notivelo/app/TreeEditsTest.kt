@@ -442,12 +442,14 @@ class TreeEditsTest {
     }
 
     @Test
-    fun favouritesAreKeptPerWorkspaceInOrder() {
-        val text = Favourites.write(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x"), "w3" to emptyList()))
-        assertEquals("w1=p2,p1\nw2=x", text)
-        assertEquals(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x")), Favourites.parse(text))
-        assertNull(Favourites.write(emptyMap()))
-        assertEquals(emptyMap<String, List<String>>(), Favourites.parse(null))
+    fun favouritesAreOneListPerDeviceInOrder() {
+        val text = Favourites.write(listOf("p2", "p1", "x"))
+        assertEquals("p2,p1,x", text)
+        assertEquals(listOf("p2", "p1", "x"), Favourites.parse(text))
+        assertNull(Favourites.write(emptyList()))
+        assertEquals(emptyList<String>(), Favourites.parse(null))
+        // What older versions stored (one line per workspace) becomes the one list.
+        assertEquals(listOf("p2", "p1", "x"), Favourites.parse("w1=p2,p1\nw2=x,p1\nw3="))
         assertEquals(listOf("a", "b"), Favourites.toggle(listOf("a"), "b"))
         assertEquals(listOf("a"), Favourites.toggle(listOf("a", "b"), "b"))
     }
@@ -466,11 +468,22 @@ class TreeEditsTest {
         val m = model()
         m.pages.toggleFavourite("p2")
         m.pages.toggleFavourite("p1")
-        val ids = m.state.value.pages.favourites["w1"]!!
+        val ids = m.state.value.pages.favourites
         assertEquals(listOf("p2", "p1"), ids)
         assertEquals(listOf("p2", "p1"), Favourites.pages(TreeIndex(tree), ids).map { it.id })
         assertEquals(listOf("p1"), Favourites.pages(TreeIndex(tree), listOf("gone", "p1")).map { it.id })
         m.pages.toggleFavourite("p2")
-        assertEquals(listOf("p1"), m.state.value.pages.favourites["w1"])
+        assertEquals(listOf("p1"), m.state.value.pages.favourites)
+    }
+
+    @Test
+    fun favouritesOfEveryWorkspaceAreOneListOnTheDevice() {
+        // What an older version stored: one line per workspace. All of them show, whichever workspace is open.
+        val store = MemoryStore(refreshToken = "t").also { it.favourites = "w2=x\nw1=p1" }
+        val m = AppViewModel(backend, store, dispatcher)
+        assertEquals(listOf("x", "p1"), m.state.value.pages.favourites)
+        m.pages.toggleFavourite("p2")
+        assertEquals(listOf("x", "p1", "p2"), m.state.value.pages.favourites)
+        assertEquals("x,p1,p2", store.favourites)
     }
 }

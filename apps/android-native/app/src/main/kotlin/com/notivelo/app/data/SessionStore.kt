@@ -26,7 +26,7 @@ interface SessionStore {
         get() = null
         set(value) {}
 
-    /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
+    /** The favourite pages: one list per device, across every workspace (`ui/pages/Favourites.kt` writes and reads the text). */
     var favourites: String?
         get() = null
         set(value) {}

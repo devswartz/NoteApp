@@ -94,14 +94,23 @@ public class Left9RulesTests
     }
 
     [Fact]
-    public void Favourites_are_kept_per_workspace_in_memory_for_the_offline_sample()
+    public void Favourites_are_one_list_on_the_device_in_memory_for_the_offline_sample()
     {
         Environment.SetEnvironmentVariable("NOTIVELO_SOURCE", "offline");
-        AppSettings.SetFavourites("ws-1", new List<string> { "a", "b" });
-        Assert.Equal(new[] { "a", "b" }, AppSettings.Favourites("ws-1"));
-        Assert.Empty(AppSettings.Favourites("ws-2"));
-        AppSettings.SetFavourites("ws-1", new List<string>());
-        Assert.Empty(AppSettings.Favourites("ws-1"));
+        AppSettings.SetFavourites(new List<string> { "a", "b" });
+        Assert.Equal(new[] { "a", "b" }, AppSettings.Favourites());
+        AppSettings.SetFavourites(new List<string>());
+        Assert.Empty(AppSettings.Favourites());
+    }
+
+    [Fact]
+    public void Favourites_kept_per_workspace_by_older_versions_become_the_one_list()
+    {
+        var old = new Dictionary<string, List<string>> { ["ws-2"] = new() { "c", "a" }, ["ws-1"] = new() { "a", "b" } };
+        Assert.Equal(new[] { "a", "b", "c" }, AppSettings.MergedFavourites(old));
+        old[AppSettings.DeviceFavourites] = new() { "x", "b" };
+        Assert.Equal(new[] { "x", "b", "a", "c" }, AppSettings.MergedFavourites(old));
+        Assert.Empty(AppSettings.MergedFavourites(new Dictionary<string, List<string>>()));
     }
 
     [Theory]

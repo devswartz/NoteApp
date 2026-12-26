@@ -59,12 +59,12 @@ internal sealed class ShellHost
     /// <summary>Open the bell's panel on a tab (the return toast; Follow ▸ "Catch up on this notebook" passes the notebook as the scope).</summary>
     public Action<BellTabKind, string?> OpenBell { get; set; } = (_, _) => { };
 
-    /// <summary>The pages pinned in the workspace on screen, in order (kept on this device).</summary>
-    public List<string> Favourites() => AppSettings.Favourites(Source.CurrentWorkspaceId ?? "");
+    /// <summary>The pinned pages, in order: one list on this device, across every workspace (the web's favs).</summary>
+    public List<string> Favourites() => AppSettings.Favourites();
 
     public void SetFavourites(List<string> pages)
     {
-        AppSettings.SetFavourites(Source.CurrentWorkspaceId ?? "", pages);
+        AppSettings.SetFavourites(pages);
         FavouritesChanged?.Invoke();
     }
 
@@ -259,6 +259,12 @@ internal sealed partial class TreeActions
             if (pos < favs.Count - 1) items.Add(new("Move down in favourites", "arrow-down", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, 1)), Id: "menu-favourite-down"));
         }
         items.Add(new("Copy link", "link-2", () => CopyPageLink(p.Id), Id: "menu-copy-link"));
+        // a favourite of another workspace: its row opens it there (the rest of the menu is for the pages of the workspace in hand)
+        if (S.WorkspaceOfPage(p.Id) is { } home && home != S.CurrentWorkspaceId)
+        {
+            PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
+            return;
+        }
         // a viewer keeps the favourites, the history, printing and export; nothing that changes the page or where it is (the web's notesRows canEdit)
         var edit = CanEditPage(p.Id);
         if (edit)

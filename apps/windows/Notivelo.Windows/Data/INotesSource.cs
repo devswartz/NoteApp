@@ -593,6 +593,8 @@ public interface INotesSource
         w.Id == CurrentWorkspaceId ? Notebooks : Array.Empty<Notebook>(), Array.Empty<OtherNotebookInfo>())).ToList();
     /// <summary>Show a notebook of any workspace (the workspace in hand follows it).</summary>
     void OpenNotebook(string workspaceId, string notebookId) { if (workspaceId != CurrentWorkspaceId) SelectWorkspace(workspaceId); SelectNotebook(notebookId); }
+    /// <summary>A page of a workspace other than the one in hand, as a row shows it (the Favourites list every workspace's pages); null when no loaded tree has it.</summary>
+    PageSummary? PageElsewhere(string pageId) => null;
     /// <summary>The workspace a page belongs to (null: not in any loaded tree).</summary>
     string? WorkspaceOfPage(string pageId) => CurrentWorkspaceId;
     /// <summary>Make the page's workspace the one in hand (opening a page from search, a task or a link).</summary>

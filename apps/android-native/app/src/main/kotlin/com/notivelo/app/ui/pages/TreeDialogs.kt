@@ -69,7 +69,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
     val pages = actions.pages
     when (dialog) {
         is TreeDialog.Menu -> TreeMenu(
-            dialog, index, pages, state.pageId, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()),
+            dialog, index, pages, state.pageId, dialog.id in state.pages.favourites,
             canManage = dialog.kind != NodeKind.Notebook || state.canManage(dialog.id),
             canEdit = when (dialog.kind) {
                 NodeKind.Notebook -> state.canEditNotebook(dialog.id)
