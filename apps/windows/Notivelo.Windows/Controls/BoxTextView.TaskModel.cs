@@ -157,7 +157,7 @@ internal sealed partial class BoxTextView
         return holder;
     }
 
-    /// <summary>Ctrl+X / Ctrl+C over task lines on a task-model server: the task clipboard (the text around them goes in the payload too). False: the plain clipboard.</summary>
+    /// <summary>Ctrl+X / Ctrl+C over task lines on a task-model server: the task clipboard (the text around them goes in the payload too, and a cut takes it off the page). False: the plain clipboard.</summary>
     private bool ClipTaskLines(bool cut)
     {
         if (!NoteTasks.Supported || (cut && ReadOnly)) return false;
@@ -166,7 +166,10 @@ internal sealed partial class BoxTextView
         if (ids.Length == 0) return false;
         string? fragment = null;
         try { fragment = _session.SelectionJson(); } catch (Exception) { }
-        return TaskClipboard.Clip(_source, cut ? N.TaskClipOp.Cut : N.TaskClipOp.Copy, ids, PageId, fragment);
+        if (!TaskClipboard.Clip(_source, cut ? N.TaskClipOp.Cut : N.TaskClipOp.Copy, ids, PageId, fragment)) return false;
+        // The task lines stay (faded) until pasted; the selected text around them is cut now, or the paste would double it.
+        if (cut) TaskCall(s => s.CutAroundTasks());
+        return true;
     }
 
     /// <summary>Ctrl+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the tasks there and the live
