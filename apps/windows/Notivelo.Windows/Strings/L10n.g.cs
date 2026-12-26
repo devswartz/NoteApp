@@ -357,6 +357,7 @@ public static class L10n
     public static string SidebarCreateOne => Get("sidebar_createOne", "Create one");
     public static string SidebarDropToPin => Get("sidebar_dropToPin", "Drop a page here to pin it");
     public static string SidebarFavourites => Get("sidebar_favourites", "Favourites");
+    public static string SidebarNewName => Get("sidebar_newName", "New name");
     public static string SidebarNewPage => Get("sidebar_newPage", "New page");
     public static string SidebarNoPagesYet => Get("sidebar_noPagesYet", "No pages in this section yet.");
     public static string SidebarNoSectionsYet => Get("sidebar_noSectionsYet", "No sections yet.");

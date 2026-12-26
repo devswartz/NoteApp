@@ -132,7 +132,8 @@ internal sealed partial class TreeActions
 
     // ---- menus ----
 
-    public void NotebookMenu(FrameworkElement anchor, Notebook nb)
+    /// <summary><paramref name="rename"/>: the row's own rename in place (the web's RenameInput); without it Rename asks in a dialog.</summary>
+    public void NotebookMenu(FrameworkElement anchor, Notebook nb, Action? rename = null)
     {
         // unified workspaces: Share, Rename, colour and Delete need Manage on the notebook; View hides the editing entries
         var manage = nb.Role == GrantLevel.Manage;
@@ -140,7 +141,7 @@ internal sealed partial class TreeActions
         if (nb.Role != GrantLevel.View) items.Add(new("New section", "folder-plus", () => NewSection(nb.Id, null)));
         if (manage)
         {
-            items.Add(new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)));
+            items.Add(new("Rename", "pencil", rename ?? (() => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name))));
             items.Add(new("Share…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"));
             // another workspace you can add notebooks to (the web's canMoveWorkspace); also reachable by dragging the notebook onto a workspace group in the dropdown
             if (NotebookMoveRules.CanMove(true, _h.Source.WorkspaceOfNotebook(nb.Id), _h.Source.Workspaces))
@@ -148,7 +149,7 @@ internal sealed partial class TreeActions
         }
         // Catch up: Follow ▸ only for a notebook you share with someone (the follow list has it); a notebook only you see, or a server without Catch up, keeps today's menu
         if (CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) is not null)
-            items.Add(new("Follow", "bell", () => FollowMenu(anchor, nb), Hint: "›", Id: "menu-notebook-follow"));
+            items.Add(new("Follow", "bell", () => FollowMenu(anchor, nb, rename), Hint: "›", Id: "menu-notebook-follow"));
         if (_h.CatchUp.Follow is { Supported: true }) _ = _h.CatchUp.LoadFollow();   // fresh for the next time (a notebook shared since)
         items.Add(new("Print…", "printer", () => PrintNotebook(nb), Id: "menu-notebook-print"));
         AddMoveSteps(items, TreeKind.Notebook, nb.Id);
@@ -163,12 +164,12 @@ internal sealed partial class TreeActions
 
     /// <summary>The notebook menu's Follow ▸ view (the web's FollowMenuItems): back to the menu, three radio items with a line under each
     /// (All activity, Catch-up only, Muted), then "Catch up on this notebook" (the bell's panel on Catch up, filtered to it) while Catch up is on.</summary>
-    public void FollowMenu(FrameworkElement anchor, Notebook nb)
+    public void FollowMenu(FrameworkElement anchor, Notebook nb, Action? rename = null)
     {
         var current = CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) ?? FollowLevelKind.CatchUp;
         var items = new List<MenuEntry>
         {
-            new("Follow", "chevron-left", () => NotebookMenu(anchor, nb), Id: "menu-follow-back"),
+            new("Follow", "chevron-left", () => NotebookMenu(anchor, nb, rename), Id: "menu-follow-back"),
             MenuEntry.Sep(),
         };
         foreach (var (level, label, note) in CatchUpRules.Levels)
@@ -213,7 +214,7 @@ internal sealed partial class TreeActions
         return btn;
     }
 
-    public void SectionMenu(FrameworkElement? anchor, Notebook? nb, Section s, global::Windows.Foundation.Point? at = null)
+    public void SectionMenu(FrameworkElement? anchor, Notebook? nb, Section s, global::Windows.Foundation.Point? at = null, Action? rename = null)
     {
         if (!CanEditNotebook(nb?.Id ?? NotebookOf(s.Id)))
         {
@@ -228,7 +229,7 @@ internal sealed partial class TreeActions
             new(L10n.PageMenuImportPdf, "file-up", () => PrintoutImport.ImportAsPage(_h, s.Id), Id: "menu-import-pdf"),
             new("Default template…", "file-cog", () => TemplateManager.Default(_h, s.Id, s.Name), Id: "menu-default-template"),
             new("Manage templates…", "layout-template", () => TemplateManager.Manage(_h, s.Id, s.Name), Id: "menu-manage-templates"),
-            new("Rename", "pencil", () => RenameDialog(TreeKind.Section, s.Id, s.Name)),
+            new("Rename", "pencil", rename ?? (() => RenameDialog(TreeKind.Section, s.Id, s.Name))),
             new("Duplicate", "copy", () => Duplicate(TreeKind.Section, s.Id)),
             new("Move to…", "folder-input", () => MoveDialog(TreeKind.Section, s.Id, s.Name)),
         };
@@ -243,7 +244,7 @@ internal sealed partial class TreeActions
         PopupMenu.Show(O, items, anchor, endAlign: false, at: at, id: "menu-section");
     }
 
-    public void PageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at = null, bool current = false)
+    public void PageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at = null, bool current = false, Action? rename = null)
     {
         if (current) { OpenPageMenu(anchor, p, at); return; }
         var favs = _h.Favourites();
@@ -271,7 +272,7 @@ internal sealed partial class TreeActions
         {
             items.AddRange(new MenuEntry[]
             {
-                new("Rename", "pencil", () => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title)),
+                new("Rename", "pencil", rename ?? (() => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title))),
                 new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
             });
             if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
@@ -579,6 +580,12 @@ internal sealed partial class TreeActions
 
     public void RenameDialog(TreeKind kind, string id, string current) =>
         Dialogs.Prompt(O, "Rename " + kind.ToString().ToLowerInvariant(), kind == TreeKind.Page ? "Title" : "Name", current, "Rename", name => Run(S.Rename(kind, id, name)));
+
+    /// <summary>The new name from a row's rename in place; a refusal is a toast.</summary>
+    public async void Rename(TreeKind kind, string id, string name)
+    {
+        if (await Run(S.Rename(kind, id, name)) is { } err) _h.Toast(err, true);
+    }
 
     public async void Duplicate(TreeKind kind, string id)
     {

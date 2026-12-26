@@ -425,6 +425,7 @@ enum L10n {
     static var sidebarCreateOne: String { NSLocalizedString("sidebar.createOne", value: "Create one", comment: "") }
     static var sidebarDropToPin: String { NSLocalizedString("sidebar.dropToPin", value: "Drop a page here to pin it", comment: "") }
     static var sidebarFavourites: String { NSLocalizedString("sidebar.favourites", value: "Favourites", comment: "") }
+    static var sidebarNewName: String { NSLocalizedString("sidebar.newName", value: "New name", comment: "") }
     static var sidebarNewPage: String { NSLocalizedString("sidebar.newPage", value: "New page", comment: "") }
     static var sidebarNoPagesYet: String { NSLocalizedString("sidebar.noPagesYet", value: "No pages in this section yet.", comment: "") }
     static var sidebarNoSectionsYet: String { NSLocalizedString("sidebar.noSectionsYet", value: "No sections yet.", comment: "") }

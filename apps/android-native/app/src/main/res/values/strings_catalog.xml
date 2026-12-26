@@ -333,6 +333,7 @@
     <string name="sidebar_createOne" formatted="false">Create one</string>
     <string name="sidebar_dropToPin" formatted="false">Drop a page here to pin it</string>
     <string name="sidebar_favourites" formatted="false">Favourites</string>
+    <string name="sidebar_newName" formatted="false">New name</string>
     <string name="sidebar_newPage" formatted="false">New page</string>
     <string name="sidebar_noPagesYet" formatted="false">No pages in this section yet.</string>
     <string name="sidebar_noSectionsYet" formatted="false">No sections yet.</string>
