@@ -216,6 +216,7 @@ targets:
       - path: Sources/Shared/SelectedBoxKeys.swift
       - path: Sources/Shared/LockIdleRule.swift
       - path: Sources/Shared/Editor/LineHit.swift
+      - path: Sources/Shared/Shell/InviteExtrasRules.swift
       - path: Sources/Shared/Editor/HiddenTasks.swift
       - path: Sources/Shared/PushDown.swift
       - path: Sources/Shared/PasteChoice.swift

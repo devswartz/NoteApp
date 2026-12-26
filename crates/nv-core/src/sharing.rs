@@ -220,7 +220,7 @@ pub(crate) fn invite(i: api::PendingInvite) -> PendingInvite {
     }
 }
 
-fn invite_result(r: api::InviteResult) -> InviteResult {
+pub(crate) fn invite_result(r: api::InviteResult) -> InviteResult {
     InviteResult {
         status: r.status,
         emailed: r.emailed,

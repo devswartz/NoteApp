@@ -335,6 +335,11 @@ public interface INotesSource
     // set_member_role, remove_member, leave_workspace, invite_info, accept_invite; online only). The offline sample keeps them in memory. ----
     Task<PageToolResult<PeopleInfo>> LoadPeople() => Task.FromResult(PageToolResult<PeopleInfo>.Fail("Not available."));
     Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role) => Task.FromResult(PageToolResult<InviteOutcome>.Fail("Not available."));
+    /// <summary>What an invite can carry besides the role (parity gap 53; core invite_extras): the workspace's Teams and the notebooks you manage. Both empty, or a failure: no pickers.</summary>
+    Task<PageToolResult<Notivelo.Windows.Text.InviteExtrasInfo>> LoadInviteExtras() => Task.FromResult(PageToolResult<Notivelo.Windows.Text.InviteExtrasInfo>.Fail("Not available."));
+    /// <summary>The invite, also naming Teams to add the person to and notebooks to give them on joining (core invite_member_with). With neither it is the plain invite.</summary>
+    Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role, IReadOnlyList<string> teamIds, IReadOnlyList<Notivelo.Windows.Text.InviteNotebookPick> notebooks) =>
+        teamIds.Count == 0 && notebooks.Count == 0 ? InviteToWorkspace(email, role) : Task.FromResult(PageToolResult<InviteOutcome>.Fail("Not available."));
     Task<PageToolResult<InviteOutcome>> ResendWorkspaceInvite(string email) => Task.FromResult(PageToolResult<InviteOutcome>.Fail("Not available."));
     Task<PageToolResult<bool>> RevokeWorkspaceInvite(string email) => Task.FromResult(PageToolResult<bool>.Fail("Not available."));
     Task<PageToolResult<bool>> SetMemberRole(string userId, string role) => Task.FromResult(PageToolResult<bool>.Fail("Not available."));
