@@ -96,6 +96,12 @@ object LinkEdit {
         return r.view.lines.lastOrNull { it.isText && it.offset.toInt() <= offset && offset < it.offset.toInt() + it.len.toInt() }
     }
 
+    /**
+     * Whether Ctrl+K edits a link (the web's `openLinkEditor` from the key): only with text selected, or with the caret in (or right
+     * after) a link. With a bare caret the key opens the search palette instead.
+     */
+    fun wantsKey(p: LinkPrefill): Boolean = p.to > p.from || p.href.isNotEmpty()
+
     /** What the editor shows for frame [r]: a caret in (or right after) a link takes the whole link; a range keeps itself. */
     fun prefill(r: ViewRender): LinkPrefill {
         val sel = r.view.selection

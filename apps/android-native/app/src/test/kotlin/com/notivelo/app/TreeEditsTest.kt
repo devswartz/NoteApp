@@ -161,6 +161,10 @@ class TreeEditsTest {
         assertFalse(TreeRules.nameOk(NodeKind.Notebook, "x".repeat(101)))
         assertTrue(TreeRules.nameOk(NodeKind.Page, ""))
         assertFalse(TreeRules.nameOk(NodeKind.Page, "x".repeat(301)))
+        // a rename never saves an empty page title (the web's sidebar rename ignores one)
+        assertFalse(TreeRules.renameOk(NodeKind.Page, " "))
+        assertTrue(TreeRules.renameOk(NodeKind.Page, "Plans"))
+        assertFalse(TreeRules.renameOk(NodeKind.Section, ""))
     }
 
     @Test
@@ -297,6 +301,33 @@ class TreeEditsTest {
         assertEquals("Restored", m.state.value.notice)
         assertNull(m.state.value.pages.deleteUndo)
         assertTrue(m.state.value.tree!!.pages.any { it.id == "p1" })
+    }
+
+    @Test
+    fun onlyANotebookAndAPageWithOpenTasksAskBeforeDeleting() {
+        assertTrue(TreeRules.deleteAsks(NodeKind.Notebook, 0))
+        assertFalse(TreeRules.deleteAsks(NodeKind.Section, 0))
+        assertFalse(TreeRules.deleteAsks(NodeKind.Page, 0))
+        assertTrue(TreeRules.deleteAsks(NodeKind.Page, 2))
+    }
+
+    @Test
+    fun deleteInAPagesMenuDeletesAtOnce() {
+        val m = model()
+        m.pages.open(TreeDialog.Menu(NodeKind.Page, "p1"))
+        m.pages.askDelete(NodeKind.Page, "p1")
+        assertNull(m.state.value.pages.dialog)
+        assertEquals("deletePage:p1", backend.calls.last { it.startsWith("delete") })
+        assertEquals("Hello moved to the Trash", m.state.value.notice)
+    }
+
+    @Test
+    fun deleteInANotebooksMenuAsksFirst() {
+        val m = model()
+        val nb = m.state.value.tree!!.notebooks.first().id
+        m.pages.askDelete(NodeKind.Notebook, nb)
+        assertEquals(TreeDialog.Delete(NodeKind.Notebook, nb), m.state.value.pages.dialog)
+        assertTrue(m.state.value.tree!!.notebooks.any { it.id == nb })
     }
 
     @Test

@@ -1797,17 +1797,29 @@ final class BoxTextView: UIView, UITextInput {
         ]
         let link = UIKeyCommand(input: "k", modifierFlags: .command, action: #selector(linkKeyCommand))
         link.wantsPriorityOverSystemBehavior = true
+        let plainPaste = UIKeyCommand(input: "v", modifierFlags: [.command, .shift], action: #selector(plainPasteKeyCommand))
+        plainPaste.wantsPriorityOverSystemBehavior = true
         return chords.map { input, flags in
             let c = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(engineKeyCommand(_:)))
             c.wantsPriorityOverSystemBehavior = true
             return c
-        } + [link]
+        } + [link, plainPaste]
     }
 
-    /// Cmd+K: the link editor on the selected text or the link at the caret (the web does the
-    /// same; with neither it opens the command palette, which the native app doesn't have yet).
+    /// Shift+Cmd+V: the clipboard's text without its formatting, as on the web and the Mac.
+    @objc private func plainPasteKeyCommand() {
+        let plain = UIPasteboard.general.string ?? ""
+        guard !plain.isEmpty else { return }
+        engine(fromProtocol: false) { _ = $0.paste(html: "", text: plain) }
+    }
+
+    /// Cmd+K: the link editor on the selected text or the link at the caret; with only a caret the search
+    /// palette opens, as the web's (`LinkKey`).
     @objc private func linkKeyCommand() {
-        guard sel.hi > sel.lo || caretInLink else { return }
+        guard LinkKey.editsLink(hasSelection: sel.hi > sel.lo, caretInLink: caretInLink) else {
+            ShellBridge.shared.search()
+            return
+        }
         onLinkKey?()
     }
 

@@ -119,6 +119,9 @@ object EditorFocus {
     /** The Task menu's "Paste task" at the caret (the box's Ctrl+V of a task clipboard); false: nothing to paste or no box edited. */
     fun pasteTaskClip(): Boolean = view?.pasteTaskClip() ?: false
 
+    /** Ctrl+K is the link editor's: the box being edited has text selected or its caret in a link ([LinkEdit.wantsKey]). False: the palette's. */
+    fun linkKeyWanted(): Boolean = view?.linkKeyWanted() ?: false
+
     /** The ribbon's Link: the link editor on the selection. */
     fun openLinkEditor(): Boolean = view?.openLinkEditor() ?: false
 

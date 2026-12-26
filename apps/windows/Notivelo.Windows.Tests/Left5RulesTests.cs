@@ -144,6 +144,9 @@ public class Left5RulesTests
         Assert.Contains(all, s => s.Title == "New page" && s.Keys.SequenceEqual(new[] { "Ctrl", "N" }));
         Assert.Contains(all, s => s.Title == "Settings" && s.Keys.SequenceEqual(new[] { "Ctrl", "," }));
         Assert.Contains(all, s => s.Title == "Calendar" && s.Keys.SequenceEqual(new[] { "Ctrl", "6" }));
+        Assert.Contains(all, s => s.Title == "Print" && s.Keys.SequenceEqual(new[] { "Ctrl", "P" }));
+        Assert.Contains(all, s => s.Title == "Redo (alternative)" && s.Keys.SequenceEqual(new[] { "Ctrl", "Shift", "Z" }));
+        Assert.Equal("Task lists", ShellRules.Shortcuts[^1].Title);
         Assert.Equal(all.Count, all.Select(s => s.Title).Distinct().Count());
     }
 

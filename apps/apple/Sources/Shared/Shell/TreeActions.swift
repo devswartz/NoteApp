@@ -123,6 +123,9 @@ enum SectionRules {
         return n
     }
 
+    /// Whether a section can take a subsection: not once it sits at the last level (the web's `canNest`).
+    static func canAddSubsection(_ id: String, _ tree: Tree) -> Bool { depth(id, tree) < maxDepth }
+
     static func descendants(of id: String, _ tree: Tree) -> Set<String> {
         var out: Set<String> = [id]
         var grew = true

@@ -616,7 +616,10 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "New page from template", icon: "layout-template", trailingChevron: true) { shell.openSheet(.newFromTemplate(id), session, "Templates") }
             MenuItem(palette: p, title: L10n.pageMenuImportPdf, icon: "file-up") { PrintoutImport.shared.importAsPage(sectionId: id, session, shell) }
             MenuItem(palette: p, title: "Default template…", icon: "file-cog") { shell.openSheet(.defaultTemplate(id), session, "Templates") }
-            MenuItem(palette: p, title: "New subsection", icon: "folder-plus") { shell.newSection(in: section?.notebookId ?? "", parent: section, session) }
+            // not on a third-level section: nothing nests under it (the web's canNest)
+            if let tree = session.shownTree, SectionRules.canAddSubsection(id, tree) {
+                MenuItem(palette: p, title: "New subsection", icon: "folder-plus") { shell.newSection(in: section?.notebookId ?? "", parent: section, session) }
+            }
             MenuItem(palette: p, title: "Rename", icon: "pencil") { shell.rename(.section, id, session) }
             MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.section, id, session) }
             MenuItem(palette: p, title: "Move to…", icon: "folder-input") { shell.move(.section, id, session) }

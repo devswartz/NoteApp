@@ -65,13 +65,13 @@ enum SearchLogic {
                       sub: wsPrefix(p.sectionId) + crumb(p.sectionId, tree))
         }
         if needle.isEmpty {
-            let recent = tree.pages.filter { !$0.locked }.sorted { $0.updatedAt > $1.updatedAt }.prefix(6)
+            let recent = tree.pages.sorted { $0.updatedAt > $1.updatedAt }.prefix(6)
             var out: [(title: String, hits: [SearchHit])] = []
             if !recent.isEmpty { out.append(("Recent pages", recent.map { pageHit($0) })) }
             out.append(("Actions", actionHits("", session)))
             return out
         }
-        var pages = tree.pages.filter { !$0.locked && (($0.title.isEmpty ? "untitled" : $0.title).lowercased().contains(needle)) }
+        var pages = tree.pages.filter { ($0.title.isEmpty ? "untitled" : $0.title).lowercased().contains(needle) }
             .prefix(8).map { pageHit($0) }
         var tasks: [SearchHit] = []
         func taskHit(id: String, title: String, due: String?, done: Bool) -> SearchHit {
@@ -148,7 +148,9 @@ struct SearchLayer: View {
     @State private var index = 0
     @State private var contentHeight: CGFloat = 0
     /// The workspace chips under the field (empty: every workspace).
-    @State private var wsChips: Set<String> = []
+    /// Remembered on this device, like web's `noteapp.searchWsFilter`.
+    @State private var wsChips: Set<String> = LookData.state == nil ? Set(UserDefaults.standard.stringArray(forKey: SearchLayer.chipsKey) ?? []) : []
+    static let chipsKey = "searchWorkspaceChips"
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
@@ -247,11 +249,17 @@ struct SearchLayer: View {
             session.search(shell.searchQuery, workspaces: Array(wsChips))
         }
         .onChange(of: wsChips) {
+            if LookData.state == nil { UserDefaults.standard.set(wsChips.sorted(), forKey: SearchLayer.chipsKey) }
             index = 0
             session.clearSearch()
             session.search(shell.searchQuery, workspaces: Array(wsChips))
         }
         .onDisappear { session.clearSearch() }
+        .onAppear {
+            // A remembered workspace the account no longer has is dropped (web does the same).
+            let have = Set(session.workspaces.map(\.id))
+            if !have.isEmpty, !wsChips.isSubset(of: have) { wsChips.formIntersection(have) }
+        }
         .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }
         .background {
             Button("") {

@@ -744,7 +744,12 @@ internal sealed partial class BoxTextView : ITextInputClient
                 case "v": _ = PasteAsync(shift); return true;
                 case "z": DoUndoRedo(!shift); return true;
                 case "y": DoUndoRedo(false); return true;
-                case "k": if (!shift) { ShowLinkEditor(); return true; } break;
+                // Ctrl+K edits a link only with text selected or the caret in a link; with a bare caret the key goes on to the shell, which opens the search (parity gap #28)
+                case "k":
+                    if (shift) break;
+                    if (!LinkKeyWanted()) return false;
+                    ShowLinkEditor();
+                    return true;
                 case "m": if (shift) { OpenBlockMenu(BlockOps.CaretLine(_r!.View)); return true; } break;
             }
         }
