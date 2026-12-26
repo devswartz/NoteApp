@@ -50,10 +50,56 @@ class MemoryStore(
     override var wsMemory: String? = null
     override var notebookOpen: String? = null
     override var pendingInvite: String? = null
+    override var favourites: String? = null
+    override var recentPages: String? = null
 }
 
 /** A [Backend] that answers from maps, or throws what a test sets. */
+/**
+ * A stand-in for the core's NavHistory (nav_history.rs, whose own rules are tested in the core): the JVM tests cannot load the
+ * core. Same contract: the same place again adds nothing, a new place drops what was ahead, gone places are skipped but kept.
+ */
+class FakePlaceHistory : com.notivelo.app.data.PlaceHistory {
+    private val list = mutableListOf<com.notivelo.core.NavPlace>()
+    private var at = 0
+
+    private fun same(a: com.notivelo.core.NavPlace, b: com.notivelo.core.NavPlace) = a.kind == b.kind && a.id == b.id
+
+    private fun target(back: Boolean, current: com.notivelo.core.NavPlace?, gone: List<com.notivelo.core.NavPlace>): Int? {
+        if (list.isEmpty()) return null
+        val usable = { i: Int -> gone.none { same(it, list[i]) } && (current == null || !same(current, list[i])) }
+        return if (back) ((if (current == null) at else at - 1) downTo 0).firstOrNull(usable) else (at + 1 until list.size).firstOrNull(usable)
+    }
+
+    override fun visit(place: com.notivelo.core.NavPlace) {
+        if (list.isNotEmpty()) {
+            if (same(list[at], place)) {
+                if (place.notebook != null) list[at] = place
+                return
+            }
+            while (list.size > at + 1) list.removeAt(list.size - 1)
+        }
+        list += place
+        at = list.size - 1
+    }
+
+    override fun places(): List<com.notivelo.core.NavPlace> = list.toList()
+    override fun canGo(back: Boolean, current: com.notivelo.core.NavPlace?, gone: List<com.notivelo.core.NavPlace>) = target(back, current, gone) != null
+    override fun go(back: Boolean, current: com.notivelo.core.NavPlace?, gone: List<com.notivelo.core.NavPlace>): com.notivelo.core.NavPlace? {
+        val to = target(back, current, gone) ?: return null
+        at = to
+        return list[to]
+    }
+
+    override fun clear() {
+        list.clear()
+        at = 0
+    }
+}
+
 class FakeBackend : Backend {
+    override fun placeHistory(): com.notivelo.app.data.PlaceHistory = FakePlaceHistory()
+
     var token = "rt-1"
     var failSignIn: BackendError? = null
     var failRestore: BackendError? = null

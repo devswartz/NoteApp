@@ -6,16 +6,14 @@ import SwiftUI
 // MARK: Favourites
 
 extension Shell {
-    /// Favourites are kept on this device for the account and workspace, as the web keeps them in its sidebar state.
-    private func favouriteKey(_ session: SessionModel) -> String? {
-        guard let user = session.shownUser?.id, let ws = session.workspaceId ?? session.shownWorkspace?.id else { return nil }
-        return "\(user)|\(ws)"
-    }
+    /// Favourites are kept on this device for the account: one list across every workspace, as the web keeps them in its
+    /// sidebar state (`FavouriteList`).
+    private func favouriteKey(_ session: SessionModel) -> String? { session.shownUser?.id }
 
-    /// The favourite pages of this workspace (ids, in the order they were added).
+    /// The favourite pages (ids, in the order they were added), whichever workspace they are in.
     func favouriteIds(_ session: SessionModel) -> [String] {
         guard let key = favouriteKey(session) else { return [] }
-        return favourites[key] ?? []
+        return FavouriteList.ids(favourites, user: key)
     }
 
     func isFavourite(_ id: String, _ session: SessionModel) -> Bool { favouriteIds(session).contains(id) }
@@ -23,19 +21,19 @@ extension Shell {
     func toggleFavourite(_ id: String, _ session: SessionModel) {
         menu = nil
         guard let key = favouriteKey(session) else { return }
-        var list = favourites[key] ?? []
+        var list = FavouriteList.ids(favourites, user: key)
         if let i = list.firstIndex(of: id) { list.remove(at: i) } else { list.append(id) }
-        favourites[key] = list
+        favourites = FavouriteList.setting(favourites, user: key, to: list)
         if !session.preview { UserDefaults.standard.set(favourites, forKey: "favouritePages") }
     }
 
     /// Puts a favourite just before or after another one (a drag in FAVOURITES).
     func moveFavourite(_ id: String, next over: String, after: Bool, _ session: SessionModel) {
         guard let key = favouriteKey(session) else { return }
-        var list = (favourites[key] ?? []).filter { $0 != id }
+        var list = FavouriteList.ids(favourites, user: key).filter { $0 != id }
         let i = list.firstIndex(of: over).map { after ? $0 + 1 : $0 } ?? list.count
         list.insert(id, at: i)
-        favourites[key] = list
+        favourites = FavouriteList.setting(favourites, user: key, to: list)
         if !session.preview { UserDefaults.standard.set(favourites, forKey: "favouritePages") }
     }
 

@@ -4,10 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -17,13 +20,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
@@ -73,12 +87,77 @@ object PageSelectRules {
     /** The section all the picked pages are in (ticked "current" in the picker); none when they come from several. */
     fun commonSection(index: TreeIndex, ids: Collection<String>): String? = ordered(index, ids).map { it.sectionId }.distinct().singleOrNull()
 
+    /**
+     * Ctrl-click (Cmd-click) on a page row with a mouse (treeDnd.ts `selectPageClick`): picks the page or lets it go. The first one
+     * also keeps the open page picked.
+     */
+    fun clickToggle(ids: List<String>, id: String, openPage: String?): List<String> {
+        val start = if (ids.isNotEmpty()) ids else if (openPage != null && openPage != id) listOf(openPage) else emptyList()
+        return if (id in start) start - id else start + id
+    }
+
+    /**
+     * Shift-click on a page row: the rows from the anchor (else the open page, else this row) to it, in the order [visible] shows
+     * them. Just this row when either end is not on screen.
+     */
+    fun range(anchor: String?, id: String, openPage: String?, visible: List<String>): List<String> {
+        val a = visible.indexOf(anchor ?: openPage ?: id)
+        val b = visible.indexOf(id)
+        return if (a < 0 || b < 0) listOf(id) else visible.subList(minOf(a, b), maxOf(a, b) + 1)
+    }
+
+    /** The page rows in the column of the row at [left] (root px), top to bottom: the list a Shift-click ranges over. */
+    fun column(rows: Collection<Pair<String, Rect>>, left: Float): List<String> =
+        rows.filter { kotlin.math.abs(it.second.left - left) < 1f }.sortedBy { it.second.top }.map { it.first }.distinct()
+
     fun count(n: Int) = "$n selected"
 
     fun title(n: Int) = if (n == 1) "Move 1 page" else "Move $n pages"
 
     /** The toast after the move (Apple's "3 pages moved"; one page says what a single move says). */
     fun moved(n: Int) = if (n == 1) "Page moved" else "$n pages moved"
+}
+
+/** Where the page rows on screen are (root bounds), for a Shift-click's range. A page can have several rows (the tree, Favourites). */
+class PageRowPlaces {
+    private val rows = HashMap<Any, Pair<String, Rect>>()
+    fun put(token: Any, id: String, r: Rect) { rows[token] = id to r }
+    fun forget(token: Any) { rows.remove(token) }
+    /** The pages listed with the row [token], top to bottom. */
+    fun around(token: Any): List<String> = rows[token]?.let { PageSelectRules.column(rows.values, it.second.left) }.orEmpty()
+}
+
+val LocalPageRows = staticCompositionLocalOf { PageRowPlaces() }
+
+/** The "3 pages" badge of a drag of several picked pages (treeDnd.ts `setBadgeImage`): how many, and where the pointer is (root px). */
+class DragBadgeState {
+    var count by mutableStateOf(0)
+        private set
+    var at by mutableStateOf(Offset.Zero)
+        private set
+    fun show(count: Int, at: Offset) { this.count = count; this.at = at }
+    fun hide() { count = 0 }
+}
+
+val LocalDragBadge = staticCompositionLocalOf<DragBadgeState?> { null }
+
+/** Draws the badge beside the pointer, over everything (styles.css `.drag-badge`). Just above the touch point, so a finger does not hide it. */
+@Composable
+fun DragBadgeHost(badge: DragBadgeState) {
+    if (badge.count < 2) return
+    val p = pal()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
+        WText(
+            stringResource(R.string.trash_pages, badge.count.toString()), 12f, Color.White,
+            Modifier
+                .offset { IntOffset((badge.at.x - origin.x + 12.dp.toPx()).toInt(), (badge.at.y - origin.y - 40.dp.toPx()).toInt()) }
+                .testTag("page-drag-badge")
+                .background(p.accent, RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            weight = 600, lineHeight = 1.4f,
+        )
+    }
 }
 
 /** A picked row: the active fill and a thin accent outline (Apple's Sidebar.swift `picked`). */

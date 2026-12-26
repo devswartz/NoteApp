@@ -109,7 +109,7 @@ Anything that runs on `notivelo-mac` is code from this repo running on a physica
 ## 6. Confirm
 
 1. GitHub → Settings → Actions → Runners: **notivelo-mac** shows **Idle**.
-2. Actions → **Mac runner** → Run workflow → `smoke`. Expect green, `xcodebuild -version` equal to the hosted one, an iPad Air
+2. Actions → **Mac runner** → Run workflow → `smoke`. Expect green, `xcodebuild -version` reporting Xcode 26.3, an iPad Air
    11-inch device type in the simulator list.
 3. Actions → **BDD** → Run workflow → `platforms=apple`, `suite=smoke`.
 4. Push to `rewrite/native`: TestFlight (`apple-native.yml`) and **Apple BDD (test Mac)** start side by side.

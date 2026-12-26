@@ -21,6 +21,8 @@ public static class NoteTaskPicks
             "moved" => What(n) + " moved",
             "detached" => What(n) + " taken off " + (n == 1 ? "its page" : "their pages"),
             "duplicated" => "Pasted " + (n == 1 ? "1 copy" : n + " copies"),   // the web's words (taskPlacement.ts)
+            // cut or copied in another account: new tasks from what was copied (the web's recreate)
+            "recreated" => "Pasted " + (n == 1 ? "a new task" : n + " new tasks") + " (the originals aren’t in this account)",
             _ => "",
         };
         return WithNotes(text, queued, changes);

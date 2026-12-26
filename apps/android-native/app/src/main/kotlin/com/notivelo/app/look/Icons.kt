@@ -103,6 +103,7 @@ object Ic {
     val trash = R.drawable.ic_trash
     val repeat = R.drawable.ic_repeat
     val arrowLeft = R.drawable.ic_arrow_left
+    val arrowRight = R.drawable.ic_arrow_right
     val type = R.drawable.ic_type
     val heading1 = R.drawable.ic_heading_1
     val heading2 = R.drawable.ic_heading_2
@@ -128,6 +129,7 @@ object Ic {
     val palette = R.drawable.ic_palette
     val plug = R.drawable.ic_plug
     val keyboard = R.drawable.ic_keyboard
+    val keyRound = R.drawable.ic_key_round
     val send = R.drawable.ic_send
     val buildingComplex = R.drawable.ic_building_complex
     val activity = R.drawable.ic_activity
@@ -148,6 +150,16 @@ object Ic {
     val clipboardPaste = R.drawable.ic_clipboard_paste
     val grid3x3 = R.drawable.ic_grid_3x3
     val folderInput = R.drawable.ic_folder_input
+
+    // Workspace icons (stroke 2.1, as the web's WorkspaceIcon draws them).
+    val folderS21 = R.drawable.ic_folder_s21
+    val houseS21 = R.drawable.ic_house_s21
+    val briefcaseS21 = R.drawable.ic_briefcase_s21
+    val churchS21 = R.drawable.ic_church_s21
+    val schoolS21 = R.drawable.ic_school_s21
+    val usersS21 = R.drawable.ic_users_s21
+    val heartS21 = R.drawable.ic_heart_s21
+    val starS21 = R.drawable.ic_star_s21
     val cornerDownRight = R.drawable.ic_corner_down_right
     val arrowUpLeft = R.drawable.ic_arrow_up_left
     val sunrise = R.drawable.ic_sunrise

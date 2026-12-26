@@ -23,11 +23,13 @@ internal static class TaskActions
             else host?.Toast("Paste a task link into a note");
             return;
         }
+        // the view the paste was made on, not the one on screen when the server has answered
+        var page = ShownPage?.Invoke();
         var r = await src.PasteTasks(clip, to);
         if (!r.Ok) { host?.Toast(r.Error!, true); return; }
         if (r.Kind is "moved" or "detached") TaskClipboard.CutDone();
         if (r.Kind == "linked") { linked?.Invoke(r.Ids ?? Array.Empty<string>()); return; }
-        Say(host, src, NoteTaskPicks.PasteSaid(r.Kind ?? "", r.Ids?.Count ?? 0, r.Queued, r.Notes), r.Undo, () => src.PasteTasks(clip, to));
+        Say(host, src, NoteTaskPicks.PasteSaid(r.Kind ?? "", r.Ids?.Count ?? 0, r.Queued, r.Notes), r.Undo, () => src.PasteTasks(clip, to), page);
     }
 
     /// <summary>The page on screen (null on the Tasks and Calendar views): whose Undo a change goes on. Set by the shell.</summary>

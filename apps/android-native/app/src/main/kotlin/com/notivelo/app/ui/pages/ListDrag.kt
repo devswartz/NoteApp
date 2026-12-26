@@ -41,6 +41,28 @@ class ListDragState(private val slopPx: Float = 12f) {
     var onDrop: (id: String, target: String, after: Boolean) -> Unit = { _, _, _ -> }
     var onDropEnd: (id: String) -> Unit = {}
 
+    /** The rows a drag of a row carries: several picked pages go together ([PagesDrop.carried]); just the row by default. */
+    var carried: (String) -> List<String> = { listOf(it) }
+    /** Where the "3 pages" badge of such a drag is drawn ([DragBadgeHost]); none: no badge. */
+    var badge: DragBadgeState? = null
+
+    /** The row goes with the drag: the one picked up, or another row it carries. */
+    fun carries(id: String): Boolean = dragging?.let { it == id || id in carried(it) } ?: false
+
+    /**
+     * The row a page from elsewhere is held over (dragged in the sections tree or out of the pages panel): the Favourites rows take
+     * such a page, pinned before the row (notesRows.tsx: a favourite row takes a page "inside").
+     */
+    var guest by mutableStateOf<String?>(null)
+        private set
+
+    /** That page is held at [at] (root; null: gone). Lights the row under it, unless it is one of the pages carried ([except]), and gives its id. */
+    fun guestHover(at: Offset?, except: Collection<String> = emptyList()): String? {
+        val over = if (at == null || dragging != null) null else rows.entries.firstOrNull { it.value.contains(at) && it.key !in except }?.key
+        guest = over
+        return over
+    }
+
     fun registerArea(r: Rect?) { area = r }
 
     fun register(id: String, r: Rect) { rows[id] = r }
@@ -73,9 +95,11 @@ class ListDragState(private val slopPx: Float = 12f) {
 
     private fun update() {
         val id = dragging ?: return
+        val group = carried(id)
+        if (moved && group.size > 1) badge?.show(group.size, pointer) else badge?.hide()
         if (overTree()) {
             hit = null
-            tree?.hoverPage(pointer)
+            tree?.hoverPage(pointer, group)
             return
         }
         tree?.hoverPage(null)
@@ -85,7 +109,7 @@ class ListDragState(private val slopPx: Float = 12f) {
             return
         }
         val y = pointer.y
-        val over = rows.entries.firstOrNull { y >= it.value.top && y < it.value.bottom && it.key != id }
+        val over = rows.entries.firstOrNull { y >= it.value.top && y < it.value.bottom && it.key != id && it.key !in group }
         hit = over?.let { DropHit(NodeKind.Page, it.key, TreeDrop.zone(NodeKind.Page, y, it.value.top, it.value.bottom)) }
     }
 
@@ -99,12 +123,14 @@ class ListDragState(private val slopPx: Float = 12f) {
         val at = pointer
         val below = a != null && a.contains(at) && rows.values.all { at.y >= it.bottom }
         val t = tree
+        val group = carried(id)
         dragging = null
         hit = null
         moved = false
+        badge?.hide()
         if (!wasMoved || !toTree) t?.guest(false)
         if (!wasMoved) { onTap(); return }
-        if (toTree) { t?.dropPage(id); return }
+        if (toTree) { t?.dropPage(id, group); return }
         if (h != null) onDrop(id, h.id, h.zone == DropZone.After) else if (below) onDropEnd(id)
     }
 
@@ -112,6 +138,7 @@ class ListDragState(private val slopPx: Float = 12f) {
         dragging = null
         hit = null
         moved = false
+        badge?.hide()
         tree?.guest(false)
     }
 }
@@ -131,8 +158,9 @@ fun Modifier.listDrag(drag: ListDragState?, id: String, color: Color, onMenu: ()
                 onDragCancel = { drag.cancel() },
             )
         }
-        .alpha(if (drag.dragging == id) 0.45f else 1f)
+        .alpha(if (drag.carries(id)) 0.45f else 1f)
         .drawBehind {
+            if (drag.guest == id) drawRect(color.copy(alpha = 0.18f))
             val h = drag.hit?.takeIf { it.id == id } ?: return@drawBehind
             val top = if (h.zone == DropZone.After) size.height - 3f else 0f
             drawRect(color, topLeft = Offset(0f, top), size = Size(size.width, 3f))

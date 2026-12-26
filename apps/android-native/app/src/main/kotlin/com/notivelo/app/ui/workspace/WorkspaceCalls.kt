@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.SettingsSection
 import com.notivelo.app.data.SettingsState
+import com.notivelo.app.data.WsLooks
 import com.notivelo.app.ui.settings.AccountController
 import kotlinx.coroutines.flow.update
 
@@ -26,7 +27,7 @@ object WorkspaceRules {
 }
 
 /** Create, rename, delete and leave a workspace, and opening the workspace's settings; the controller's overrides call these. */
-internal class WorkspaceCalls(private val c: AccountController, private val onWorkspaces: (select: String?) -> Unit) {
+internal class WorkspaceCalls(private val c: AccountController, private val onWorkspaces: (select: String?) -> Unit, private val onLooks: (WsLooks) -> Unit = {}) {
     private fun admin(f: (WorkspaceAdminState) -> WorkspaceAdminState) = c.update { it.copy(workspace = f(it.workspace)) }
 
     fun openSettings(section: SettingsSection) {
@@ -90,11 +91,15 @@ internal class WorkspaceCalls(private val c: AccountController, private val onWo
         admin { it.copy(creating = open, error = null) }
     }
 
-    fun create(name: String) {
+    /** [icon] and [iconColor] are the New workspace dialog's picks (none: the folder, no colour). */
+    fun create(name: String, icon: String? = null, iconColor: String? = null) {
         val n = name.trim()
         if (!WorkspaceRules.nameOk(n)) return
         var id: String? = null
-        write("Could not create the workspace.", { id = c.backend.createWorkspace(n) }) {
+        val plain = icon == null && iconColor == null
+        write("Could not create the workspace.", { id = if (plain) c.backend.createWorkspace(n) else c.backend.createWorkspaceWithLook(n, icon, iconColor) }) {
+            val made = id
+            if (!plain && made != null) c.state.update { it.copy(workspaceLooks = WsLooks.with(it.workspaceLooks, made, icon, iconColor)) }
             admin { it.copy(creating = false) }
             c.state.update { it.copy(settings = null, notice = "Created “$n”") }
             onWorkspaces(id)
@@ -108,6 +113,35 @@ internal class WorkspaceCalls(private val c: AccountController, private val onWo
             c.state.update { it.copy(notice = "Workspace renamed") }
             onWorkspaces(null)
         }
+    }
+
+    /** A pick in the icon picker: shown at once and saved; a refusal puts the old look back and says why. */
+    fun setLook(workspaceId: String, icon: String?, iconColor: String?) {
+        val what = "Could not change the workspace icon."
+        val before = c.state.value.workspaceLooks[workspaceId]
+        c.state.update { it.copy(workspaceLooks = WsLooks.with(it.workspaceLooks, workspaceId, icon, iconColor)) }
+        c.run(
+            what,
+            { c.backend.setWorkspaceLook(workspaceId, icon, iconColor) },
+            onError = { e ->
+                c.state.update { it.copy(workspaceLooks = WsLooks.with(it.workspaceLooks, workspaceId, before?.icon, before?.color)) }
+                c.fail(e, what)
+            },
+        ) { }
+    }
+
+    /** Move up / Move down in Settings > Workspaces: the lists follow at once, then the order is saved (on the device first, then with the account). */
+    fun move(workspaceId: String, delta: Int) {
+        val next = c.backend.movedWorkspaceOrder(c.state.value.workspaces.map { it.id }, workspaceId, delta) ?: return
+        onLooks(WsLooks(c.state.value.workspaceLooks, next))
+        c.run("Could not save the workspace order.", { c.backend.setWorkspaceOrder(next) }) { saved ->
+            if (saved != next) onLooks(WsLooks(c.state.value.workspaceLooks, saved))
+        }
+    }
+
+    /** Settings > Workspaces opened: the icons, colours and order from the server (quietly: offline the stored ones stay). */
+    fun refreshLooks() {
+        c.run("", { c.backend.refreshWorkspaceLooks() }, onError = { e -> if (e is BackendError.SignedOut) c.fail(e, "") }) { onLooks(it) }
     }
 
     /** The open page belongs to the workspace that goes: close it first (the core ends its live page with no access). */

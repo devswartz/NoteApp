@@ -49,6 +49,9 @@ const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
 /** What the app needs from the server, in the core's own record types. Blocking: call from `Dispatchers.IO`. */
 interface Backend {
+    /** A window's Back / Forward history (NavBack.kt): the core's where the core is loaded. */
+    fun placeHistory(): PlaceHistory = NoPlaceHistory
+
     /** The place kept per workspace (the core's ws_memory, pure: no server call): [json] with [place] kept for [workspaceId], or null when nothing changed. */
     fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? = null
 
@@ -104,6 +107,13 @@ interface Backend {
 
     /** Invite by email with a role (member when null). The result says if they were added or invited, and carries the invite link. */
     fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** What an invite can carry besides the role (core `invite_extras`): the workspace's Teams and the notebooks you manage. Both empty: no pickers. */
+    fun inviteExtras(workspaceId: String): com.notivelo.core.InviteExtras = com.notivelo.core.InviteExtras(emptyList(), emptyList())
+
+    /** [inviteMember], also naming Teams to add the person to and notebooks to give them on joining (core `invite_member_with`). */
+    fun inviteMemberWith(workspaceId: String, email: String, role: String?, teamIds: List<String>, notebooks: List<com.notivelo.core.InviteNotebook>): InviteResult =
+        throw BackendError.Other("Invites are not available.")
 
     /** Send a pending invite again with a fresh link. */
     fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
@@ -354,6 +364,21 @@ interface Backend {
     fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
     fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = throw BackendError.Other("Importing is not available.")
     fun renameWorkspace(workspaceId: String, name: String) {}
+
+    // Workspace icon, colour and order (data/WorkspaceLooks.kt)
+    /** Icons, colours and the user's workspace order as last stored on this device. */
+    fun cachedWorkspaceLooks(): WsLooks = WsLooks()
+    /** The same from the server (and stored); offline it throws and the stored values stay. */
+    fun refreshWorkspaceLooks(): WsLooks = cachedWorkspaceLooks()
+    /** Sets a workspace's icon and colour as given (none: the folder / no colour). Owners and admins. */
+    fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {}
+    fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?): String = createWorkspace(name)
+    /** Saves the user's order of their workspaces (all the ids); answers the order as saved. */
+    fun setWorkspaceOrder(ids: List<String>): List<String> = ids
+    /** `emoji:<emoji>` for one typed emoji, else none (the core's rule). */
+    fun workspaceEmojiIcon(text: String): String? = WsLooks.emojiIcon(text)
+    /** [ids] with [id] moved one place up or down, or none at that end (the core's rule). */
+    fun movedWorkspaceOrder(ids: List<String>, id: String, delta: Int): List<String>? = WsLooks.moved(ids, id, delta)
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
 
@@ -527,6 +552,14 @@ interface Backend {
     fun adminNotebooks(workspaceId: String): List<com.notivelo.core.AdminNotebook> = throw BackendError.Other("The notebook list is not available.")
     fun takeOverNotebook(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Taking over is not available.")
 
+    /** Request access to a notebook (by its id, or by a page of it): ask, list, read one, approve / decline (people who manage it), withdraw (who asked). */
+    fun accessRequests(): com.notivelo.core.AccessRequestList = com.notivelo.core.AccessRequestList(false, emptyList(), emptyList())
+    fun accessRequest(id: String): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun requestAccess(notebookId: String?, pageId: String?, role: com.notivelo.core.GrantRole?, message: String): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun approveAccessRequest(id: String, role: com.notivelo.core.GrantRole): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun declineAccessRequest(id: String): com.notivelo.core.AccessRequest = throw BackendError.Other("Access requests are not available.")
+    fun withdrawAccessRequest(id: String) {}
+
     /** Where new standalone tasks and notebooks land when nothing else decides (Settings > Workspaces, "Default"). */
     fun setDefaultWorkspace(workspaceId: String) {}
 
@@ -546,6 +579,8 @@ interface Backend {
     /** The select bar's "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay). */
     fun moveTasksToWorkspace(ids: List<String>, workspaceId: String): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** Subtasks become tasks of their own, each after its parent's line (off any page when the parent has none); one Undo for all. */
+    fun promoteTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun undoTasks(undo: com.notivelo.core.TaskUndo): Unit = throw BackendError.Other(NO_TASK_MODEL)
@@ -557,7 +592,9 @@ interface Backend {
 
     /** A task clipboard read back from the system clipboard's JSON (our mime) or HTML (`data-nv-clip`); null: not ours. */
     fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = null
-    fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?): com.notivelo.core.TaskPasteResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** [workspaceId]: the workspace in hand, where tasks copied in another account are made anew when there is no page (the Tasks view). */
+    fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?, workspaceId: String?): com.notivelo.core.TaskPasteResult =
+        throw BackendError.Other(NO_TASK_MODEL)
 }
 
 const val NO_TASK_MODEL = "This server can't move or copy tasks yet."
@@ -711,6 +748,8 @@ sealed class BackendError(message: String) : Exception(message) {
 
 /** The Rust core (crates/nv-core) behind [Backend]: one store file in the app's private files. */
 class CoreBackend(private val storePath: String) : Backend {
+    override fun placeHistory(): PlaceHistory = CorePlaceHistory()
+
     override fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? {
         val path = when (place) {
             is WsPlace.Page -> wsPagePath(workspaceId, place.id)
@@ -768,7 +807,6 @@ class CoreBackend(private val storePath: String) : Backend {
                 "unified_required" -> "This server can't share notebooks with Teams yet."
                 "has_manager" -> "Someone can still manage this notebook."
                 "tasks2_unsupported" -> NO_TASK_MODEL
-                "foreign_clip" -> "These tasks are from another account or server."
                 else -> e.details
             },
             e.status.toInt(),
@@ -818,6 +856,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
     override fun moveTasksToWorkspace(ids: List<String>, workspaceId: String) = call { current().moveTasksToWorkspace(ids, workspaceId) }
     override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
+    override fun promoteTasks(ids: List<String>) = call { current().promoteTasks(ids) }
     override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
     override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }
     override fun undoTasks(undo: com.notivelo.core.TaskUndo) = call { current().undoTasks(undo) }
@@ -826,11 +865,15 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun pendingCutTaskIds(): List<String> = core?.pendingCutTaskIds().orEmpty()
     override fun cancelTaskCut() { core?.cancelTaskCut() }
     override fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = try { com.notivelo.core.readTaskClip(json, html) } catch (e: Exception) { null }
-    override fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?) = call { current().pasteTaskClip(clip, to) }
+    override fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?, workspaceId: String?) =
+        call { current().pasteTaskClipIn(clip, to, workspaceId) }
 
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
     override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
+    override fun inviteExtras(workspaceId: String) = call { current().inviteExtras(workspaceId) }
+    override fun inviteMemberWith(workspaceId: String, email: String, role: String?, teamIds: List<String>, notebooks: List<com.notivelo.core.InviteNotebook>): InviteResult =
+        call { current().inviteMemberWith(workspaceId, email, role, teamIds, notebooks) }
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
     override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
     override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
@@ -1032,6 +1075,17 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
     override fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = call { current().importWorkspace(zip) }
     override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
+
+    private fun looksOf(l: com.notivelo.core.WorkspaceLooks) = WsLooks(l.looks.associate { it.workspaceId to WsLook(it.icon, it.iconColor) }, l.order)
+    override fun cachedWorkspaceLooks(): WsLooks = core?.let { looksOf(it.cachedWorkspaceLooks()) } ?: WsLooks()
+    override fun refreshWorkspaceLooks(): WsLooks = call { looksOf(current().refreshWorkspaceLooks()) }
+    override fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {
+        call { current().setWorkspaceLook(workspaceId, icon, iconColor) }
+    }
+    override fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?): String = call { current().createWorkspaceWithLook(name, icon, iconColor) }
+    override fun setWorkspaceOrder(ids: List<String>): List<String> = call { current().setWorkspaceOrder(ids).order }
+    override fun workspaceEmojiIcon(text: String): String? = com.notivelo.core.workspaceEmojiIcon(text)
+    override fun movedWorkspaceOrder(ids: List<String>, id: String, delta: Int): List<String>? = com.notivelo.core.workspaceOrderMoved(ids, id, delta)
     override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
     override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
 
@@ -1159,6 +1213,12 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun shareCandidates(workspaceId: String) = call { current().shareCandidates(workspaceId) }
     override fun adminNotebooks(workspaceId: String) = call { current().adminNotebooks(workspaceId) }
     override fun takeOverNotebook(notebookId: String) = call { current().takeOverNotebook(notebookId) }
+    override fun accessRequests() = call { current().accessRequests() }
+    override fun accessRequest(id: String) = call { current().accessRequest(id) }
+    override fun requestAccess(notebookId: String?, pageId: String?, role: com.notivelo.core.GrantRole?, message: String) = call { current().requestNotebookAccess(notebookId, pageId, role, message) }
+    override fun approveAccessRequest(id: String, role: com.notivelo.core.GrantRole) = call { current().approveAccessRequest(id, role) }
+    override fun declineAccessRequest(id: String) = call { current().declineAccessRequest(id) }
+    override fun withdrawAccessRequest(id: String) = call { current().withdrawAccessRequest(id) }
     override fun setDefaultWorkspace(workspaceId: String) = call { current().setDefaultWorkspace(workspaceId) }
     override fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?) = call { current().setTaskAudience(taskId, audience, teamId) }
 

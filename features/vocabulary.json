@@ -20,6 +20,8 @@
     { "id": "nav.page_list_has", "pattern": "the page list has a page {string}", "params": ["page title"] },
     { "id": "nav.page_list_lacks", "pattern": "the page list does not have a page {string}", "params": ["page title"] },
     { "id": "nav.page_is_open", "pattern": "the page {string} is open", "params": ["page title"], "doc": "The open page's title reads exactly this." },
+    { "id": "nav.go_back", "pattern": "I go back", "params": [], "doc": "Click the toolbar's Back button (id nav-back), not the system Back. Waits until the button is on; fails if it stays off." },
+    { "id": "nav.go_forward", "pattern": "I go forward", "params": [], "doc": "Click the toolbar's Forward button (id nav-forward). Waits until the button is on; fails if it stays off." },
 
     { "id": "page.create", "pattern": "I create a new page", "params": [], "doc": "New page in the current section through the page list's add button (not a keyboard shortcut); it opens." },
     { "id": "page.set_title", "pattern": "I set the page title to {string}", "params": ["title"], "doc": "Click the open page's title, select all, type, press Enter." },

@@ -17,8 +17,10 @@ struct ResizableSidebar: View {
             .overlay(alignment: .trailing) {
                 PanelResizer(stored: $stored, range: Self.range, standard: Self.standard, label: L10n.panelResizeSidebar, chrome: chrome, id: "sidebar-resizer")
             }
-            // The handle reaches over the border into the next panel: drawn (and hit) above it.
-            .zIndex(1)
+            // The handle reaches over the border into the next panel: drawn (and hit) above it. Above the pages panel too, which
+            // is the next view in the row and would otherwise cover the handle's right half (BDD run 51932363094: a press there
+            // went to the page list and the sidebar could not be resized).
+            .zIndex(2)
     }
 }
 

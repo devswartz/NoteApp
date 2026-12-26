@@ -300,7 +300,8 @@ internal static class InboxPopover
                 layer?.Close();
                 // a notification from another workspace switches to it first
                 if (n.WorkspaceId is { Length: > 0 } nw && nw != host.Source.CurrentWorkspaceId && host.Source.Workspaces.Any(w => w.Id == nw)) host.Source.SelectWorkspace(nw);
-                if (n.TaskId is { } t) host.OpenTask(t); else if (n.PageId is { } p) host.OpenPage(p);
+                if (n.RequestId is { } req) AccessRequestDialogs.Show(host, req);
+                else if (n.TaskId is { } t) host.OpenTask(t); else if (n.PageId is { } p) host.OpenPage(p);
             };
             // × (unread only): marks just this one read; trash: dismisses it. Both show on hover or keyboard focus, where the dot sits.
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 4, 0) };

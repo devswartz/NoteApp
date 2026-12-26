@@ -547,3 +547,137 @@ fn invite_links_register_with_proof_verify_code_and_verify_invite() {
         None
     );
 }
+
+#[test]
+fn an_invite_can_add_teams_and_notebooks() {
+    let (s, dir) = (Script::default(), TempDir::new());
+    let core = core(&s, &dir);
+
+    // What the form offers: the workspace's Teams and the notebooks the inviter manages.
+    s.reply(
+        200,
+        json!({ "ok": true, "version": "1", "features": ["unified"] }),
+    );
+    s.reply(200, json!({ "signupOpen": false }));
+    s.reply(
+        200,
+        json!([{ "id": "t1", "workspaceId": "w1", "name": "Staff", "color": "#111111", "memberIds": [] },
+               { "id": "t2", "workspaceId": "w1", "parentId": "t1", "name": "Elders", "color": "#222222", "memberIds": [] }]),
+    );
+    let nb = |id: &str, ws: &str, role: &str| {
+        json!({ "id": id, "workspaceId": ws, "name": format!("NB {id}"), "color": "#336699",
+                "visibility": "shared", "createdBy": "u1", "position": 1.0, "myRole": role, "onlyMe": false })
+    };
+    s.reply(
+        200,
+        json!({ "defaultWorkspaceId": "w1",
+                "workspaces": [
+                    { "id": "w1", "name": "Space w1", "role": "owner", "createdAt": "2026-11-01",
+                      "notebooks": [nb("n1", "w1", "manage"), nb("n3", "w1", "edit"), nb("n4", "w1", "manage")] },
+                    { "id": "w2", "name": "Space w2", "role": "owner", "createdAt": "2026-11-01",
+                      "notebooks": [nb("n2", "w2", "manage")] }],
+                "sections": [], "pages": [], "trashedPages": [] }),
+    );
+    let x = core.invite_extras("w1".into()).unwrap();
+    assert_eq!(
+        s.take(),
+        [
+            "GET /health",
+            "GET /auth/config",
+            "GET /workspaces/w1/teams",
+            "GET /tree"
+        ]
+    );
+    assert_eq!(
+        x.teams.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        ["Staff", "Elders"]
+    );
+    assert_eq!(
+        x.notebooks,
+        [
+            InviteNotebookChoice {
+                id: "n1".into(),
+                name: "NB n1".into()
+            },
+            InviteNotebookChoice {
+                id: "n4".into(),
+                name: "NB n4".into()
+            }
+        ]
+    );
+
+    // The invite names them, as the web's form does.
+    s.reply(200, json!({ "status": "added", "emailed": true }));
+    let r = core
+        .invite_member_with(
+            "w1".into(),
+            "n@x.y".into(),
+            Some("member".into()),
+            vec!["t1".into(), "t2".into()],
+            vec![
+                InviteNotebook {
+                    id: "n1".into(),
+                    role: GrantRole::Edit,
+                },
+                InviteNotebook {
+                    id: "n4".into(),
+                    role: GrantRole::Manage,
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!(r.status, "added");
+    assert_eq!(
+        s.body_of(0),
+        json!({ "email": "n@x.y", "role": "member", "teamIds": ["t1", "t2"],
+                "notebooks": [{ "id": "n1", "role": "edit" }, { "id": "n4", "role": "manage" }] })
+    );
+    assert_eq!(s.take(), ["POST /workspaces/w1/members"]);
+
+    // An empty list is left out; nothing picked is the plain invite.
+    s.reply(200, json!({ "status": "added", "emailed": true }));
+    core.invite_member_with(
+        "w1".into(),
+        "o@x.y".into(),
+        Some("viewer".into()),
+        vec![],
+        vec![InviteNotebook {
+            id: "n1".into(),
+            role: GrantRole::View,
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        s.body_of(0),
+        json!({ "email": "o@x.y", "role": "viewer", "notebooks": [{ "id": "n1", "role": "view" }] })
+    );
+    s.take();
+    s.reply(200, json!({ "status": "added", "emailed": true }));
+    core.invite_member_with("w1".into(), "p@x.y".into(), None, vec![], vec![])
+        .unwrap();
+    assert_eq!(s.body_of(0), json!({ "email": "p@x.y" }));
+    s.take();
+
+    // The server's refusals reach the caller.
+    s.reply(
+        403,
+        json!({ "error": "You can only give notebooks you manage" }),
+    );
+    assert_eq!(
+        server_error(
+            core.invite_member_with("w1".into(), "q@x.y".into(), None, vec!["t1".into()], vec![])
+                .unwrap_err()
+        ),
+        (403, "You can only give notebooks you manage".into())
+    );
+}
+
+#[test]
+fn an_older_server_offers_no_teams_or_notebooks_for_an_invite() {
+    let (s, dir) = (Script::default(), TempDir::new());
+    let core = core(&s, &dir);
+    s.reply(200, json!({ "ok": true, "version": "1" }));
+    let x = core.invite_extras("w1".into()).unwrap();
+    assert!(x.teams.is_empty() && x.notebooks.is_empty());
+    assert_eq!(s.take(), ["GET /health"]);
+}

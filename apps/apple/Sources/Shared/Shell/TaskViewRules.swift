@@ -138,6 +138,13 @@ enum TaskTeams {
     }
 }
 
+/// A task ticked in a list keeps its row for a moment, dimmed, before it leaves the open tasks (the web's `lingering`:
+/// 1400 ms, `.task-row.is-lingering { opacity: 0.55 }`).
+enum TaskLinger {
+    static let seconds = 1.4
+    static let opacity = 0.55
+}
+
 struct TaskRules<T: TaskFields> {
     /// The signed-in person's id.
     var me: String?
@@ -156,6 +163,8 @@ struct TaskRules<T: TaskFields> {
     var teams: [TeamInfo] = []
     /// Read only when a rule needs it.
     var places: () -> TaskPlaces = { TaskPlaces() }
+    /// Ticked a moment ago (`TaskLinger`): still among the open tasks, so its row doesn't jump away.
+    var lingers: (T) -> Bool = { _ in false }
 
     // MARK: Which tasks
 
@@ -167,7 +176,8 @@ struct TaskRules<T: TaskFields> {
     }
 
     /// The tasks the lists can show as open (a locked page's too: the core sends them as "Locked task", as the web lists them).
-    func open(_ tasks: [T]) -> [T] { tasks.filter { !isDone($0) } }
+    /// A task ticked a moment ago stays (the web's `visibleOpen`: open, or lingering).
+    func open(_ tasks: [T]) -> [T] { tasks.filter { !isDone($0) || lingers($0) } }
 
     /// The days Upcoming covers: tomorrow through 14 days ahead.
     static var upcomingDays: ClosedRange<Int> { 1...14 }

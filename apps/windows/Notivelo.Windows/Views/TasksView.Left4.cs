@@ -218,6 +218,7 @@ internal sealed partial class TasksView
                 if (under is null || !_byId.TryGetValue(under, out var underTask)) Host?.Toast(Notivelo.Windows.Text.TaskTabRules.NothingAbove);
                 else
                 {
+                    _openSubs.Add(under);   // its subtasks unfold, so the tasks stay in sight (never into a closed "1 subtask")
                     TaskActions.Run(Host, _source, () => _source.MoveTasks(targets, new Notivelo.Native.TaskPlace(ParentTaskId: under)), Notivelo.Windows.Text.TaskTabRules.Said(targets.Count, underTask.Title));
                     if (picked) { _sel.AfterAction(); RebuildKeepScroll(); }
                 }
@@ -343,9 +344,26 @@ internal sealed partial class TasksView
     /// <summary>The row's check circle: ticks or reopens the task; completing a task that does not repeat says so with an Undo (the web's toggleTask).</summary>
     private void ToggleDone(TaskItem t)
     {
+        if (!t.Done) Linger(t.Id);
         var was = _source.BulkUpdateTasks(new[] { t.Id }, new TaskPatch(Done: !t.Done));
         if (!t.Done && !t.Recurring)
             Host?.Toast("Task completed", false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) _source.UpdateTask(id, undo); });
+    }
+
+    /// <summary>The tasks ticked on a row a moment ago: each keeps its row, dimmed, for <see cref="Notivelo.Windows.Text.LingerRules.Milliseconds"/> (the web's <c>lingering</c>).</summary>
+    private readonly HashSet<string> _lingering = new();
+
+    /// <summary>The source's tasks as the open lists read them: one that lingers still counts as open.</summary>
+    private IReadOnlyList<TaskFact> OpenFacts() => Notivelo.Windows.Text.LingerRules.AsOpen(_source.TaskFacts(), _lingering);
+
+    private void Linger(string id)
+    {
+        if (!_lingering.Add(id)) return;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(Notivelo.Windows.Text.LingerRules.Milliseconds);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => { _lingering.Remove(id); if (_list is not null) FillList(); };
+        timer.Start();
     }
 
     private string? _renameId;

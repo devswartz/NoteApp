@@ -28,6 +28,8 @@ data class AccountState(
     val activity: com.notivelo.app.ui.workspace.ActivityState = com.notivelo.app.ui.workspace.ActivityState(),
     val feedback: FeedbackState = FeedbackState(),
     val adminStats: AdminStatsState = AdminStatsState(),
+    /** "Request access" to a notebook: the ask dialog and the request a notification opens (ui/share/AccessRequestModel.kt). */
+    val access: com.notivelo.app.ui.share.AccessRequestsState = com.notivelo.app.ui.share.AccessRequestsState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */
     fun signedOut() = AccountState(theme = theme, accent = accent)

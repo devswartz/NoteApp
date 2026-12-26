@@ -35,6 +35,8 @@ object Steps {
         put("nav.page_list_has") { w, a -> pageList(w, a[0], present = true) }
         put("nav.page_list_lacks") { w, a -> pageList(w, a[0], present = false) }
         put("nav.page_is_open") { w, a -> waitForPage(w, a[0]) }
+        put("nav.go_back") { w, _ -> goHistory(w, back = true) }
+        put("nav.go_forward") { w, _ -> goHistory(w, back = false) }
         put("page.create") { w, _ -> createPage(w) }
         put("page.set_title") { w, a -> setTitle(w, a[0]) }
         put("page.rename_in_list") { w, a -> renameInList(w, a[0], a[1]) }
@@ -145,6 +147,17 @@ object Steps {
         val b = w.one("phone-back") ?: w.one("phone-back-link") ?: return false
         w.tap(b)
         return true
+    }
+
+    /** The top bar's Back or Forward button (not the system Back): waits until it is on, then one tap. */
+    private fun goHistory(w: BddWorld, back: Boolean) {
+        closeDrawer(w)
+        var button: SemanticsNode? = null
+        w.waitUntil("the ${if (back) "Back" else "Forward"} button to be on") {
+            button = w.one(if (back) "nav-back" else "nav-forward")?.takeIf { !it.config.contains(SemanticsProperties.Disabled) }
+            button != null
+        }
+        w.tap(button!!)
     }
 
     private fun closeDrawer(w: BddWorld) {

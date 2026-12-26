@@ -7,6 +7,7 @@
 //!
 //! The client is blocking: the core calls it from its own threads, never the UI thread.
 
+mod access_requests;
 mod account;
 mod admin;
 mod catchup;
@@ -24,6 +25,7 @@ pub mod types;
 mod unified;
 mod versions;
 mod workspace_admin;
+mod workspace_look;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -33,6 +35,7 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+pub use access_requests::{AccessRequest, AccessRequests};
 pub use admin::*;
 pub use core_orgs::{
     core_role, notivelo_role, CoreInvitation, CoreReply, CoreRequest, MemberOrgInfo, Roster,
@@ -46,6 +49,7 @@ pub use placement::*;
 pub use saved_views::legacy_view_query;
 pub use types::*;
 pub use unified::*;
+pub use workspace_look::{WorkspaceLook, WorkspaceLooks};
 
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq)]

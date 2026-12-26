@@ -31,7 +31,8 @@ extension SessionModel {
                 return TaskPlaces(notebooks: tree.notebooks.map { (id: $0.id, name: $0.name) },
                                   sections: tree.sections.map { (id: $0.id, notebookId: $0.notebookId, parentId: $0.parentId) },
                                   pages: tree.pages.map { (id: $0.id, sectionId: $0.sectionId, title: $0.title) })
-            })
+            },
+            lingers: { self.lingering.contains($0.id) })
     }
 }
 

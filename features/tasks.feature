@@ -10,7 +10,7 @@ Feature: Tasks on a page
 
   @smoke @pending-mac @pending-ipad
   Scenario: One click on a task's text puts the caret there
-    Pending on Mac (driver, run 51788947488): the readout has the caret in the task now, but the words typed there do not show at the end of its title.
+    Pending on Mac (driver, runs 51962396030 and 51973157702): XCUITest does not find the task's tick in the box, so the click cannot be aimed at the end of the title; the fallback click lands right of the title, or misses the box.
     Pending on iPad (driver, run 49055872016): the readout does not see the caret in a task title yet.
     Given I open the page "Task page"
     When I click once at the end of the title of task "Review the launch checklist"
@@ -18,9 +18,8 @@ Feature: Tasks on a page
     When I type " now"
     Then the page shows a task "Review the launch checklist now"
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: Ticking a task does not scroll the page
-    Pending on Mac (driver, run 51788947488): the scroll mark reads the wrong box (the old document's default fragment), as on iPad.
     Pending on iPad (driver, run 49055872016): the scroll mark reads the wrong box (the old document's default fragment) yet.
     Given I open the page "Long task page"
     And I scroll until task "Task far down" is in view

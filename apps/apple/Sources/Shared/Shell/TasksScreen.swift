@@ -331,6 +331,7 @@ struct TaskRowView: View {
         let p = theme.chrome
         let done = session.isDone(task)
         return rowLine(p, done)
+            .opacity(session.lingering.contains(task.id) ? TaskLinger.opacity : 1)
             .modifier(TaskRowChrome(task: task, compact: compact, hovering: hovering, palette: p))
             .modifier(TaskRowFocusKeys(task: task, nav: nav, canEditTask: canEditTask, canEditTitle: canEditTitle, renaming: renaming,
                                        rename: { startRename() }, handle: rowKey))
@@ -549,8 +550,15 @@ struct TaskRowView: View {
                 session.promoteTasks(ids, shell: shell)
                 shell.bulk.clear()
             } else {
-                guard let nav, let first = nav.ids.firstIndex(where: { targets.contains($0) }), first > 0,
-                      let above = session.shownTasks.first(where: { $0.id == nav.ids[first - 1] }) else { return .handled }
+                // Under the nearest task above that is on screen and stays there (TaskTabRule): never the hidden parent of
+                // a subtask row, never a task ticked a moment ago. Its subtasks unfold, so the tasks stay in sight.
+                let shown = session.shownTasks
+                guard let nav,
+                      let id = TaskTabRule.parentAbove(rows: nav.ids, picked: Set(targets),
+                                                       parentOf: { row in shown.first(where: { $0.id == row })?.parentId },
+                                                       leaving: { row in session.pendingDone[row] == true }),
+                      let above = shown.first(where: { $0.id == id }) else { return .handled }
+                nav.unfold?(above.id)
                 TaskActions.makeSubtasks(targets, of: above, shell, session)
             }
             return .handled

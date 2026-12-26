@@ -26,10 +26,21 @@ internal static class ShortcutSheet
         AutomationProperties.SetName(filter, Notivelo.Windows.Text.L10n.ShortcutsFilter);
         panel.Children.Add(filter);
         var list = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
-        void Fill()
-        {
+        void Fill() => FillList(list, filter.Text, B, () => { layer?.Close(); h.OpenFeedback(); }, "shortcuts-feedback");
+        Fill();
+        filter.TextChanged += (_, _) => Fill();
+        panel.Children.Add(new ScrollViewer { MaxHeight = 520, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) });
+        layer = PageDialogs.Open(o, 480, panel, 70);
+        // the filter has the keyboard (the web's ShortcutsHelp); Esc is read on the layer and still closes
+        filter.Loaded += (_, _) => filter.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>The list itself (the web's ShortcutList): the groups with their rows, then Help. The sheet shows it under a filter, Settings →
+    /// Keyboard shortcuts shows all of it in a card.</summary>
+    internal static void FillList(StackPanel list, string? filter, Func<string, Brush> B, Action openFeedback, string feedbackId)
+    {
         list.Children.Clear();
-        foreach (var g in ShellRules.FilterShortcuts(filter.Text))
+        foreach (var g in ShellRules.FilterShortcuts(filter))
         {
             list.Children.Add(Ui.Text(g.Title.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(2, list.Children.Count == 0 ? 2 : 16, 0, 4)));
             foreach (var s in g.Items)
@@ -49,17 +60,10 @@ internal static class ShortcutSheet
         }
         // the web's Help group at the foot of its list
         list.Children.Add(Ui.Text("HELP", 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(2, 16, 0, 4)));
-        var feedback = AuthParts.Link(B, "Send feedback", 14, "shortcuts-feedback");
+        var feedback = AuthParts.Link(B, "Send feedback", 14, feedbackId);
         feedback.Margin = new Thickness(2, 2, 0, 6);
-        feedback.Click += (_, _) => { layer?.Close(); h.OpenFeedback(); };
+        feedback.Click += (_, _) => openFeedback();
         list.Children.Add(feedback);
-        }
-        Fill();
-        filter.TextChanged += (_, _) => Fill();
-        panel.Children.Add(new ScrollViewer { MaxHeight = 520, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) });
-        layer = PageDialogs.Open(o, 480, panel, 70);
-        // the filter has the keyboard (the web's ShortcutsHelp); Esc is read on the layer and still closes
-        filter.Loaded += (_, _) => filter.Focus(FocusState.Programmatic);
     }
 
     private static Control? FindFocusable(DependencyObject d)

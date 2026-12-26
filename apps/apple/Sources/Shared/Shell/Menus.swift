@@ -467,10 +467,7 @@ struct MenuLayer: View {
                     if collapsed { shell.collapsedWorkspaces.remove(ws.id) } else { shell.collapsedWorkspaces.insert(ws.id) }
                 } label: {
                     HStack(spacing: 8) {
-                        LetterTile(letter: ws.name,
-                                   fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
-                                                                      startPoint: .topLeading, endPoint: .bottomTrailing)),
-                                   size: 18, radius: 5, fontSize: 10)
+                        WorkspaceIcon(ws.id, 20, p)
                         Text(ws.name.uppercased()).font(.web(phone ? 13 : 12, 600)).tracking(0.35).foregroundStyle(p.textMuted.color).lineLimit(1)
                         Icon(collapsed ? "chevron-right" : "chevron-down", 12, p.textMuted.color)
                         Spacer(minLength: 0)
@@ -562,6 +559,17 @@ struct MenuLayer: View {
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
+        #if os(macOS)
+        // A drag that is cancelled or let go elsewhere tells nobody here: the workspace it was over stayed lit, and its
+        // rows stayed places to drop. Nothing is being dragged once the mouse button is up (as `TreeDnD`).
+        .task(id: draggedNotebook) {
+            guard draggedNotebook != nil else { return }
+            repeat { try? await _Concurrency.Task.sleep(for: .milliseconds(150)) } while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0
+            // A drop made as the button came up is handled first.
+            try? await _Concurrency.Task.sleep(for: .milliseconds(150))
+            if !_Concurrency.Task.isCancelled { draggedNotebook = nil; dropWorkspace = nil; dropNotebook = nil }
+        }
+        #endif
     }
 
     /// A notebook dropped on another one of the open workspace: it goes before or after it (core `queueMoveNotebook`, the

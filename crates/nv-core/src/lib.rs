@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use nv_model::yrs::{ReadTxn, StateVector, Transact};
 use nv_model::{DocKind, Page, TaskLine};
 
+mod access_requests;
 mod account;
 mod admin_stats;
 #[cfg(target_os = "android")]
@@ -31,6 +32,7 @@ mod images;
 mod inbox;
 pub mod ink;
 pub mod ink_model;
+mod invite_extras;
 mod locked;
 mod markdown_import;
 mod memberships;
@@ -58,7 +60,9 @@ mod tree_edit;
 mod unified;
 mod versions;
 mod workspace_admin;
+mod workspace_look;
 mod ws_memory;
+pub use access_requests::*;
 pub use account::*;
 pub use admin_stats::*;
 pub use box_clipboard::{box_clip_is_cut, box_clip_set_cut, box_clip_task_ids};
@@ -78,6 +82,7 @@ pub use ink::{
     InkError, InkMovedStroke, InkStrokeBuilder, InkStrokeInfo,
 };
 pub use ink_model::*;
+pub use invite_extras::*;
 pub use locked::*;
 pub use markdown_import::*;
 pub use memberships::{MembershipPolicy, RemovedWorkspaceNotice};
@@ -100,6 +105,7 @@ pub use tree_edit::*;
 pub use unified::*;
 pub use versions::*;
 pub use workspace_admin::*;
+pub use workspace_look::*;
 pub use ws_memory::*;
 
 uniffi::setup_scaffolding!();

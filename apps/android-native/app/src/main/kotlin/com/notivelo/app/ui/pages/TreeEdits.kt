@@ -73,8 +73,8 @@ data class PagesState(
     val dialog: TreeDialog? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    /** Favourite page ids per workspace id, newest last (device-local; the web keeps them in `sidebarState`). */
-    val favourites: Map<String, List<String>> = emptyMap(),
+    /** Favourite page ids, one list per device across every workspace, newest last (the web keeps them in `sidebarState`). */
+    val favourites: List<String> = emptyList(),
     /** The Share and Version history dialogs' lists (ui/share). */
     val share: com.notivelo.app.ui.share.ShareState = com.notivelo.app.ui.share.ShareState(),
     val history: com.notivelo.app.ui.share.HistoryState = com.notivelo.app.ui.share.HistoryState(),
@@ -97,9 +97,11 @@ data class PagesState(
     /** Select mode of the page lists (a tap picks a page instead of opening it) and the pages picked, in the order they were picked. */
     val selecting: Boolean = false,
     val selectedPages: List<String> = emptyList(),
+    /** The page a Shift-click ranges from (the last one Ctrl-clicked). */
+    val pickAnchor: String? = null,
 ) {
     /** Everything transient dropped (dialog, busy, error, lists): what stays is the favourites and the page selection. */
-    fun cleared(dialog: TreeDialog? = null) = PagesState(dialog = dialog, favourites = favourites, selecting = selecting, selectedPages = selectedPages)
+    fun cleared(dialog: TreeDialog? = null) = PagesState(dialog = dialog, favourites = favourites, selecting = selecting, selectedPages = selectedPages, pickAnchor = pickAnchor)
 }
 
 /** A text file ready to share. */
@@ -155,6 +157,8 @@ interface PagesActions {
      */
     fun togglePageSelect(pageId: String? = null) {}
     fun pickPage(id: String) {}
+    /** A Ctrl-click ([range] false) or Shift-click on a page row with a mouse; [visible] is the row's list, top to bottom. Starts select mode. */
+    fun clickPages(id: String, range: Boolean, visible: List<String>) {}
     fun endPageSelection() {}
     fun movePages(ids: List<String>, sectionId: String) {}
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}

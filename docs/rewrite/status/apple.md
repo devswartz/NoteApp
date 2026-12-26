@@ -335,13 +335,13 @@ Ribbon buttons that work (the focused box, `EditorSession.command`): block type 
 - `Sources/iOS/PageCanvasView.swift`: boxes as TextKit 2 text views on the page surface in a zooming scroll view; redraws when the page's content or task lines change, keeping zoom and scroll position.
 - Mac: same shell; pages are the native canvas of `Sources/macOS/Editor` (M6 part 2). `pageMarkdown` is no longer used there.
 
-### CI (`.github/workflows/apple-native.yml`, macos-15)
+### CI (`.github/workflows/apple-native.yml`, self-hosted Mac `notivelo-mac` / `xcode-26`)
 
-- Triggers: pushes to `rewrite/**` touching `apps/apple/**`, `crates/**`, `Cargo.*` or the workflow. Manual dispatch only works once the file is on `main`.
-- Since 2026-11-22 a push builds only (core, iPad/iPhone simulator, Mac) and `[testflight]` uploads right after; the look shots, the scroll test (`scripts/scroll-test.sh`, an XCUITest that swipes a long page on an iPhone and an iPad simulator) and the typing shots run only when the commit message contains `[looks]` or the run is started by hand with `looks=true` (`[checks]` was the tag until 2026-12-06). `[uitests]` runs only the UI and unit tests (`scripts/scroll-test.sh`), about 30 min. Don't write either tag in a commit message by accident: it starts the job. `[testflight]` never waits for them.
-- Steps: Rust 1.99.1 + Apple targets, build NotiveloCore, `xcodegen generate`, iPad/iPhone simulator build, **Look** (side-by-sides, see "Look" above; artifacts `look-side-by-side`, `look-native`), **iPad typing screenshots** (`-demoEdit`, artifact `ipad-screenshots`), Mac build, then on `[testflight]` in the head commit message: archive with cloud-managed signing (ASC API key), export, check Apple Distribution signature and version 1.99.x, upload with `testFlightInternalTestingOnly`, revoke CI dev certificates before/after (`scripts/ios-revoke-ci-certs.mjs`), list recent builds.
+- Triggers: pushes to `rewrite/native` touching the app or core paths, pushes to other `rewrite/*` branches only with `[apple]` or `[testflight]` in the head commit message, and manual runs (docs/ci/test-policy.md).
+- A push builds only; `[testflight]` also uploads. The look shots, scroll test and typing shots (job `checks`) run only on a manual run with `run_ui_tests`; the `[checks]`, `[looks]` and `[uitests]` commit tags start nothing.
+- Steps and signing: see the header comment of the workflow and docs/APPLE-SIGNING-CI.md. The core comes prebuilt (`apple-core.yml`).
 - Versions: `1.99.<run_number>`; build `<mobile.yml's latest run>.<run_number>` (e.g. 130.8), always above uploaded builds and below the next real release build.
-- A full run with upload takes about 8–12 minutes; `gh run watch <id> --exit-status` then `gh run view <id> --log | grep -E 'notice\]Uploaded|IOS 1.99'`.
+- A full run with upload took about 8–12 minutes on the former hosted runner (not re-measured on the self-hosted Mac); `gh run watch <id> --exit-status` then `gh run view <id> --log | grep -E 'notice\]Uploaded|IOS 1.99'`.
 - Risk: the cert-revoke script could revoke a concurrently running `mobile.yml` release's certificate; avoid `[testflight]` while a real release runs.
 
 ### TestFlight so far (all VALID unless noted)

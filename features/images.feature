@@ -18,11 +18,10 @@ Feature: Working around images on the page
     And the page has 1 image
     And the box containing "Beside the image" has 1 line
 
-  @pending-windows @pending-mac
+  @pending-windows
   Scenario: Float an image on the page, then put it back in the text
     Phase B (docs/design/images.md): a floating picture is a picture box, a box holding only the picture, drawn without a frame.
     Pending on Windows (driver, run 49319698585): the Windows BDD app runs on the sample data source, whose boxes are separate editor sessions with no core LivePage, so MoveImage and PictureBoxIds aren't there yet (the app over the core has them).
-    Pending on Mac (driver, run 51788947488): the right-click on the picture does not bring up the menu with Float on Page (the item times out).
     Given I open the page "Image page"
     When I float the image on the page
     Then the page has 1 picture box

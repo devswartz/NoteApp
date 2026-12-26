@@ -191,7 +191,9 @@ jobs:
     # Manual only: notivelo-win-ui is the Windows runner PC in a logged-in session (docs/ci/self-hosted-rewrite.md). A workflow_call reaches
     # it only when the caller itself was dispatched; nothing automatic waits on it (summary runs with always()).
     # Only when `windows` is named: `all` (the default) leaves it out, so a default dispatch never queues on a missing runner.
-    if: ${{ github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.platforms), ',windows,') }}
+    # Also needs repo variable NV_WIN_UI_RUNNER=true (set while a runner carries the notivelo-win-ui label, removed with it):
+    # without it the job is skipped instead of waiting in the queue for a runner that does not exist.
+    if: ${{ vars.NV_WIN_UI_RUNNER == 'true' && github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.platforms), ',windows,') }}
     # FlaUI needs an interactive desktop: the runner labelled notivelo-win-ui runs in a logged-in session (not a service).
     # Modifier/hotkey input failed on the development PC: docs/ci/self-hosted-rewrite.md.
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
@@ -662,11 +664,13 @@ jobs:
       # Bounded Gradle memory on the shared Linux host (the Linux runner VM: 4 runners, 16 GB; one of the Linux runners was OOM-killed on 2026-12-15).
       # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
       # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
+      # The Kotlin compiler's own JVM gets 2 GB: with 1 GB :app:compileDebugKotlin ran out of heap once the app passed ~48,000 lines
+      # ("GC overhead limit exceeded", 2026-12-26). android-core.yml compiles only the small NotiveloCore module and stays at 1 GB.
       GRADLE_OPTS: >-
         "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
         -Dorg.gradle.workers.max=2
-        -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx1g
-        -Dkotlin.daemon.jvmargs=-Xmx1g
+        -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx2g
+        -Dkotlin.daemon.jvmargs=-Xmx2g
       NV_ABIS: 'x86_64'
     steps:
       - uses: actions/checkout@v4

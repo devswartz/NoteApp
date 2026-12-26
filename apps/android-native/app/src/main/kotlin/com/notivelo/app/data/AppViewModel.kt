@@ -65,7 +65,7 @@ class AppViewModel(
     private val updates: UpdateSource = NoUpdateSource,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
-    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen)))
+    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen), recentPages = com.notivelo.app.ui.pages.Favourites.parse(store.recentPages)))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
@@ -79,7 +79,7 @@ class AppViewModel(
     /** An invite link opened the app (MainActivity): false when [link] is not one. */
     fun takeInvite(link: String): Boolean = invites.take(link)
 
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink, { refreshTasks() })
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink, { refreshTasks() }, onWorkspaceLooks = ::applyWorkspaceLooks)
 
     /** In-app links opened from inside the app (the mention notice): the same router as links from outside (MainActivity). */
     private val links by lazy { com.notivelo.app.ui.palette.DeepLinkFollower(this) { _state.update { it.copy(notice = "You don’t have access to that workspace.") } } }
@@ -95,7 +95,7 @@ class AppViewModel(
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) }, onNotebookMoved = ::notebookMoved, onTasksChanged = { refreshTasks() })
 
     /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
-    override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
+    override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine, ::shownPage)
 
     /** The batch task changes on Undo/Redo (per page, and for the Tasks views), as the Mac and Windows keep them. */
     private val taskSteps = TaskHistory()
@@ -109,6 +109,12 @@ class AppViewModel(
     private var navReady = false
     private var navLoaded = false
 
+    /** Back and Forward (NavBack.kt): what this window has shown, in memory only. Declared before init, which may already record. */
+    private val placeHistory: PlaceHistory = backend.placeHistory()
+
+    /** Root has said which shell is on screen: until then a phone's first place would be recorded as a tablet's. */
+    private var layoutKnown = false
+
     // Sync state (see "Local-first sync" below): declared before init, which may already sync.
     private var syncing = false
     private var syncLoop: Job? = null
@@ -117,12 +123,23 @@ class AppViewModel(
     /** A page made offline (the server doesn't know its id yet) that is open live; it is closed while a sync may reach the server. */
     private var localOpen: String? = null
 
+    /** A page was opened: it leads the sidebar's Recent group from now on (kept on this device). */
+    private fun visited(id: String) {
+        val next = com.notivelo.app.ui.pages.Favourites.visit(_state.value.recentPages, id)
+        if (next == _state.value.recentPages) return
+        store.recentPages = com.notivelo.app.ui.pages.Favourites.write(next)
+        _state.update { it.copy(recentPages = next) }
+    }
+
     init {
         invites.load()
         restore()
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
-            _state.map { it.pageId }.distinctUntilChanged().collect { openPageHandle(it) }
+            _state.map { it.pageId }.distinctUntilChanged().collect { id ->
+                if (id != null) visited(id)
+                openPageHandle(id)
+            }
         }
         // The focused workspace follows what is open: remembered for the next launch. (Saved views are above workspaces.)
         viewModelScope.launch {
@@ -142,6 +159,10 @@ class AppViewModel(
                     backend.rememberPlace(store.wsMemory.orEmpty(), s.user?.id, shown.workspaceId, shown.place, shown.notebookId, shown.sectionId)?.let { store.wsMemory = it }
                 }
             }
+        }
+        // Back and Forward: each place shown is recorded; a changed tree can take places away (deleted, no longer shared).
+        viewModelScope.launch {
+            _state.map { HistoryKey(it.phase, NavPlaces.shown(it), it.tree, it.phoneLayout) }.distinctUntilChanged().collect { recordPlace() }
         }
         // Unlocking or relocking locked pages changes what the tasks show without a feed entry: refetch the workspace (m7-uniffi item 7).
         viewModelScope.launch {
@@ -175,6 +196,7 @@ class AppViewModel(
                     _state.update { it.copy(phase = Phase.SignedIn, server = store.server, error = null, offlineStart = true) }
                     loadNavMemory(null)
                     applyWorkspaces(cached)
+                    showWorkspaceLooks()
                     showStored()
                     listenForSync()
                     startSyncLoop()
@@ -286,7 +308,7 @@ class AppViewModel(
             store.navMemory = null
             media.forgetAll()
             resetNav()
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite)
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite, phoneLayout = _state.value.phoneLayout)
         }
     }
 
@@ -400,11 +422,13 @@ class AppViewModel(
         val cached = blocking { backend.cachedWorkspaces() }
         if (!cached.isNullOrEmpty()) {
             applyWorkspaces(cached)
+            showWorkspaceLooks()
             showStored()
         }
         try {
             val fresh = blocking { backend.workspaces() }
             applyWorkspaces(fresh)
+            refreshWorkspaceLooks()
             takeRemovedWorkspaces()
             storeRefreshToken()
         } catch (e: BackendError.SignedOut) {
@@ -428,6 +452,26 @@ class AppViewModel(
                 s.copy(workspaces = list, defaultWorkspaceId = def, workspaceId = focus, taskWorkspaces = s.taskWorkspaces.filter { it in ids }.toSet(), ownTaskWorkspaces = s.ownTaskWorkspaces?.filter { it in ids }?.toSet(), searchWorkspaces = s.searchWorkspaces.filter { it in ids }.toSet()),
                 trees, s.treeLoading,
             )
+        }
+    }
+
+    /** Workspace icons, colours and the saved order (data/WorkspaceLooks.kt): the icons show, and the lists follow a changed order. */
+    private fun applyWorkspaceLooks(l: WsLooks) {
+        _state.update { it.copy(workspaceLooks = l.looks) }
+        val now = _state.value.workspaces
+        val sorted = WsLooks.inOrder(now, l.order) { it.id }
+        if (sorted.map { it.id } != now.map { it.id }) applyWorkspaces(sorted)
+    }
+
+    /** The looks stored on this device, at once. */
+    private suspend fun showWorkspaceLooks() {
+        try { applyWorkspaceLooks(blocking { backend.cachedWorkspaceLooks() }) } catch (e: Exception) { }
+    }
+
+    /** The looks from the server, beside the rest of the launch (offline: the stored ones stay). */
+    private fun refreshWorkspaceLooks() {
+        viewModelScope.launch {
+            try { applyWorkspaceLooks(blocking { backend.refreshWorkspaceLooks() }) } catch (e: Exception) { }
         }
     }
 
@@ -631,7 +675,7 @@ class AppViewModel(
         // Also after the account was deleted. The next person on this device must not find this account's pictures.
         media.forgetAll()
         resetNav()
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite,
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite, phoneLayout = _state.value.phoneLayout,
             error = "You were signed out. Sign in again.")
     }
 
@@ -667,6 +711,7 @@ class AppViewModel(
         val m = NavMemory.decode(store.navMemory)
         if (m == null || (userId != null && m.user != null && m.user != userId)) {
             navReady = true
+            recordPlace()
             return
         }
         navPending = m
@@ -680,6 +725,7 @@ class AppViewModel(
         _state.update { m.applyNotes(it) }
         navReady = true
         saveNav(NavMemory.of(_state.value))
+        recordPlace()
     }
 
     private fun saveNav(m: NavMemory) {
@@ -691,6 +737,68 @@ class AppViewModel(
         navPending = null
         navReady = false
         navLoaded = false
+        // Another account: its places are not this person's.
+        placeHistory.clear()
+    }
+
+    // Back and Forward (NavBack.kt)
+
+    /** What the recorder watches: the place, and the tree by identity (a new tree can take places away). */
+    private class HistoryKey(val phase: Phase, val place: com.notivelo.core.NavPlace?, val tree: Tree?, val phone: Boolean) {
+        override fun equals(other: Any?) = other is HistoryKey && phase == other.phase && place == other.place && tree === other.tree && phone == other.phone
+        override fun hashCode() = place.hashCode()
+    }
+
+    /** The place on screen goes into the history (once the place of the last launch is back), and the two buttons follow. */
+    private fun recordPlace() {
+        val s = _state.value
+        if (s.phase == Phase.SignedIn && navReady && layoutKnown) NavPlaces.shown(s)?.let(placeHistory::visit)
+        historyButtons()
+    }
+
+    private fun historyButtons() {
+        val s = _state.value
+        val on = s.phase == Phase.SignedIn && navReady && layoutKnown
+        val current = NavPlaces.shown(s)
+        val gone = if (on) NavPlaces.gone(s, placeHistory.places()) else emptyList()
+        val back = on && placeHistory.canGo(true, current, gone)
+        val forward = on && placeHistory.canGo(false, current, gone)
+        if (back != s.canGoBack || forward != s.canGoForward) _state.update { it.copy(canGoBack = back, canGoForward = forward) }
+    }
+
+    override fun goHistory(back: Boolean) {
+        val s = _state.value
+        if (s.phase != Phase.SignedIn || !navReady || !layoutKnown) return
+        val place = placeHistory.go(back, NavPlaces.shown(s), NavPlaces.gone(s, placeHistory.places())) ?: return
+        if (s.search != null) closeSearch()
+        _state.update { it.copy(taskDetailId = null, membersScreen = null) }
+        when (place.kind) {
+            com.notivelo.core.NavKind.PAGE -> openPage(place.id)
+            com.notivelo.core.NavKind.SECTION -> openSection(place.id)
+            com.notivelo.core.NavKind.NOTEBOOK -> when {
+                // The phone's list of notebooks.
+                place.id.isEmpty() -> _state.update { it.copy(tab = Tab.Notes, settings = null, phoneNotebookId = null, sectionId = null, pageId = null) }
+                s.phoneLayout -> openPhoneNotebook(place.id)
+                // The tablet's notebook overview (not the page the notebook opens to: that page is its own place).
+                else -> _state.update { it.copy(tab = Tab.Notes, settings = null, notebookId = place.id, sectionId = null, pageId = null, workspaceId = it.notebookWs[place.id] ?: it.workspaceId) }
+            }
+            com.notivelo.core.NavKind.TASKS, com.notivelo.core.NavKind.CALENDAR -> {
+                val list = TaskList.entries.firstOrNull { it.name == place.id } ?: s.taskList
+                // The same list keeps what it shows (a saved view, its filters); another list starts as that list does.
+                if (list == s.taskList) _state.update { it.copy(tab = Tab.Tasks, settings = null) } else selectTaskList(list)
+                if (s.tab != Tab.Tasks) refreshTasks()
+            }
+            com.notivelo.core.NavKind.SETTINGS -> openSettings()
+        }
+        historyButtons()
+    }
+
+    override fun setPhoneLayout(phone: Boolean) {
+        _state.update { if (it.phoneLayout == phone) it else it.copy(phoneLayout = phone) }
+        if (!layoutKnown) {
+            layoutKnown = true
+            recordPlace()
+        }
     }
 
     override fun openSection(id: String) {
@@ -830,6 +938,8 @@ class AppViewModel(
             _state.update { it.copy(selection = emptySet(), notice = BulkText.skipped(BulkSkips(viewOnly = viewOnly), null)) }
             return
         }
+        // The view the change is made on, read before the server answers: by then another page may be open.
+        val on = shownPage()
         viewModelScope.launch {
             val outcome = try {
                 blocking { backend.bulkSetTasksAcross(editable, changes) }
@@ -839,25 +949,39 @@ class AppViewModel(
                 return@launch
             }
             if (outcome == null) {
-                bulkTaskByTask(editable, changes, label, viewOnly)
+                bulkTaskByTask(editable, changes, label, viewOnly, on)
                 return@launch
             }
             val skips = TasksAcross.skips(outcome).let { it.copy(viewOnly = it.viewOnly + viewOnly) }
             val changed = editable.size - outcome.skipped.size
             val fresh = outcome.result.tasks.associateBy { it.id }
             _state.update { st -> st.copy(selection = emptySet(), tasks = st.tasks.map { t -> fresh[t.id] ?: t }) }
-            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo) { backend.bulkSetTasksAcross(editable, changes)?.result?.undo }
-            else sayTask(BulkText.skipped(skips, null), null, null)
+            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo, on) { backend.bulkSetTasksAcross(editable, changes)?.result?.undo }
+            else sayTask(BulkText.skipped(skips, null), null, on, null)
             refreshTasks()
         }
     }
 
-    /** Older servers and the look scenes: each task written on its own (one Undo of the reversed changes). */
-    private fun bulkTaskByTask(ids: List<String>, changes: TaskChanges, label: String, viewOnly: Int) {
+    /**
+     * Older servers and the look scenes: each task written on its own. The reversed changes are one step on the Undo of the view it
+     * was made on ([on]), which the toast's Undo takes too; Redo writes the changes again.
+     */
+    private fun bulkTaskByTask(ids: List<String>, changes: TaskChanges, label: String, viewOnly: Int, on: String?) {
         val s = _state.value
-        toastStep = null
+        val steps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        undoSteps = emptyList()
         boxUndo = null
-        undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        toastStep = keepStep(
+            on,
+            back = {
+                for ((id, c) in steps) updateTask(id, c)
+                null
+            },
+            again = {
+                for (id in ids) updateTask(id, changes)
+                null
+            },
+        )
         _state.update { it.copy(selection = emptySet(), undoLabel = BulkText.done(label, ids.size, BulkSkips(viewOnly = viewOnly), null)) }
         for (id in ids) updateTask(id, changes)
     }
@@ -904,14 +1028,14 @@ class AppViewModel(
      * A task-model toast: with Undo when there is something to take back, else a plain notice. The change is then one step on Undo/Redo
      * too (the page's on a note, the Tasks views' elsewhere), and [again] makes it once more.
      */
-    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?, again: (() -> com.notivelo.core.TaskUndo?)?) {
+    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?, on: String?, again: (() -> com.notivelo.core.TaskUndo?)?) {
         if (text.isEmpty()) return
         if (undo == null || undo is com.notivelo.core.TaskUndo.Nothing) {
             _state.update { it.copy(notice = text) }
             return
         }
         undoSteps = emptyList()
-        toastStep = keepTaskStep(undo, again)
+        toastStep = keepTaskStep(undo, again, on)
         boxUndo = null
         _state.update { it.copy(undoLabel = text) }
     }
@@ -922,8 +1046,11 @@ class AppViewModel(
         return if (s.tab == Tab.Notes && handle != null && s.pageId != null && s.page?.pageId == s.pageId) s.pageId else null
     }
 
-    /** Put a batch task change on the Undo of the view in hand. On a page it takes a number from the page's counter, so it is ordered with typing, ink and boxes. */
-    private fun keepTaskStep(undo: com.notivelo.core.TaskUndo, again: (() -> com.notivelo.core.TaskUndo?)?): TaskStep {
+    /**
+     * Put a batch task change on the Undo of the view it was made on ([on]: its page, null on the Tasks views; read when the change is
+     * made, not when the server answers). On a page it takes a number from the page's counter, so it is ordered with typing, ink and boxes.
+     */
+    private fun keepTaskStep(undo: com.notivelo.core.TaskUndo, again: (() -> com.notivelo.core.TaskUndo?)?, on: String?): TaskStep {
         var token: com.notivelo.core.TaskUndo? = undo
         suspend fun call(work: () -> Unit): String? {
             val error = try {
@@ -936,14 +1063,13 @@ class AppViewModel(
             return error
         }
         val makeAgain: suspend () -> String? = { call { again?.let { make -> token = make() } } }
-        val pid = shownPage()
-        val step = taskSteps.record(
-            pid ?: "",
-            back = { token?.let { t -> call { backend.undoTasks(t) } } },
-            again = if (again == null) null else makeAgain,
-            failed = { msg -> _state.update { it.copy(notice = msg) } },
-        )
-        val h = handle
+        return keepStep(on, back = { token?.let { t -> call { backend.undoTasks(t) } } }, again = if (again == null) null else makeAgain)
+    }
+
+    /** The same for any way back and again. A page that is no longer the one on screen keeps the step to itself: it is not another view's to undo. */
+    private fun keepStep(pid: String?, back: suspend () -> String?, again: (suspend () -> String?)?): TaskStep {
+        val step = taskSteps.record(pid ?: "", back = back, again = again, failed = { msg -> _state.update { it.copy(notice = msg) } })
+        val h = if (pid != null && pid == shownPage()) handle else null
         if (pid != null && h != null) {
             viewModelScope.launch {
                 step.stamp = blocking { try { h.markUndoStep(true) } catch (e: Exception) { 0L } }
@@ -1287,6 +1413,15 @@ class AppViewModel(
         viewModelScope.launch { loadTasks(emptyList()) }
     }
 
+    /** A task ticked just now keeps its row on the Tasks lists for a moment (the web's `lingering`, 1.4 s). */
+    private fun linger(id: String) {
+        _state.update { it.copy(lingering = it.lingering + id) }
+        viewModelScope.launch {
+            delay(com.notivelo.app.ui.tasks.Linger.MILLIS)
+            _state.update { it.copy(lingering = it.lingering - id) }
+        }
+    }
+
     /** Ticks a task at once and asks the server; a refusal puts it back and says so. */
     override fun toggleTask(id: String) {
         val before = _state.value.tasks.firstOrNull { it.id == id } ?: return
@@ -1294,6 +1429,7 @@ class AppViewModel(
         val beforeDetail = _state.value.details[id]
         val done = !before.done
         setTasks { it.withDone(id, done, java.time.Instant.now().toString()) }
+        if (done) linger(id)
         // The web's "Task completed" toast with Undo (not for repeating tasks, which move on to their next date).
         val offerUndo = done && _state.value.details[id]?.recurrence == null
         if (offerUndo) {
@@ -1563,6 +1699,15 @@ class AppViewModel(
             }
         }
         loadMemberPolicy(ws, onScreen = true)
+        // The Teams and notebooks an invite can carry; quiet when it fails (no pickers).
+        viewModelScope.launch {
+            try {
+                val extras = blocking { backend.inviteExtras(ws) }
+                updateMembers(ws) { it.copy(extras = extras) }
+            } catch (e: Exception) {
+                // Quiet: the invite form shows no pickers.
+            }
+        }
     }
 
     override fun loadMemberPolicy(workspaceId: String) = loadMemberPolicy(workspaceId, onScreen = false)
@@ -1585,9 +1730,18 @@ class AppViewModel(
         _state.update { it.copy(membersScreen = null) }
     }
 
-    override fun inviteMember(email: String, role: String) = peopleCall("Could not send the invite.") { ws ->
+    override fun inviteMember(email: String, role: String) = inviteMemberWith(email, role, emptyList(), emptyList())
+
+    override fun inviteMemberWith(email: String, role: String, teamIds: List<String>, notebooks: List<InviteGive>) = peopleCall("Could not send the invite.") { ws ->
         val to = email.trim().lowercase()
-        val r = blocking { backend.inviteMember(ws, to, role) }
+        val give = notebooks.map {
+            com.notivelo.core.InviteNotebook(it.id, when (it.role) {
+                "view" -> com.notivelo.core.GrantRole.VIEW
+                "manage" -> com.notivelo.core.GrantRole.MANAGE
+                else -> com.notivelo.core.GrantRole.EDIT
+            })
+        }
+        val r = blocking { if (teamIds.isEmpty() && give.isEmpty()) backend.inviteMember(ws, to, role) else backend.inviteMemberWith(ws, to, role, teamIds, give) }
         val people = blocking { backend.people(ws) }
         updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(to, r.inviteUrl), linkFor = if (r.inviteUrl != null) to else null, sent = it.sent + 1) }
         _state.update { it.copy(notice = MemberRules.invitedToast(r, to)) }

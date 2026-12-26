@@ -65,20 +65,15 @@ class PagesController(
     override fun linkCopied() = state.update { it.copy(notice = "Link copied") }
 
     override fun toggleFavourite(pageId: String) {
-        val ws = state.value.workspaceId ?: return
-        val all = state.value.pages.favourites
-        val next = all + (ws to Favourites.toggle(all[ws].orEmpty(), pageId))
+        val next = Favourites.toggle(state.value.pages.favourites, pageId)
         store.favourites = Favourites.write(next)
         pages { it.copy(favourites = next) }
     }
 
     override fun moveFavourite(pageId: String, targetId: String, after: Boolean) {
-        val ws = state.value.workspaceId ?: return
-        val all = state.value.pages.favourites
-        val ids = all[ws].orEmpty()
-        val moved = Favourites.move(ids, pageId, targetId, after)
-        if (moved == ids) return
-        val next = all + (ws to moved)
+        val ids = state.value.pages.favourites
+        val next = Favourites.move(ids, pageId, targetId, after)
+        if (next == ids) return
         store.favourites = Favourites.write(next)
         pages { it.copy(favourites = next) }
     }
@@ -311,7 +306,12 @@ class PagesController(
     }
 
     override fun lockPage(pageId: String) {
-        write("Could not lock the page.", { backend.lockPage(pageId) }) { state.update { it.copy(notice = "Page locked") } }
+        write("Could not lock the page.", { backend.lockPage(pageId) }) {
+            // A page that got locked leaves Recent (the web's forgetRecent).
+            val recent = state.value.recentPages - pageId
+            store.recentPages = Favourites.write(recent)
+            state.update { it.copy(notice = "Page locked", recentPages = recent) }
+        }
     }
 
     override fun removeLock(pageId: String, password: String) {
@@ -333,7 +333,7 @@ class PagesController(
         if (state.value.pages.selecting) return endPageSelection()
         // Only pages you can move are picked: a viewer's "Select pages" starts with nothing picked.
         val first = pageId?.takeIf { state.value.canEditPage(it) }
-        pages { it.cleared().copy(selecting = true, selectedPages = listOfNotNull(first)) }
+        pages { it.cleared().copy(selecting = true, selectedPages = listOfNotNull(first), pickAnchor = first) }
     }
 
     override fun pickPage(id: String) {
@@ -342,10 +342,25 @@ class PagesController(
             state.update { it.copy(notice = it.viewOnlyNotice(id) ?: "You can only view this page.") }
             return
         }
-        pages { it.copy(selectedPages = PageSelectRules.toggle(it.selectedPages, id)) }
+        pages { it.copy(selectedPages = PageSelectRules.toggle(it.selectedPages, id), pickAnchor = id) }
     }
 
-    override fun endPageSelection() = pages { it.copy(selecting = false, selectedPages = emptyList(), dialog = if (it.dialog is TreeDialog.MovePages && !it.busy) null else it.dialog) }
+    override fun clickPages(id: String, range: Boolean, visible: List<String>) {
+        val s = state.value
+        if (s.pages.busy) return
+        if (!s.canEditPage(id)) {
+            state.update { it.copy(notice = it.viewOnlyNotice(id) ?: "You can only view this page.") }
+            return
+        }
+        val cur = s.pages
+        val anchor = if (range) cur.pickAnchor ?: s.pageId ?: id else id
+        val next = if (range) PageSelectRules.range(cur.pickAnchor, id, s.pageId, visible) else PageSelectRules.clickToggle(cur.selectedPages, id, s.pageId)
+        // Only pages you can move are picked.
+        val ids = next.filter { s.canEditPage(it) }
+        pages { (if (it.selecting) it else it.cleared()).copy(selecting = true, selectedPages = ids, pickAnchor = anchor) }
+    }
+
+    override fun endPageSelection() = pages { it.copy(selecting = false, selectedPages = emptyList(), pickAnchor = null, dialog = if (it.dialog is TreeDialog.MovePages && !it.busy) null else it.dialog) }
 
     override fun movePages(ids: List<String>, sectionId: String) {
         val index = index() ?: return
