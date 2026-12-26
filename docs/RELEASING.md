@@ -179,7 +179,7 @@ Native targets, after the promote (Release results run):
 | Native BDD (before each build) | Windows ~11 min, Apple ~25–40 min (skipped on server-only releases) | Release v1.5.101 |
 | Windows (installer, portable, auto-update) | ~15 min after the start (native installer ~14, draft ~1) | desktop.yml v1.5.32 |
 | Microsoft Store (store releases) | +~15 min for the Store package, then the commit reaches PreProcessing in minutes; certification hours to 3 days | desktop.yml / microsoft-store.yml |
-| Apple TestFlight (iOS + Mac) | ~30–55 min (xcode-27 runner queue, core build, two archives) | apple-native.yml TestFlight runs, 2026-12-08 |
+| Apple TestFlight (iOS + Mac) | ~30–55 min (Mac queue, core build, two archives) | apple-native.yml TestFlight runs, 2026-12-08, then on a hosted Mac; now the self-hosted Mac (`notivelo-mac`, `xcode-26`), not re-measured |
 | App Store (store releases) | + Apple's build processing (10–30 min), then submitted; review usually within 1–2 days, released on approval | store-submit.yml |
 | Downloads host + website | ~1–3 min after Windows finished (copy to R2, then published as Latest) | — |
 

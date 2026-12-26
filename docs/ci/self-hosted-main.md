@@ -1,7 +1,10 @@
 # main's workflows on self-hosted runners
 
 Goal: the repository can go **private** with GitHub Actions at **$0**, so no job on `main` runs on a GitHub-hosted
-runner. Every `runs-on` is a hard-coded self-hosted label array: no hosted fallback and no matrix with hosted images.
+runner. With the repository variables as they are (2026-12-26), none does. Apple, Windows and most Linux jobs name a
+self-hosted label array. The exceptions are three switches that can put some Linux jobs back on `ubuntu-latest`:
+`NV_PUSH_CI_SELF_HOSTED`, `NV_RELEASE_GATES_HOSTED` and `NV_RELEASE_HOSTED` (below). Once the repository is private,
+a hosted job costs billed minutes.
 (Branch `ci/self-hosted`, December 2026. The workflows that exist only on `rewrite/native`, such as apple-native,
 windows and android-native, are not covered here.)
 
@@ -26,8 +29,8 @@ without a pull request, and back the same way:
     gh variable delete NV_LINUX_LABEL --repo devswartz/NoteApp   # back to notivelo-linux
 
 Emulator jobs keep `[self-hosted, Linux, X64, notivelo-linux, kvm]` (one at a time, concurrency group `nv-android-emulator`).
-Pushes to main and tags (ci.yml, publish.yml) stay GitHub-hosted for now (docs/ci/private-flip-go-no-go.md). To move them to
-the `NV_LINUX_LABEL` runners (and back), without a pull request:
+Pushes to main and tags (ci.yml, publish.yml) run on GitHub-hosted runners unless repository variable
+`NV_PUSH_CI_SELF_HOSTED` is `true`. To move them to the `NV_LINUX_LABEL` runners (and back), without a pull request:
 
     gh variable set NV_PUSH_CI_SELF_HOSTED --repo devswartz/NoteApp --body true   # delete it to return to GitHub-hosted
 
@@ -36,7 +39,7 @@ the `NV_LINUX_LABEL` runners (and back), without a pull request:
 **Release runner: label `notivelo-release`** (the release runner host, the release runner; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
 Its job-started hook refuses any job that is not this repo, on main or a `v*` tag, from release.yml or release-finish.yml.
 release.yml's plan, promote, tag, verify and finish jobs and all of release-finish.yml's own jobs run there; the gates (e2e.yml,
-bdd.yml web) take their runner type from repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted, now set; unset or `false` = the `NV_LINUX_LABEL` runners; measured 2026-12-17: e2e 7-9 min self-hosted vs 4m17s hosted, so it stays `true`). Back to GitHub-hosted without a pull request:
+bdd.yml web) take their runner type from repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted; unset or `false` = the `NV_LINUX_LABEL` runners, set to `false` since 2026-12-26; measured 2026-12-17: e2e 7-9 min self-hosted vs 4m17s hosted). To put the release runner jobs back on GitHub-hosted without a pull request:
 
     gh variable set NV_RELEASE_HOSTED --repo devswartz/NoteApp --body true     # delete it to return to notivelo-release
 
@@ -47,10 +50,10 @@ builds nothing): `gh workflow run release.yml -f dry_run=true`.
 
 | Workflow | Job | Before | Now | Trigger changes |
 |---|---|---|---|---|
-| ci.yml | changes, check, check-pg, docker, e2e, verify-deploy | ubuntu-latest | notivelo-linux for pull requests and manual runs; **ubuntu-latest for pushes to main and tags** (kept hosted, 2026-12-17) | fork pull requests: every job skipped (the guard below). Required check names unchanged. |
+| ci.yml | changes, check, check-pg, docker, e2e, verify-deploy | ubuntu-latest | notivelo-linux for pull requests and manual runs; pushes to main and tags too while `NV_PUSH_CI_SELF_HOSTED=true` (set 2026-12-17), else ubuntu-latest | fork pull requests: every job skipped (the guard below). Required check names unchanged. |
 | ci.yml | e2e-suite, publish | reusable (e2e.yml, publish.yml) | (see those) | none |
 | e2e.yml | e2e-shards (4), e2e | ubuntu-latest | notivelo-linux; ubuntu-latest when release.yml calls it with input `hosted` (only while `NV_RELEASE_GATES_HOSTED=true`; `false` since 2026-12-26) | none (dispatch, workflow_call) |
-| publish.yml | publish | ubuntu-latest | as ci.yml: **ubuntu-latest from pushes to main and tags**, notivelo-linux by hand | none |
+| publish.yml | publish | ubuntu-latest | notivelo-linux; from pushes to main and tags as ci.yml (ubuntu-latest only without `NV_PUSH_CI_SELF_HOSTED=true`) | none |
 | rust.yml | rust, ink-wasm | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | site.yml | site | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | flow-ci.yml | check, e2e-flow | ubuntu-latest | notivelo-linux | none (push feat/flow, dispatch) |
@@ -62,7 +65,7 @@ builds nothing): `gh workflow run release.yml -f dry_run=true`.
 | apple-checks.yml | checks | hosted macOS | notivelo-mac, xcode-26 | none (workflow_call) |
 | apple-release.yml | source | ubuntu-latest | notivelo-linux | none (dispatch) |
 | apple-release.yml | build | hosted macOS | notivelo-mac, xcode-26 | none |
-| bdd.yml | web, summary | ubuntu-latest | notivelo-linux; **ubuntu-latest when release.yml calls it** (input `hosted`) | none (dispatch, workflow_call) |
+| bdd.yml | web, summary | ubuntu-latest | notivelo-linux; ubuntu-latest when release.yml calls it with input `hosted` (only while `NV_RELEASE_GATES_HOSTED=true`) | none (dispatch, workflow_call) |
 | bdd.yml | android | ubuntu-latest | notivelo-linux, kvm | none |
 | bdd.yml | apple | hosted macOS | notivelo-mac, xcode-26 | none |
 | bdd.yml | windows | windows-latest | notivelo-win-ui | none; **manual BDD dispatch** (guard `github.workflow == 'BDD'`) **and Microsoft Store releases** (`windows_in_release`), label added by hand for approved sessions; other releases skip it (the summary says skipped) |
@@ -78,14 +81,11 @@ The fork guard is `if: github.event_name != 'pull_request' || github.event.pull_
 It is added to every job of workflows with a `pull_request` trigger (ci, rust, site, mobile). No workflow uses
 `pull_request_target`.
 
-**The web release path stays GitHub-hosted** (decision 2026-12-17, docs/ci/private-flip-go-no-go.md): the tag→prod run
-(release.yml with its e2e and BDD-web gates) takes about 9–10 minutes on hosted runners. On the four self-hosted Linux runners
-the same gates waited in the queue behind one pull request's CI for more than 7 minutes before starting, so the release
-would get slower. For the same reason ci.yml (and publish.yml) stay hosted on pushes to main and tags: release's promote waits
-for main's CI to publish the `:sha-<short>` image, and a full CI run took about 20–25 minutes on the four runners against
-7m45s hosted. Pull requests and manual runs are self-hosted. This is a bridge, not the end state: 78 releases in the last 30
-days at about 27 billed minutes each is ~2,100 minutes, over the private Free plan's 2,000. The flip waits until the homelab
-adds Linux runners (2–4 more and a dedicated release runner) and main's CI plus release.yml run self-hosted as fast as hosted.
+**The web release path is self-hosted** since 2026-12-26: main's CI and publish run on the `NV_LINUX_LABEL` runners,
+release.yml's own jobs on `notivelo-release`, and its e2e and BDD-web gates on the `NV_LINUX_LABEL` runners
+(`NV_RELEASE_GATES_HOSTED=false`). The 2026-12-17 decision to keep it hosted, and its timings, are history in
+docs/ci/private-flip-go-no-go.md. Note that promote waits for main's CI to publish the `:sha-<short>` image, so a busy
+Linux queue slows a release.
 
 **Windows jobs** are already release or dispatch only: desktop.yml runs on `v*.*.*` tags and by hand, and bdd.yml
 runs by hand or from a release. No Windows job runs per push or per pull request. A tag still waits in the queue until

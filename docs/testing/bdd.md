@@ -338,7 +338,7 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - Launch: `AppHost.Launch` with `NOTIVELO_SOURCE=bdd`, `NV_BDD_FIXTURES`, `NV_BDD_STATE_DIR`, `NV_BDD_PICKS`, window 1440×900. `AppHost` waits for boxes `a` and `b` today; BDD mode waits for `page-title` = "Welcome" instead (add a `readyWhen` parameter).
 - Waits: `AppHost.Wait` / `Box.WaitFor` (100 ms polling); every Then uses them with the 10 s step timeout.
 - Generated tests carry `[Trait("Category","bdd")]`. The existing CI filter becomes `FullyQualifiedName!~LookShots&Category!=bdd`. BDD runs `--filter Category=bdd`.
-- Runs on GitHub-hosted `windows-latest` (section 12), not on `notivelo-win`: on the development PC, injected Shift and Ctrl+Alt+N failed (docs/ci/local-runners.md on `ci/local-runners`, 2026-12-11), and BDD needs both.
+- Runs on the self-hosted `notivelo-win-ui` runner (section 12), only while repository variable `NV_WIN_UI_RUNNER` is `true`, not on `notivelo-win`: FlaUI needs an interactive, unlocked desktop, and on the development PC injected Shift and Ctrl+Alt+N failed (docs/ci/local-runners.md on `ci/local-runners`, 2026-12-11).
 - Run: `node scripts/bdd/gen.mjs --platform windows --out apps/windows/Notivelo.Windows.UiTests/Bdd/Generated && dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter Category=bdd --logger "junit;LogFilePath=$BDD_OUT/windows/junit.xml"`.
 
 ### Mac and iPad: XCUITest, generated XCTest cases
@@ -352,7 +352,7 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - iPad: XCUITest taps, swipes and the iPad hardware keyboard simulation (`typeText`, `typeKey(_:modifierFlags:)`). Ink uses "Draw with finger" (`ink-finger`), because Pencil can't be simulated. Mac: `XCUIElement.click()`, `rightClick()`, `typeKey`, `press(forDuration:thenDragTo:)` for drags.
 - Not possible in XCUITest: hold the mouse button down, inspect, then release. So "ticks on release" is `@pending-mac @pending-ipad`, and Apple covers it with a unit test of the tick gesture handler.
 - Pending/skip: `throw XCTSkip("pending: …")`. JUnit: `node scripts/bdd/xcresult-junit.mjs <xcresult> > junit.xml` (reads `xcrun xcresulttool get test-results tests --format json`; skipped tests carry the skip message).
-- Destinations: iPad = the newest "iPad Air 11-inch" simulator (as `scroll-test.sh` picks), landscape; Mac = `platform=macOS`. Mac UI tests need the runner's Accessibility permission for the test runner. The hosted macOS images allow it; if `xcodebuild test` reports "not authorized for UI automation", the Mac column reports a setup failure, not app failures (the summary shows it as `setup failed`).
+- Destinations: iPad = the newest "iPad Air 11-inch" simulator (as `scroll-test.sh` picks), landscape; Mac = `platform=macOS`. Mac UI tests need the runner's Accessibility permission for the test runner. The self-hosted Mac has to be granted it by hand (host setup, kept outside this repository); if `xcodebuild test` reports "not authorized for UI automation", the Mac column reports a setup failure, not app failures (the summary shows it as `setup failed`).
 - Run: `xcodebuild test -project Notivelo.xcodeproj -scheme NotiveloBdd -destination "platform=iOS Simulator,id=$IPAD" -resultBundlePath $BDD_OUT/ipad.xcresult CODE_SIGNING_ALLOWED=NO`, then the same with `-scheme NotiveloMacBdd -destination platform=macOS`.
 
 ### Android: Compose UI test (JUnit4) on the emulator
@@ -438,7 +438,7 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 
 | Platform | Runner | Why | Budget |
 |---|---|---|---|
-| web | self-hosted Linux (`notivelo-linux`); `ubuntu-latest` when `release.yml` calls it | Same as e2e: Chromium + the Node server | 25 min job incl. build; BDD run ≤ 10 min |
+| web | self-hosted Linux (`notivelo-linux`); `ubuntu-latest` when `release.yml` calls it with `NV_RELEASE_GATES_HOSTED=true` | Same as e2e: Chromium + the Node server | 25 min job incl. build; BDD run ≤ 10 min |
 | windows | self-hosted `notivelo-win-ui` | FlaUI needs an interactive, unlocked desktop | build ~15 min + BDD ≤ 25 min |
 | mac + ipad | the self-hosted Mac (`notivelo-mac`, `xcode-26`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-bdd-${{ ref }}` (not `apple-native-…`, which would deadlock a caller that holds that group) | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
 | android | self-hosted Linux with KVM (`notivelo-linux`, `kvm`), `reactivecircus/android-emulator-runner@v2.35.0`, the cached AVD from `android-native.yml` | As the existing emulator UI tests | build ~12 min + BDD ≤ 25 min |
@@ -468,7 +468,7 @@ on:
       features_ref: { type: string, default: '' }
 permissions: { contents: read }
 jobs:
-  web:      # if: platforms is all or contains web; runs-on: notivelo-linux (ubuntu-latest from release.yml)
+  web:      # if: platforms is all or contains web; runs-on: notivelo-linux (ubuntu-latest only with input `hosted`)
     # checkout web_ref; checkout features_ref (features/ + scripts/bdd/) into .bdd/; npm ci;
     # gen --platform web; npx playwright test -c playwright.bdd.config.ts; [ui_suites] npx playwright test (tests/e2e)
   windows:  # runs-on: notivelo-win-ui; checkout native_ref + .bdd/; core + unpackaged app (steps from windows.yml windows-uitest);
