@@ -103,7 +103,7 @@ How to read it:
 - Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked. **Fixed: #604** (Cmd+6 toggles List/Calendar; Cmd+Shift+C is left to the task row).
 - Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`. **Fixed: #607** (no listed key was dead; the lists lacked keys that work: Android Settings now shows the overlay's full list, both list the task-list keys, Windows lists Ctrl+P and Ctrl+Shift+Z; Windows Settings still has no shortcuts section).
 - Wording: "N tasks copied" for "Pasted N copies" (all native). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
-- Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows.
+- Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows. **Fixed: #605.**
 - Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`).
 - `web:docs/USER_GUIDE.md:166-217` lists "Completed G D", which has no command on web. **Fixed: #606** (on main).
 

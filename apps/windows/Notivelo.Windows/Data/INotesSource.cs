@@ -58,7 +58,7 @@ public interface INotesSource
     /// <summary>The page's task store (<see cref="CorePageTasks"/>) changed a task: the task list is read again. Called on the UI thread.</summary>
     void PageTasksChanged(string pageId) { }
     /// <summary>Pages whose title contains the query, for the [[ menu (at most <paramref name="max"/>).</summary>
-    IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max);
+    IReadOnlyList<(string Id, string Title, string Crumb)> SearchPages(string query, int max, bool locked = false);
     /// <summary>People that can be mentioned with @ (the signed-in user until the workspace member list is exposed).</summary>
     IReadOnlyList<(string Id, string Label, string Detail, string? ColorHex)> People(string query);
 

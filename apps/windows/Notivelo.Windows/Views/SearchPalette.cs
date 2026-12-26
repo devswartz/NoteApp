@@ -65,6 +65,8 @@ internal sealed class SearchPalette
 
     private void Open()
     {
+        // The chips are remembered on this device; a workspace the account no longer has is dropped (web does the same).
+        _ws = AppSettings.SearchWorkspaces.Where(id => _h.Source.Workspaces.Any(w => w.Id == id)).ToList() is { Count: > 0 } kept ? kept : Array.Empty<string>();
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -107,7 +109,7 @@ internal sealed class SearchPalette
     /// <summary>The workspace chips under the search box (more than one workspace only): a change searches again.</summary>
     private void DrawChips()
     {
-        var row = WorkspaceChips.Row(_h.Source.Workspaces, _ws, ids => { _ws = ids.Count == _h.Source.Workspaces.Count ? Array.Empty<string>() : ids; DrawChips(); if (_query.Length > 0) _ = SearchCore(); }, B, "search-ws");
+        var row = WorkspaceChips.Row(_h.Source.Workspaces, _ws, ids => { _ws = ids.Count == _h.Source.Workspaces.Count ? Array.Empty<string>() : ids; AppSettings.SearchWorkspaces = _ws; DrawChips(); if (_query.Length > 0) _ = SearchCore(); }, B, "search-ws");
         _chipsHost.Child = row;
         _chipsHost.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
         _chipsHost.Padding = new Thickness(12, 8, 12, 8);
@@ -190,7 +192,7 @@ internal sealed class SearchPalette
     private List<Hit> Merged(SearchOutcome? r)
     {
         var s = _h.Source;
-        var pages = s.SearchPages(_query, 8).Where(p => SearchMergeRules.InChips(s.WorkspaceOfPage(p.Id), _ws)).ToList();
+        var pages = s.SearchPages(_query, 8, locked: true).Where(p => SearchMergeRules.InChips(s.WorkspaceOfPage(p.Id), _ws)).ToList();
         // the task list carries no workspace ids: with chips picked the tasks come from the core alone
         var tasks = _ws.Count > 0
             ? new List<SearchTaskRow>()
@@ -218,7 +220,7 @@ internal sealed class SearchPalette
     private void Show(string q)
     {
         // no query: the recent pages, then every command
-        var hits = _h.Source.RecentPages(5).Select(r => new Hit(false, r.Page.Id, r.Page.Title, r.Where, null, Group: "Recent")).ToList();
+        var hits = _h.Source.RecentPages(6).Select(r => new Hit(false, r.Page.Id, r.Page.Title, r.Where, null, Group: "Recent")).ToList();
         hits.AddRange(Commands().Select(CommandHit));
         SetHits(hits);
     }
