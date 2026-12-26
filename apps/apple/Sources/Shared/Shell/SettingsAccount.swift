@@ -602,12 +602,13 @@ struct ShortcutsSection: View {
             Item(title: L10n.shortcutsGoToMyTasks, keys: ["⌘", "3"]),
             Item(title: L10n.shortcutsGoToTeam, keys: ["⌘", "4"]),
             Item(title: L10n.shortcutsGoToAllTasks, keys: ["⌘", "5"]),
-            Item(title: L10n.appleTasksPresentationCommand, keys: ["⇧", "⌘", "C"]),
+            Item(title: L10n.appleTasksPresentationCommand, keys: ["⌘", "6"]),
             Item(title: L10n.shortcutsGoToNotes, keys: ["⌘", "8"]),
         ]
         #else
         let general = [
             Item(title: L10n.shortcutsSearchOrRunACommand, keys: ["⌘", "K"]),
+            Item(title: L10n.findInPage, keys: ["⌘", "F"]),
             Item(title: L10n.shortcutsKeyboardShortcuts, keys: ["?"]),
             Item(title: L10n.shortcutsToggleSidebar, keys: ["⌘", "\\"]),
             Item(title: L10n.shortcutsPrint, keys: ["⌘", "P"]),
@@ -626,6 +627,7 @@ struct ShortcutsSection: View {
             Item(title: L10n.shortcutsGoToAllTasks, keys: ["G", "then", "A"]),
             Item(title: L10n.appleTasksPresentationCommand, keys: ["G", "then", "C"]),
             Item(title: L10n.shortcutsGoToNotes, keys: ["G", "then", "N"]),
+            Item(title: L10n.shortcutsGoToActivity, keys: ["G", "then", "V"]),
             Item(title: L10n.shortcutsGoToTrash, keys: ["G", "then", "R"]),
             Item(title: L10n.shortcutsGoToSettings, keys: ["G", "then", "S"]),
         ]

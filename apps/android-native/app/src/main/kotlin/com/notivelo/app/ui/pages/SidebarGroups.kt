@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,7 +56,10 @@ fun FavouritesAndRecent(
     val favourites = Favourites.pages(index, favouriteIds)
     var recentOpen by rememberSaveable { mutableStateOf(startOpen) }
     // The Favourites heading is a drop target while a page is dragged in the tree (shown then even with no favourites yet, with a hint).
-    val draggingPage = drag?.dragging?.first == NodeKind.Page
+    val draggingPage = drag?.dragging?.first == NodeKind.Page || drag?.guestPage == true
+    // A favourite is dragged before or after another one (viewers too: the order is kept on this device).
+    val favouriteDrag = remember { ListDragState() }
+    favouriteDrag.onDrop = { id, target, after -> actions.pages.moveFavourite(id, target, after) }
     if (drag != null) {
         drag.onFavourite = { id -> if (id !in favouriteIds) actions.pages.toggleFavourite(id) }
         DisposableEffect(drag) { onDispose { drag.registerFavourites(null) } }
@@ -81,7 +85,7 @@ fun FavouritesAndRecent(
                 }
             }
             for (page in favourites) {
-                PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, metrics, { onOpen(page) }, {})
+                PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, metrics, { onOpen(page) }, {}, listDrag = favouriteDrag)
             }
             Spacer(Modifier.height(12.dp))
         }

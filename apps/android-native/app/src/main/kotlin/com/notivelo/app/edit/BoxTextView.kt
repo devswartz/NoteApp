@@ -2162,6 +2162,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
      * Open the link editor on the selection, or on the whole link around the caret (selected first, so the engine's `editLink` and
      * `unsetLink` work on it). The host places the card under the selection's last line from the [LinkRequest].
      */
+    /** Ctrl+K opens the link editor here (text selected, or the caret in a link); with a bare caret the shell opens the palette (parity gap #28). */
+    fun linkKeyWanted(): Boolean = onLinkEditor != null && LinkEdit.wantsKey(LinkEdit.prefill(input.render))
+
     fun openLinkEditor(): Boolean {
         val cb = onLinkEditor ?: return false
         if (input.composing) input.finishComposingText()

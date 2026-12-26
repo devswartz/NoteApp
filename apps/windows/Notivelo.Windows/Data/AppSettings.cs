@@ -20,6 +20,7 @@ internal static class AppSettings
         public int CalendarStatus { get; set; }
         /// <summary>The Calendar ribbon's Tags filter (tasks with any of these tags) and Team filter (a team id, or "none"; a team includes its subteams).</summary>
         public List<string> CalendarTags { get; set; } = new();
+        public List<string> SearchWorkspaces { get; set; } = new();
         public string? CalendarTeam { get; set; }
         /// <summary>Pages whose "Show completed tasks" is off (the note's Task menu), on this device.</summary>
         public List<string> HideDoneTasks { get; set; } = new();
@@ -187,6 +188,8 @@ internal static class AppSettings
 
     public static bool CalendarWeek { get => Load().CalendarWeek; set { Load().CalendarWeek = value; Save(); } }
     public static bool CalendarEveryone { get => Load().CalendarEveryone; set { Load().CalendarEveryone = value; Save(); } }
+    /// <summary>The search palette's workspace chips (empty: every workspace), kept on this device like web's noteapp.searchWsFilter.</summary>
+    public static IReadOnlyList<string> SearchWorkspaces { get => Load().SearchWorkspaces; set { Load().SearchWorkspaces = value.ToList(); Save(); } }
     public static IReadOnlyList<string> CalendarTags { get => Load().CalendarTags; set { Load().CalendarTags = value.ToList(); Save(); } }
     public static string? CalendarTeam { get => Load().CalendarTeam; set { Load().CalendarTeam = value; Save(); } }
     public static int CalendarStatus { get => Load().CalendarStatus; set { Load().CalendarStatus = value; Save(); } }

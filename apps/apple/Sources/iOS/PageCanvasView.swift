@@ -1768,9 +1768,78 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoKey))
         let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoKey))
         for c in [undo, redo] { c.wantsPriorityOverSystemBehavior = true }
-        return [undo, redo,
-                UIKeyCommand(input: "d", modifierFlags: .command, action: #selector(duplicateSelected)),
-                UIKeyCommand(input: UIKeyCommand.inputDelete, modifierFlags: [], action: #selector(deleteSelected))]
+        var all = [undo, redo,
+                   UIKeyCommand(input: "d", modifierFlags: .command, action: #selector(duplicateSelected)),
+                   UIKeyCommand(input: UIKeyCommand.inputDelete, modifierFlags: [], action: #selector(deleteSelectedKey))]
+        // A box selected as a whole (the web's `onBoxKey`, as the Mac's `keyDown`): Backspace deletes it too, Return edits
+        // it, Tab and Shift+Tab select the next or previous box, the arrows nudge it and Escape lets it go. Only while a
+        // box is selected and none is edited: a box being typed in sits below the page in the responder chain, and these
+        // must never take its keys.
+        if selected != nil, editing == nil {
+            var box = [UIKeyCommand(input: "\u{8}", modifierFlags: [], action: #selector(deleteSelectedKey)),
+                       UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(editSelected)),
+                       UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(dropSelected)),
+                       UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(selectNextBox)),
+                       UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(selectPreviousBox))]
+            // Phones stack the boxes: nothing to nudge (the web's `!isMobile`).
+            if !stacked {
+                for input in [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow] {
+                    box.append(UIKeyCommand(input: input, modifierFlags: [], action: #selector(nudgeSelected(_:))))
+                    box.append(UIKeyCommand(input: input, modifierFlags: .shift, action: #selector(nudgeSelected(_:))))
+                }
+            }
+            // Before the system's own use of Tab and the arrows (keyboard focus).
+            for c in box { c.wantsPriorityOverSystemBehavior = true }
+            all += box
+        }
+        return all
+    }
+
+    /// The boxes where they are drawn, for reading order (top to bottom, then left to right).
+    private var boxSpots: [SelectedBoxKeys.Spot] {
+        boxes.enumerated().map { i, b in
+            // Phones draw the boxes one under the other in their own order.
+            SelectedBoxKeys.Spot(id: b.id, x: stacked ? 0 : b.x, y: stacked ? Double(i) : Double(drawnY[b.id] ?? CGFloat(b.y)))
+        }
+    }
+
+    /// Return on a selected box: edit it again, the caret at the end (the web's Enter).
+    @objc private func editSelected() {
+        guard editing == nil, let id = selected, let view = boxViews[id] else { return }
+        guard writeHost != nil else { return }
+        beginEditing(view, at: nil)
+    }
+
+    /// Escape lets the selected box go.
+    @objc private func dropSelected() {
+        if selected != nil, editing == nil { select(nil) }
+    }
+
+    @objc private func selectNextBox() { selectAdjacent(back: false) }
+    @objc private func selectPreviousBox() { selectAdjacent(back: true) }
+
+    private func selectAdjacent(back: Bool) {
+        guard editing == nil, let id = selected, let next = SelectedBoxKeys.adjacent(to: id, in: boxSpots, back: back) else { return }
+        select(next)
+    }
+
+    /// The arrows move the selected box 10 pt (Shift: 1 pt; on a ruled page up and down go a whole line), as the web's nudge.
+    @objc private func nudgeSelected(_ command: UIKeyCommand) {
+        guard writeHost != nil, !stacked, editing == nil, let id = selected, let b = boxes.first(where: { $0.id == id }) else { return }
+        let arrow: SelectedBoxKeys.Arrow
+        switch command.input {
+        case UIKeyCommand.inputLeftArrow: arrow = .left
+        case UIKeyCommand.inputRightArrow: arrow = .right
+        case UIKeyCommand.inputUpArrow: arrow = .up
+        case UIKeyCommand.inputDownArrow: arrow = .down
+        default: return
+        }
+        let ruled = settings?.rules == "lines" || settings?.rules == "grid"
+        let to = SelectedBoxKeys.nudged(x: b.x, y: b.y, arrow: arrow, fine: command.modifierFlags.contains(.shift), ruled: ruled, unit: RuleSnap.unit)
+        geometry.moveBox(id, x: to.x, y: to.y)
+        geometry.commit(id)
+        boxes = geometry.apply(to: pageBoxes)
+        relayout()
     }
 
     // MARK: Selected box
@@ -1816,7 +1885,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let canWrite = has && writeHost != nil
         switch action {
         case #selector(copy(_:)): return has
-        case #selector(cut(_:)), #selector(delete(_:)), #selector(duplicateSelected), #selector(deleteSelected): return canWrite
+        case #selector(cut(_:)), #selector(delete(_:)), #selector(duplicateSelected), #selector(deleteSelected), #selector(deleteSelectedKey): return canWrite
         case #selector(paste(_:)): return canWrite && BoxClipboard.canPaste
         case #selector(undo(_:)): return EditorFocus.shared.canUndo
         case #selector(redo(_:)): return EditorFocus.shared.canRedo
@@ -1846,10 +1915,21 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     override func delete(_ sender: Any?) { deleteSelected() }
 
-    @objc fileprivate func deleteSelected() {
+    @objc fileprivate func deleteSelected() { removeSelected(thenNext: false) }
+
+    /// Delete or Backspace on a selected box: the web then selects the next box (else the previous one), so the keys go on.
+    @objc private func deleteSelectedKey() { removeSelected(thenNext: true) }
+
+    private func removeSelected(thenNext: Bool) {
         guard let host = writeHost, !selectedIds.isEmpty else { return }
+        let spots = boxSpots
+        let next = !thenNext ? nil : selected.flatMap { SelectedBoxKeys.adjacent(to: $0, in: spots, back: false) ?? SelectedBoxKeys.adjacent(to: $0, in: spots, back: true) }
         BoxActions.delete(selectedIds, host: host) { [weak self] problem, taskIds in
-            if let problem { self?.notify?(problem) } else { self?.select(nil); BoxActions.sayDeleted(taskIds, phone: self?.stacked == true, fallback: self?.notify) }
+            guard let self else { return }
+            if let problem { self.notify?(problem); return }
+            self.select(nil)
+            BoxActions.sayDeleted(taskIds, phone: self.stacked, fallback: self.notify)
+            if let next, self.boxViews[next] != nil { self.select(next) }
         }
     }
 
@@ -2442,6 +2522,43 @@ extension UIResponder {
     }
 
     @objc private func nvCaptureFirst() { UIResponder.nvFound = self }
+}
+
+// MARK: Find in page (PageFind.swift)
+
+extension PageScrollView {
+    /// Every match of `query` (case and accents ignored) in the boxes, in reading order (top to bottom, then left to right, as
+    /// drawn); each box draws its own. Nothing when this canvas is not on screen.
+    func findAll(_ query: String) -> [PageFind.Match] {
+        let shown = window != nil
+        let order = boxViews.sorted { a, b in
+            let fa = a.value.frame, fb = b.value.frame
+            return fa.minY != fb.minY ? fa.minY < fb.minY : fa.minX < fb.minX
+        }
+        var out: [PageFind.Match] = []
+        for (id, view) in order {
+            let ranges = shown && view.superview != nil ? FindRules.ranges(of: query, in: view.shownText) : []
+            view.findMatches = ranges
+            view.findCurrent = nil
+            out += ranges.map { PageFind.Match(box: id, range: $0) }
+        }
+        return out
+    }
+
+    /// Mark `match` as the current one and scroll it into view.
+    func showFind(_ match: PageFind.Match?) {
+        for (id, view) in boxViews { view.findCurrent = id == match?.box ? match?.range : nil }
+        guard let match else { return }
+        reveal(boxId: match.box, offset: match.range.location, caret: false, onlyIfHidden: true)
+    }
+
+    /// The find bar closed: no highlights left.
+    func clearFind() {
+        for view in boxViews.values {
+            view.findMatches = []
+            view.findCurrent = nil
+        }
+    }
 }
 
 // MARK: Pictures (docs/design/images.md phase B)
