@@ -46,7 +46,7 @@ on:
       run_ui_tests:
         description: 'Run the slow FlaUI UI tests (windows-uitest, needs the notivelo-win-ui runner). Always on with store_package (release gate)'
         type: boolean
-        default: false # no notivelo-win-ui runner today: a default dispatch must not queue a job nobody picks up
+        default: false # no notivelo-win-ui runner today (and the UI jobs are skipped unless repo variable NV_WIN_UI_RUNNER is true)
   workflow_call:
 
 permissions:
@@ -637,8 +637,11 @@ jobs:
     name: windows UI tests (FlaUI, offline mode)
     # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default off) or for the
     # Store-submission build (store_package=true), whose windows-store job needs this one. docs/ci/test-policy.md.
+    # Also needs repo variable NV_WIN_UI_RUNNER=true (set while a runner carries the notivelo-win-ui label, removed with it):
+    # without it the job is skipped instead of waiting in the queue for a runner that does not exist.
+    # Skipped on a store_package run, it also skips windows-store (which needs it): no Store package without the UI tests.
     if: >-
-      ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
+      ${{ vars.NV_WIN_UI_RUNNER == 'true' && github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
     # The Windows runner PC, the runner in the logged-in session (notivelo-win-ui). The Shift-selection and clipboard failures seen on real PCs came from
     # NumLock (Windows drops a held Shift around arrow keys sent without the extended flag); Keys.cs sends the flag. Ctrl+Alt+N still fails where
     # another Notivelo holds the hotkey. See docs/ci/self-hosted-rewrite.md.
@@ -773,7 +776,9 @@ jobs:
     name: windows Store screenshots (1920x1000, hybrid, sample data)
     # Manual only (notivelo-win-ui = the Windows runner PC in a logged-in session; docs/ci/self-hosted-rewrite.md): a workflow_call from
     # anything but a dispatch never reaches it.
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_shots }}
+    # Also needs repo variable NV_WIN_UI_RUNNER=true (set while a runner carries the notivelo-win-ui label, removed with it):
+    # without it the job is skipped instead of waiting in the queue for a runner that does not exist.
+    if: ${{ vars.NV_WIN_UI_RUNNER == 'true' && github.event_name == 'workflow_dispatch' && inputs.store_shots }}
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 60
     env:

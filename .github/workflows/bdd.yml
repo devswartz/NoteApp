@@ -191,7 +191,9 @@ jobs:
     # Manual only: notivelo-win-ui is the Windows runner PC in a logged-in session (docs/ci/self-hosted-rewrite.md). A workflow_call reaches
     # it only when the caller itself was dispatched; nothing automatic waits on it (summary runs with always()).
     # Only when `windows` is named: `all` (the default) leaves it out, so a default dispatch never queues on a missing runner.
-    if: ${{ github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.platforms), ',windows,') }}
+    # Also needs repo variable NV_WIN_UI_RUNNER=true (set while a runner carries the notivelo-win-ui label, removed with it):
+    # without it the job is skipped instead of waiting in the queue for a runner that does not exist.
+    if: ${{ vars.NV_WIN_UI_RUNNER == 'true' && github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.platforms), ',windows,') }}
     # FlaUI needs an interactive desktop: the runner labelled notivelo-win-ui runs in a logged-in session (not a service).
     # Modifier/hotkey input failed on the development PC: docs/ci/self-hosted-rewrite.md.
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
