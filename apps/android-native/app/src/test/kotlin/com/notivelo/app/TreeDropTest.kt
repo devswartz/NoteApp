@@ -85,6 +85,53 @@ class TreeDropTest {
         assertNull(dropSection("s1", "s2", DropZone.Into))
     }
 
+    private fun mark(dragKind: NodeKind, drag: String, targetKind: NodeKind, target: String, zone: DropZone, upperHalf: Boolean = true) =
+        TreeDrop.accepted(index, dragKind, drag, targetKind, target, zone, upperHalf)
+
+    @Test fun `a refused drop gets no mark`() {
+        // Into itself or its own subtree, past three levels.
+        assertNull(mark(NodeKind.Section, "s1", NodeKind.Section, "s3", DropZone.Into))
+        assertNull(mark(NodeKind.Section, "s1", NodeKind.Section, "s4", DropZone.Before))
+        assertNull(mark(NodeKind.Section, "s1", NodeKind.Section, "s1", DropZone.Into))
+        assertNull(mark(NodeKind.Page, "p1", NodeKind.Page, "p1", DropZone.Before))
+        // s4 is on the third level and s1 has two levels under it: neither inside s4 nor beside it.
+        assertNull(mark(NodeKind.Section, "s1", NodeKind.Section, "s4", DropZone.Into, upperHalf = false))
+    }
+
+    @Test fun `a section that cannot nest under the one it is over goes beside it`() {
+        // s1 (height 3) cannot go under s2, but before or after it is fine.
+        assertEquals(DropZone.Before, mark(NodeKind.Section, "s1", NodeKind.Section, "s2", DropZone.Into, upperHalf = true))
+        assertEquals(DropZone.After, mark(NodeKind.Section, "s1", NodeKind.Section, "s2", DropZone.Into, upperHalf = false))
+        // s4 is on the third level: s5 cannot go inside it, and beside it is a third-level place, which is fine.
+        assertEquals(DropZone.After, mark(NodeKind.Section, "s5", NodeKind.Section, "s4", DropZone.Into, upperHalf = false))
+    }
+
+    @Test fun `an accepted drop keeps its mark, also where it changes nothing`() {
+        assertEquals(DropZone.Into, mark(NodeKind.Section, "s5", NodeKind.Section, "s2", DropZone.Into))
+        assertEquals(DropZone.After, mark(NodeKind.Page, "p1", NodeKind.Page, "p4", DropZone.After))
+        assertEquals(DropZone.Before, mark(NodeKind.Page, "p2", NodeKind.Page, "p3", DropZone.Before))
+        assertNull(dropPage("p2", "p3", DropZone.Before))
+    }
+
+    @Test fun `the drag shows no mark over a row that refuses it and drops nothing there`() {
+        val drag = TreeDragState()
+        drag.index = index
+        var moved: TreeMove? = null
+        drag.onMove = { moved = it }
+        drag.register(NodeKind.Section, "s1", Rect(0f, 0f, 100f, 40f))
+        drag.register(NodeKind.Section, "s3", Rect(0f, 40f, 100f, 80f))
+        drag.register(NodeKind.Section, "s2", Rect(0f, 80f, 100f, 120f))
+        drag.start(NodeKind.Section, "s1", 20f)
+        drag.move(40f)
+        assertNull("its own subsection", drag.hit)
+        drag.move(30f)
+        assertEquals("the middle of s2, upper half", DropZone.Before, drag.hit?.zone)
+        drag.move(20f)
+        assertEquals(DropZone.After, drag.hit?.zone)
+        drag.end { }
+        assertEquals(TreeMove.Section("s1", "nb", null, 1), moved)
+    }
+
     @Test fun `the highlight is cleared when the dragged row leaves the tree`() {
         val drag = TreeDragState()
         drag.register(NodeKind.Page, "p1", Rect(0f, 0f, 100f, 20f))

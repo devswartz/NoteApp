@@ -93,7 +93,66 @@ extension Shell {
         return true
     }
 
+    /// Where the drop mark goes while `payload` is dragged over `target`: `raw` (the band under the pointer), before or after
+    /// the row instead for a section that cannot nest under it, or nil when `dropped` would refuse the drop (`DropAccept`).
+    func dropPlace(_ payload: String, on target: DropTarget, raw: DropPlace, upperHalf: Bool, _ session: SessionModel) -> DropPlace? {
+        let parts = payload.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        let drag: DropAccept.Drag
+        switch parts[0] {
+        case "page", "pages": drag = .page
+        case "section": drag = .section
+        default: return nil
+        }
+        let ids = parts[0] == "pages" ? parts[1].split(separator: ",").map(String.init) : [parts[1]]
+        guard let first = ids.first else { return nil }
+        let tree = session.tree
+        let over: DropAccept.Over
+        var same = false, alreadyThere = false, nestsInside = true, nestsBeside = true
+        switch target {
+        case .favourites, .favourite:
+            over = .favourite
+        case let .page(id):
+            over = .page
+            same = drag == .page && ids.contains(id)
+        case let .section(id):
+            over = .section
+            if drag == .page {
+                let moving = Set(ids)
+                alreadyThere = tree?.pages.filter { moving.contains($0.id) }.allSatisfy { $0.sectionId == id } ?? false
+            } else if let tree {
+                same = first == id
+                nestsInside = SectionRules.canNest(first, under: id, tree)
+                nestsBeside = SectionRules.canNest(first, under: tree.sections.first { $0.id == id }?.parentId, tree)
+            }
+        case .notebook:
+            over = .notebook
+        }
+        let canEdit = session.canEditTree && !session.preview && tree != nil
+        switch DropAccept.verdict(drag: drag, over: over, inside: raw == .inside, same: same, canEditTree: canEdit,
+                                  alreadyThere: alreadyThere, nestsInside: nestsInside, nestsBeside: nestsBeside) {
+        case .here: return raw
+        case .beside: return upperHalf ? .before : .after
+        case .refused: return nil
+        }
+    }
+
     #if os(macOS)
+    /// Called as a row's drag starts: remembers what is dragged until the mouse button is up (SwiftUI's drop delegate cannot
+    /// read the payload while the drag is only over a row), so the rows can refuse it before it is let go.
+    func watchDrag(_ payload: String) {
+        liveDragWatch?.cancel()
+        liveDrag = payload
+        liveDragWatch = _Concurrency.Task { @MainActor [weak self] in
+            while !_Concurrency.Task.isCancelled && NSEvent.pressedMouseButtons != 0 {
+                try? await _Concurrency.Task.sleep(for: .milliseconds(50))
+            }
+            // The drop is performed a moment after the button is up: it still asks with the payload.
+            try? await _Concurrency.Task.sleep(for: .milliseconds(250))
+            if !_Concurrency.Task.isCancelled { self?.liveDrag = nil }
+        }
+    }
+
     /// Called as a page row's drag starts. SwiftUI says nothing about how a drag ends, so this watches the mouse button: the
     /// drag shows once the pointer has moved (not while it is still starting: the Favourites group appearing pushes the rows
     /// down) and is over when the button is up.
@@ -152,7 +211,22 @@ struct TreeDnD: ViewModifier {
     #if os(macOS)
     private func pageDragProvider(_ payload: String) -> NSItemProvider {
         shell.watchPageDrag()
+        shell.watchDrag(payload)
         return NSItemProvider(object: payload as NSString)
+    }
+
+    /// A section row's drag (`onDrag`, not `draggable`: its closure runs as the drag starts, which says what is dragged).
+    private func sectionDragProvider(_ payload: String) -> NSItemProvider {
+        shell.watchDrag(payload)
+        return NSItemProvider(object: payload as NSString)
+    }
+
+    /// The place a drop on this row would take, nil when the row refuses what is dragged. A drag that did not start on a
+    /// sidebar row (nothing known about it) keeps the band under the pointer; `dropped` sorts it out.
+    private func accept(_ raw: DropPlace, upperHalf: Bool) -> DropPlace? {
+        guard let target else { return nil }
+        guard let live = shell.liveDrag else { return raw }
+        return shell.dropPlace(live, on: target, raw: raw, upperHalf: upperHalf, session)
     }
     #endif
 
@@ -166,14 +240,14 @@ struct TreeDnD: ViewModifier {
                 } else if drag.hasPrefix("page:") {
                     content.onDrag { pageDragProvider(drag) }
                 } else {
-                    content.draggable(drag)
+                    content.onDrag { sectionDragProvider(drag) }
                 }
             } else {
                 content
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .onDrop(of: [.utf8PlainText, .plainText], delegate: TreeDropDelegate(target: target, zones: zones, height: height, place: $place) { item, at in
+        .onDrop(of: [.utf8PlainText, .plainText], delegate: TreeDropDelegate(target: target, zones: zones, height: height, place: $place, accept: accept) { item, at in
             guard let target else { return }
             _ = shell.dropped([item], on: target, place: at, session)
         })
@@ -209,20 +283,28 @@ private struct TreeDropDelegate: DropDelegate {
     let zones: DropZones
     let height: CGFloat
     @Binding var place: DropPlace?
+    /// The place a drop in this band takes (second argument: the pointer is over the row's upper half), nil when refused.
+    let accept: (DropPlace, Bool) -> DropPlace?
     let perform: (String, DropPlace) -> Void
 
+    private func accepted(_ info: DropInfo) -> DropPlace? {
+        accept(zones.place(info.location.y, height: height), info.location.y < height / 2)
+    }
+
     func validateDrop(info: DropInfo) -> Bool { target != nil && info.hasItemsConforming(to: [.utf8PlainText, .plainText]) }
-    func dropEntered(info: DropInfo) { place = zones.place(info.location.y, height: height) }
+    func dropEntered(info: DropInfo) { place = accepted(info) }
+    /// A row that would refuse the drop shows no mark and the "not allowed" pointer (treeDnd.ts: `dropEffect = 'none'`).
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        place = zones.place(info.location.y, height: height)
-        return DropProposal(operation: .move)
+        let at = accepted(info)
+        place = at
+        return DropProposal(operation: at == nil ? .forbidden : .move)
     }
     func dropExited(info: DropInfo) { place = nil }
 
     func performDrop(info: DropInfo) -> Bool {
-        let at = zones.place(info.location.y, height: height)
+        let at = accepted(info)
         place = nil
-        guard let provider = info.itemProviders(for: [.utf8PlainText, .plainText]).first else { return false }
+        guard let at, let provider = info.itemProviders(for: [.utf8PlainText, .plainText]).first else { return false }
         _ = provider.loadObject(ofClass: NSString.self) { obj, _ in
             guard let s = (obj as? NSString).map({ String($0) }) else { return }
             DispatchQueue.main.async { perform(s, at) }
