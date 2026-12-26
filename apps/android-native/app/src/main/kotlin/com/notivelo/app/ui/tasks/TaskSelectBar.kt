@@ -216,7 +216,7 @@ class TaskBarOps(private val actions: ShellActions, private val on: Boolean, val
     fun detach() = actions.taskModel.detach(ids)
 
     /** The More menu's three (the web's BulkActions): on [mine], the picked tasks the user may change. */
-    fun subtaskOf(mine: List<String>, parentId: String) = actions.taskModel.makeSubtasks(mine, parentId)
+    fun subtaskOf(mine: List<String>, parentId: String) = actions.taskModel.makeSubtasksOf(mine, parentId)
 
     fun promote(mine: List<String>) = actions.taskModel.promote(mine)
 
