@@ -18,6 +18,8 @@ data class MembersState(
     val sent: Int = 0,
     /** The last failure was `core_reauth_required`: the screen offers "Sign in again" (with the identity core) under [error]. */
     val reauth: Boolean = false,
+    /** What an invite can carry besides the role (the workspace's Teams, the notebooks you manage); null or both empty: no pickers. */
+    val extras: com.notivelo.core.InviteExtras? = null,
 )
 
 /**

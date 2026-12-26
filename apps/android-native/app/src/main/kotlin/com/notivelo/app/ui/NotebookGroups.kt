@@ -47,7 +47,7 @@ fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) ->
             Modifier.widthIn(min = 260.dp).height(40.dp).tappable { collapsed[g.workspace.id] = !shut }.padding(start = 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WorkspaceLogo(g.workspace.name, 18.dp, 5.dp, 10f)
+            WorkspaceIcon(g.workspace.id, 20.dp)
             Spacer(Modifier.width(9.dp))
             WText(g.workspace.name.uppercase(), 11.5f, p.textMuted, weight = 600, tracking = 0.04f)
             Spacer(Modifier.width(6.dp))

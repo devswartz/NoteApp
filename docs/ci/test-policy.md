@@ -27,23 +27,17 @@ Then: **TestFlight is the dev-testing loop and must stay fast**, so a TestFlight
   TestFlight runs `checks` is skipped, so `apple` starts at once. Runs of one ref queue in the concurrency group
   `apple-native-<ref>`. In `apple-release.yml` `checks` and `build` are serial too (`needs`), inside the `apple-release`
   concurrency group. For UI checks *and* a TestFlight upload of one commit, dispatch twice; the group queues the runs.
-- **Since `rewrite/ci-self-hosted` (2026-12-15) every job is self-hosted** (docs/ci/self-hosted-rewrite.md): Linux on
-  `notivelo-linux` (no `NV_RUNNER_LINUX` variable any more), Apple on the build Mac (Xcode 26.3), Windows on the Windows runner PC only and
-  only through `workflow_dispatch`/`workflow_call` (no push or pull request). The two notes below describe the state before.
-- Self-hosted runners: unchanged. `windows` (x64) and `windows-core` run on `[self-hosted, Windows, notivelo-win]` only for
-  `push`, `workflow_dispatch` and pull requests from branches of this repo; fork PRs get `windows-latest`; no
-  `pull_request_target`. The UI tests stay GitHub-hosted (`windows-latest`, hosted Ubuntu emulator, `xcode-27`).
-  `apple-checks.yml` has only `workflow_call` (no `pull_request`), on the hosted `xcode-27` label.
-- **Hosted-minute budget (2026-12-14, before the repo goes private; docs/ci/apple-core-prebuilt.md)**: feature-branch
-  pushes (`rewrite/*` other than `rewrite/native`) no longer start hosted macOS or the hosted Windows packaging:
-  `apple-native.yml` builds on such a push only if the head commit message has **`[apple]`** or `[testflight]`; `windows.yml`
-  builds x64 only (self-hosted), arm64 + installers only on `rewrite/native`, manual runs, PRs into `main` and pushes with
-  **`[packages]`** or `[testflight]`; `windows-core.yml`'s hosted `windows-package` only on `main`, `rewrite/native`, manual runs
-  and PRs into `main`; `licences.yml` on feature-branch pushes only when a self-hosted Linux runner exists (`NV_RUNNER_LINUX`).
-  Pull requests start `rust`, `windows-core`, `android-core` and `licences` only when they touch those workflows' paths.
-  A plain push to a ref cancels that ref's older `apple-native` run, even a running one (TestFlight and manual runs are in
-  their own groups and are never cancelled by a push). The Rust core for Apple is built once per key (`apple-core.yml`)
-  and downloaded by every Apple build.
+- **Every job is self-hosted** (since 2026-12-15, docs/ci/self-hosted-rewrite.md): Linux on `notivelo-linux`, Apple on
+  the self-hosted Macs (Xcode 26.3), Windows builds on the Windows runner PC, and the UI tests on the self-hosted Mac, the
+  Linux `kvm` runner and `notivelo-win-ui` (only while repository variable `NV_WIN_UI_RUNNER` is `true`). One exception:
+  `ci.yml`'s `changes` job goes to `ubuntu-latest` if repository variable `NV_CHANGES_HOSTED` is `true` (unset). No
+  `pull_request_target`.
+- **Triggers that keep runs few**: `windows.yml` and `windows-core.yml` run only through `workflow_dispatch`/`workflow_call`
+  (no push or pull request). `apple-native.yml` builds on a push to `rewrite/native`, and on a push to another `rewrite/*`
+  branch only if the head commit message has **`[apple]`** or `[testflight]`. Pull requests start `rust`, `android-core`
+  and `licences` only when they touch those workflows' paths. A plain push to a ref cancels that ref's older
+  `apple-native` run, even a running one (TestFlight and manual runs are in their own groups and are never cancelled by a
+  push). The Rust core for Apple is built once per key (`apple-core.yml`) and downloaded by every Apple build.
 
 ## Per workflow and job
 
@@ -56,8 +50,8 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 |---|---|---|---|---|---|
 | `apple-native.yml` | `checks` → `apple-checks.yml` (XCUITests incl. scroll test; with `looks`: Mac screenshots, look side-by-sides, iPad typing shots; 30–115 min) | never | **never** (was: always, and gated the upload) | if `run_ui_tests` (default on) and `testflight` off; `looks` (default on) adds the screenshots | – (the store gate is `apple-release.yml`) |
 | | `apple` (Swift unit tests as a macOS bundle, iPad/iPhone + Mac build over the prebuilt core; TestFlight upload, only if all of that passed) | `rewrite/native`; other branches only with `[apple]` (PRs: none, push only) | runs at once and uploads; **no gate** (was: `needs: checks`, skipped unless it passed) | runs after `checks` whatever its result (ordering only); uploads only with `testflight` | – |
-| `windows.yml` | `windows` (x64 self-hosted / arm64 hosted: build, unit tests, portable, MSIX) | x64 always; arm64 on `rewrite/native`, PRs into `main`, `[packages]` | runs (it is a push) | runs (not with `store_package`/`store_shots`) | – |
-| | `windows-installer` (installers, test-signed MSIX, smoke test) | as arm64 | as `windows` | as `windows` | – |
+| `windows.yml` | `windows` (x64 and arm64, both on the Windows runner PC: build, unit tests on x64, portable, MSIX) | never | never | runs (not with `store_package`/`store_shots`/one UI test class) | – |
+| | `windows-installer` (installers, test-signed MSIX, smoke test) | never | never | as `windows` | – |
 | | `windows-uitest` (FlaUI UI tests + LookShots) | never | **never** (was: always) | if `run_ui_tests` (default **off**), with `ui_tests_only` = one test class or `all` | always with `store_package=true` |
 | | `bdd` (calls `bdd.yml`, platforms `windows`) | never | never | `store_package=true` only | gate of `windows-store` |
 | | `windows-store` (Store-submission package) | never | never | `store_package=true` only | `needs: [windows-uitest, bdd]`: not built unless the UI tests and the BDD scenarios passed |

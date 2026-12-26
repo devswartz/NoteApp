@@ -37,9 +37,11 @@ internal sealed partial class CoreNotesSource
     {
         try
         {
-            var r = await _session.CallAsync(c => c.PasteTaskClip(clip, to));
+            // the workspace in hand: where tasks copied in another account are made anew when there is no page (the Tasks view)
+            var ws = _wsId;
+            var r = await _session.CallAsync(c => c.PasteTaskClipIn(clip, to, ws));
             await AfterTaskChange(r.Result, null);
-            var kind = r.Kind switch { N.TaskPasteKind.Moved => "moved", N.TaskPasteKind.Duplicated => "duplicated", N.TaskPasteKind.Detached => "detached", _ => "linked" };
+            var kind = r.Kind switch { N.TaskPasteKind.Moved => "moved", N.TaskPasteKind.Duplicated => "duplicated", N.TaskPasteKind.Detached => "detached", N.TaskPasteKind.Recreated => "recreated", _ => "linked" };
             return new TaskOutcome(null, r.Result.Undo, r.Result.Queued, r.Result.Changes, kind, r.TaskIds);
         }
         catch (Exception e) { return Failed(e); }
@@ -48,6 +50,21 @@ internal sealed partial class CoreNotesSource
     public Task<TaskOutcome> MoveTasks(IReadOnlyList<string> ids, N.TaskPlace to) => Change(c => c.MoveTasks(ids.ToArray(), to));
 
     public Task<TaskOutcome> DetachTasks(IReadOnlyList<string> ids) => Change(c => c.DetachTasks(ids.ToArray()));
+
+    public async Task<TaskOutcome> MoveTasksToWorkspace(IReadOnlyList<string> ids, string workspaceId)
+    {
+        try
+        {
+            var r = await _session.CallAsync(c => c.MoveTasksToWorkspace(ids.ToArray(), workspaceId));
+            await AfterTaskChange(r, null);
+            return new TaskOutcome(null, r.Undo, r.Queued, r.Changes, Ids: BulkRules.MovedTops(ids, r.Tasks.Select(t => (t.Id, t.ParentId))));
+        }
+        catch (Exception e)
+        {
+            await AfterTaskChange(null, null);
+            return Failed(e);
+        }
+    }
 
     public Task<TaskOutcome> BulkTasks(IReadOnlyList<string> ids, N.TaskBulkAction action) => Change(c => c.BulkTasks(ids.ToArray(), action));
 

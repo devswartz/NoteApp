@@ -60,7 +60,7 @@ struct WorkspaceGeneralSettings: View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .bottom, spacing: 10) {
-                    LetterTile(letter: ws?.name ?? "W", fill: AnyShapeStyle(p.accentSolid.color), size: 40, radius: 10, fontSize: 18)
+                    if let id = ws?.id { WorkspaceIcon(id, 40, p) } else { WorkspaceIcon(icon: nil, color: nil, 40, p) }
                     DialogField(label: "Workspace name", placeholder: "Workspace name", text: $name, focused: $focused) { if admin && changed { rename() } }
                         .disabled(!admin).opacity(admin ? 1 : 0.7)
                     if admin { DialogButton(title: "Rename", style: .primary, enabled: changed && !busy) { rename() } }
@@ -73,6 +73,7 @@ struct WorkspaceGeneralSettings: View {
         }
         .onAppear { name = ws?.name ?? "" }
         .onChange(of: ws?.name) { _, new in name = new ?? "" }
+        WorkspaceIconSettings(workspace: ws, admin: admin)
         WorkspaceBackupCard(admin: admin)
         if phone {
             // The iPhone has no ribbon (Import > From OneNote…), so Settings carries the entry to the web importer.

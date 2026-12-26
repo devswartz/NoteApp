@@ -187,4 +187,15 @@ public class Left9RulesTests
         Assert.Null(Left9Rules.KeepSection("p1", "p1", "app", "app"));       // reordered in its section
         Assert.Null(Left9Rules.KeepSection("p1", "p1", null, "archive"));
     }
+
+    // "Move to…" and a move of several picked pages hold the section too (ShellHost.KeepSectionOf), not only a drag.
+    [Fact]
+    public void The_panes_stay_when_the_open_page_is_one_of_several_moved()
+    {
+        Assert.Equal("app", Left9Rules.KeepSection(new[] { "p0", "p1" }, "p1", "app", "archive"));
+        Assert.Equal("app", Left9Rules.KeepSection(new[] { "p1" }, "p1", "app", "archive"));
+        Assert.Null(Left9Rules.KeepSection(new[] { "p0", "p2" }, "p1", "app", "archive"));   // the open page stays where it is
+        Assert.Null(Left9Rules.KeepSection(new[] { "p1" }, null, "app", "archive"));           // no page open
+        Assert.Null(Left9Rules.KeepSection(new[] { "p0", "p1" }, "p1", "app", "app"));
+    }
 }

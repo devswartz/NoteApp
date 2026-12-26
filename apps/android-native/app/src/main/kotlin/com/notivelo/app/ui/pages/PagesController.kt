@@ -333,7 +333,7 @@ class PagesController(
         if (state.value.pages.selecting) return endPageSelection()
         // Only pages you can move are picked: a viewer's "Select pages" starts with nothing picked.
         val first = pageId?.takeIf { state.value.canEditPage(it) }
-        pages { it.cleared().copy(selecting = true, selectedPages = listOfNotNull(first)) }
+        pages { it.cleared().copy(selecting = true, selectedPages = listOfNotNull(first), pickAnchor = first) }
     }
 
     override fun pickPage(id: String) {
@@ -342,10 +342,25 @@ class PagesController(
             state.update { it.copy(notice = it.viewOnlyNotice(id) ?: "You can only view this page.") }
             return
         }
-        pages { it.copy(selectedPages = PageSelectRules.toggle(it.selectedPages, id)) }
+        pages { it.copy(selectedPages = PageSelectRules.toggle(it.selectedPages, id), pickAnchor = id) }
     }
 
-    override fun endPageSelection() = pages { it.copy(selecting = false, selectedPages = emptyList(), dialog = if (it.dialog is TreeDialog.MovePages && !it.busy) null else it.dialog) }
+    override fun clickPages(id: String, range: Boolean, visible: List<String>) {
+        val s = state.value
+        if (s.pages.busy) return
+        if (!s.canEditPage(id)) {
+            state.update { it.copy(notice = it.viewOnlyNotice(id) ?: "You can only view this page.") }
+            return
+        }
+        val cur = s.pages
+        val anchor = if (range) cur.pickAnchor ?: s.pageId ?: id else id
+        val next = if (range) PageSelectRules.range(cur.pickAnchor, id, s.pageId, visible) else PageSelectRules.clickToggle(cur.selectedPages, id, s.pageId)
+        // Only pages you can move are picked.
+        val ids = next.filter { s.canEditPage(it) }
+        pages { (if (it.selecting) it else it.cleared()).copy(selecting = true, selectedPages = ids, pickAnchor = anchor) }
+    }
+
+    override fun endPageSelection() = pages { it.copy(selecting = false, selectedPages = emptyList(), pickAnchor = null, dialog = if (it.dialog is TreeDialog.MovePages && !it.busy) null else it.dialog) }
 
     override fun movePages(ids: List<String>, sectionId: String) {
         val index = index() ?: return

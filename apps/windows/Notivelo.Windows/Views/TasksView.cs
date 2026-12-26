@@ -42,7 +42,7 @@ internal sealed partial class TasksView : ThemedControl
         sub.Margin = new Thickness(0, 4, 0, 20);
         root.Children.Add(sub);
         // the workspace filter (design §5): All, or pick several; shown with two workspaces or more
-        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, SetWorkspaces, B, "tasks-ws") is { } chips)
+        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, SetWorkspaces, B, "tasks-ws", _source.WorkspaceLooks) is { } chips)
         {
             chips.Margin = new Thickness(0, -6, 0, 18);
             root.Children.Add(chips);
@@ -182,6 +182,9 @@ internal sealed partial class TasksView : ThemedControl
 
     private UIElement Row(TaskItem t)
     {
+        // ticked a moment ago: the row stays where it was, finished and dimmed, until it leaves the list (the web's .task-row.is-lingering)
+        var lingers = !t.Done && _lingering.Contains(t.Id);
+        t = LingerRules.Drawn(t, _lingering);
         var normal = new SolidColorBrush(Colors.Transparent);
         var picked = _sel.Contains(t.Id);
         var selecting = _sel.Active;
@@ -276,6 +279,7 @@ internal sealed partial class TasksView : ThemedControl
         Grid.SetColumn(open, o + 3);
         row.Children.Add(open);
         AddGrip(row, t);
+        if (lingers) row.Opacity = LingerRules.Opacity;
         return NoteTasks.IsCut(t.Id) ? CutRow(row) : row;
     }
 }

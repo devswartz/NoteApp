@@ -135,11 +135,31 @@ interface AccountActions {
     fun setFeedbackDraft(text: String) {}
     fun sendFeedback(appVersion: String) {}
 
+    /** Request access to a notebook: whether the server knows it, the ask dialog (for a page that can't be shown), and the request a notification opens. */
+    fun checkAccessRequests() {}
+    fun openRequestAccess(pageId: String) {}
+    fun closeRequestAccess() {}
+    fun setRequestAccessRole(index: Int) {}
+    fun setRequestAccessMessage(text: String) {}
+    fun sendRequestAccess() {}
+    fun withdrawAccessRequest(id: String) {}
+    fun openAccessRequest(id: String) {}
+    fun closeAccessRequest() {}
+    fun setAccessRequestRole(index: Int) {}
+    fun decideAccessRequest(approve: Boolean) {}
+
     /** Admin stats: ask whether this user runs the server (when Settings opens; the section shows only then), read the numbers. */
     fun checkServerAdmin() {}
     fun loadAdminStats() {}
     fun createWorkspace(name: String) {}
     fun renameWorkspace(workspaceId: String, name: String) {}
+    /** Workspace icon, colour and order (ui/workspace/WorkspaceIconPicker.kt, Settings > Workspaces). */
+    fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?) {}
+    fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {}
+    fun moveWorkspace(workspaceId: String, delta: Int) {}
+    fun refreshWorkspaceLooks() {}
+    /** `emoji:<emoji>` for one typed emoji, else none. */
+    fun workspaceEmojiIcon(text: String): String? = com.notivelo.app.data.WsLooks.emojiIcon(text)
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
 

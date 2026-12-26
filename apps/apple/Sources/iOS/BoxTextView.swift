@@ -1964,7 +1964,10 @@ final class BoxTextView: UIView, UITextInput {
         guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
         let ids = s.selectedTaskIds()
         guard !ids.isEmpty else { return false }
-        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+        guard session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil else { return false }
+        // The selected text around the task lines is cut now (it is on the task clipboard), or the paste would double it.
+        if cut { _ = taskCall { $0.cutAroundTasks() } }
+        return true
     }
 
     /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
@@ -2003,6 +2006,17 @@ final class BoxTextView: UIView, UITextInput {
         let board = UIPasteboard.general
         let html = board.data(forPasteboardType: "public.html").flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let plain = board.string ?? ""
+        // A picture or a file with plain text beside it (Safari's Copy on a picture puts its address there; a file's name):
+        // the picture is pasted, as on the web and the Mac. Rich text keeps winning over a rendered picture of itself.
+        let media = board.itemProviders.filter(PlatformMedia.isPictureOrFile)
+        let rich = board.contains(pasteboardTypes: ["public.rtf", "com.apple.flat-rtfd"])
+        if PasteChoice.takesMedia(hasMedia: !media.isEmpty, html: html, hasRichText: rich) {
+            PlatformMedia.load(media) { [weak self] items in
+                guard let self else { return }
+                MediaHub.shared.upload(items, into: self)
+            }
+            return
+        }
         guard !html.isEmpty || !plain.isEmpty else {
             // No text: a picture or a file is uploaded and inserted.
             let providers = board.itemProviders.filter(PlatformMedia.wants)

@@ -144,6 +144,10 @@ public static class Left9Rules
     public static string? KeepSection(string movedId, string? openPageId, string? from, string? to) =>
         movedId == openPageId && from is not null && to is not null && from != to ? from : null;
 
+    /// <summary>The same for a move of several pages (a drag of picked pages, "Move to…"): held when the open page is one of them.</summary>
+    public static string? KeepSection(IEnumerable<string> movedIds, string? openPageId, string? from, string? to) =>
+        openPageId is not null && movedIds.Contains(openPageId) ? KeepSection(openPageId, openPageId, from, to) : null;
+
     // ---- F6 region cycling (the web's useF6Regions) ----
 
     /// <summary>The next region index from <paramref name="current"/> (-1: none has the focus). Forward from none gives the first, back gives the last.</summary>

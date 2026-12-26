@@ -34,6 +34,11 @@ class TreeDropTest {
         assertEquals(DropZone.Before, TreeDrop.zone(NodeKind.Section, 1f, 0f, 40f))
         assertEquals(DropZone.Into, TreeDrop.zone(NodeKind.Section, 20f, 0f, 40f))
         assertEquals(DropZone.After, TreeDrop.zone(NodeKind.Section, 35f, 0f, 40f))
+        // the web's bands: 0.3 and 0.7 of the row
+        assertEquals(DropZone.Before, TreeDrop.zone(NodeKind.Section, 11f, 0f, 40f))
+        assertEquals(DropZone.Into, TreeDrop.zone(NodeKind.Section, 13f, 0f, 40f))
+        assertEquals(DropZone.Into, TreeDrop.zone(NodeKind.Section, 27f, 0f, 40f))
+        assertEquals(DropZone.After, TreeDrop.zone(NodeKind.Section, 29f, 0f, 40f))
         assertEquals(DropZone.Before, TreeDrop.zone(NodeKind.Page, 10f, 0f, 40f))
         assertEquals(DropZone.After, TreeDrop.zone(NodeKind.Page, 30f, 0f, 40f))
     }

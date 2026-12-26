@@ -145,7 +145,9 @@ final class InboxModel {
         markRead(n.id, session)
         shell.menu = nil
         if session.preview { return }
-        if let id = n.taskId {
+        if let id = AccessRequestRules.requestId(n) {
+            shell.sheet = .accessRequest(id)
+        } else if let id = n.taskId {
             session.pendingLink = DeepLink(workspaceId: n.workspaceId, target: .task(id))
         } else if let id = n.pageId {
             session.pendingLink = DeepLink(workspaceId: n.workspaceId, target: .page(id))
@@ -349,7 +351,7 @@ struct InboxRowView: View {
     @State private var hover = false
 
     private static let icons = ["mention": "at-sign", "comment": "message-square", "shared": "share-2", "invite": "user-plus",
-                                "assigned": "user-plus", "reminder": "alarm-clock"]
+                                "assigned": "user-plus", "reminder": "alarm-clock", "access_request": "key-round"]
 
     var body: some View {
         let p = palette
@@ -360,7 +362,6 @@ struct InboxRowView: View {
             left: .init(label: L10n.inboxDismiss, icon: "trash", destructive: true, run: { inbox.dismiss(n.id, session) })
         ) {
             button(p)
-                .onHover { hover = $0 }
                 .overlay(alignment: .topTrailing) {
                     HStack(spacing: 0) {
                         if unread {
@@ -371,6 +372,9 @@ struct InboxRowView: View {
                     }
                     .padding(4)
                 }
+                // After the overlay, as Catch up's rows: the pointer over the two buttons is still over the row. Before it,
+                // the buttons hid again as the pointer reached them (BDD run 51788947488, "Dismiss one notification").
+                .onHover { hover = $0 }
         }
         .accessibilityAction(named: L10n.inboxMarkRead) { if unread { inbox.markRead(n.id, session) } }
         .accessibilityAction(named: L10n.inboxDismiss) { inbox.dismiss(n.id, session) }

@@ -40,8 +40,6 @@ internal sealed class SidebarView : ThemedControl
     public event Action<TaskViewKind>? TaskViewSelected;
     /// <summary>A section was clicked (the web's sectionTarget): the shell makes it the open section; its last page opens through <see cref="PageSelected"/>.</summary>
     public event Action<string>? SectionOpened;
-    /// <summary>The open page was dragged to another section: the shell keeps the panes on this one, its source.</summary>
-    public event Action<string>? SectionKept;
     /// <summary>A notebook was picked in the dropdown (workspace id, notebook id): the shell opens it to the page Settings › Opening says.</summary>
     public event Action<string, string>? NotebookOpened;
     private ShellHost? _host;
@@ -174,7 +172,7 @@ internal sealed class SidebarView : ThemedControl
     }
 
     // ---- drag to reorder / move (the web's treeDnd.ts): drag a page or a section; the row under the pointer shows where it lands ----------------------
-    // The top quarter of a row drops before it, the bottom quarter after it, the middle into it (a section row only). Pages go into sections; sections go next to
+    // The top 30% of a row drops before it, the bottom 30% after it, the middle into it (a section row only). Pages go into sections; sections go next to
     // sections or into one (the core refuses past three levels and says so). Move up / Move down in the menus do the same without a pointer. A page dropped on the
     // Favourites (their heading, or before / after a favourite) is pinned there; favourites themselves drag to reorder, viewers' too (they are kept on this device).
     // The drag is shared by the tree and the pages panel (two instances), so a page from the panel drops on a section of the tree.
@@ -285,12 +283,9 @@ internal sealed class SidebarView : ThemedControl
             if (Plan(d, z) is not { } p) return;
             if (d.Kind == TreeKind.Page && _dragPages is { } several && p.Item2 is { } to)
             {
-                // the open page among them: the panes stay on the section it came from
-                if (SelectedPageId is { } open && several.Contains(open) && Left9Rules.KeepSection(open, open, Left9Rules.SectionOfPage(_source.Notebooks, open), to) is { } kept) SectionKept?.Invoke(kept);
                 Host!.Tree.DropPages(several, to, p.Item3);
                 return;
             }
-            if (d.Kind == TreeKind.Page && Left9Rules.KeepSection(d.Id, SelectedPageId, Left9Rules.SectionOfPage(_source.Notebooks, d.Id), p.Item2) is { } from) SectionKept?.Invoke(from);
             Host!.Tree.Drop(d.Kind, d.Id, p.Item1, p.Item2, p.Item3);
         });
     }
@@ -366,7 +361,7 @@ internal sealed class SidebarView : ThemedControl
                 if (items.Count > 0) items.Add(MenuEntry.Sep());
                 var wsId = g.Id;
                 var folded = AppSettings.FoldedWorkspaces(AccountKey).Contains(wsId);
-                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, DropTarget(wsId, close), () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
+                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, WorkspaceIcons.Tile(_source, wsId, 20, b), g.Name, folded, DropTarget(wsId, close), () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
                 if (folded) continue;
                 foreach (var n in g.Notebooks)
                 {
@@ -435,12 +430,14 @@ internal sealed class SidebarView : ThemedControl
         btn.AllowDrop = true;
         btn.DragOver += (_, e) =>
         {
-            if (!Allowed()) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; return; }
+            if (!Allowed()) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; PopupMenu.Lit.Clear(); return; }
             e.AcceptedOperation = move; e.DragUIOverride.IsCaptionVisible = false;
+            // remembered, so a drag that ends over the header (Esc, a refused drop) puts it out too: only the dragged row hears of that
+            PopupMenu.Lit.Show(btn, Clear);
             btn.BorderBrush = ThemeBrushes.Get("Accent", btn); btn.BorderThickness = new Thickness(2);
             e.Handled = true;
         };
-        btn.DragLeave += (_, _) => Clear();
+        btn.DragLeave += (_, _) => { PopupMenu.Lit.Leave(btn); Clear(); };
         btn.Drop += (_, e) =>
         {
             var d = PopupMenu.DraggedNotebook; var ok = Allowed(); PopupMenu.EndDrag(); Clear(); e.Handled = true;
@@ -452,17 +449,13 @@ internal sealed class SidebarView : ThemedControl
     };
 
     /// <summary>A workspace's header in the notebook dropdown: its initial on a tile, the name in small caps and a fold chevron.</summary>
-    private static UIElement WorkspaceHeader(Func<string, Brush> b, string name, bool folded, Action<Button>? dropTarget, Action toggle)
+    private static UIElement WorkspaceHeader(Func<string, Brush> b, UIElement tile, string name, bool folded, Action<Button>? dropTarget, Action toggle)
     {
         var g = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 0, 10, 0) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.Children.Add(new Border
-        {
-            Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Background = Ui.Hex("#6366f1"), VerticalAlignment = VerticalAlignment.Center,
-            Child = Ui.Text(name.Length > 0 ? name[..1].ToUpperInvariant() : "W", 10.5, new SolidColorBrush(Colors.White), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
-        });
+        g.Children.Add(tile);
         var t = Ui.Text(name.ToUpperInvariant(), 11.5, b("TextMuted"), 600, tracking: 0.04);
         t.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(t, 1); g.Children.Add(t);

@@ -10,17 +10,15 @@ Feature: Ribbon buttons on the wide layout
     Given I am signed in with sample data
     And I open the page "Ribbon page"
 
-  @smoke @pending-mac
+  @smoke
   Scenario: The Task button makes the current line a task
-    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     When I click at the end of the text "First line"
     And I click the "Task" ribbon button
     Then the page shows a task "First line"
     And the page has 1 task
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: The Task menu opens with its task commands
-    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Pending on iPad (driver, run 49055872016): choosing Make task in the menu does not reach the item yet (menu row lookup).
     When I click at the end of the text "First line"
     And I click the "Task menu" ribbon button
@@ -29,33 +27,29 @@ Feature: Ribbon buttons on the wide layout
     When I choose "Make task" in the open menu
     Then the page shows a task "First line"
 
-  @smoke @pending-mac
+  @smoke
   Scenario: The Bullets button makes the current line a bullet item
-    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     When I click at the end of the text "Second line"
     And I click the "Bullets" ribbon button
     Then the page has 1 bullet item
     And line 2 of the box containing "First line" reads "Second line"
 
-  @smoke @pending-mac
+  @smoke
   Scenario: The Numbering button makes the current line a numbered item
-    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     When I click at the end of the text "Second line"
     And I click the "Numbering" ribbon button
     Then the page has 1 numbered item
     And line 2 of the box containing "First line" reads "Second line"
 
-  @smoke @pending-mac
+  @smoke
   Scenario: The Table button inserts a table at the caret
-    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     When I click at the end of the text "Second line"
     And I click the "Table" ribbon button
     Then the page has 1 table
     And the page contains the text "Second line"
 
-  @smoke @pending-mac
+  @smoke
   Scenario: The Image button inserts a picture into the box being edited
-    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Given the file picker will return "sample.png"
     When I click at the end of the text "Second line"
     And I click the "Image" ribbon button

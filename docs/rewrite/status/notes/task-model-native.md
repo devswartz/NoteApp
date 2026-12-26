@@ -32,10 +32,12 @@ behaviour there (cut deletes lines, paste re-creates). `unified_workspaces_suppo
 another app's copy). `read_task_clip(json, html) -> Option<TaskClip>` (free function) reads ours, the web's and the other
 apps'. `paste_task_clip(clip, to?) -> TaskPasteResult { kind: Moved|Duplicated|Linked|Detached, task_ids, result }`:
 a cut moves (no page: detaches; source gone: copies), a copy duplicates (no page: standalone copies), a link answers
-`Linked` and the editor inserts chips. Another account's or server's clip: `Server 403 foreign_clip`.
+`Linked` and the editor inserts chips. Another account's or server's clip: `paste_task_clip_in(clip, to?, workspace_id?)`
+makes new tasks from the payload (`Recreated`; title, due date and time, priority), as the web's `recreate`.
 
 **Editor session** (`EditorSession`): `task_place()` (the spot at the caret, with this box and, live, the page),
-`selected_task_ids()`, `selection_json()` (the `fragment_json`), `paste_fragment_json(json)` (a clip's
+`selected_task_ids()`, `selection_json()` (the `fragment_json`), `cut_around_tasks()` (after a cut `clip`: deletes
+the selected text around the task lines, which stay until pasted), `paste_fragment_json(json)` (a clip's
 `fragment_without_tasks`, paste it before the tasks), `insert_task_links(ids)` (the `taskLink` chip: inline atom,
 `ViewAtom` kind `taskLink`, label = task id; draw title + tick from the task), `task_to_checklist_item(id, checked)`
 (Make checklist item: the row goes to Trash through the usual delete), `checklist_item_to_subtask()` (Make subtask),

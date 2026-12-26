@@ -39,6 +39,9 @@ enum ShellSheet: Equatable {
     case deleteAccount
     /// "Send feedback" (`Feedback.swift`).
     case feedback
+    /// "Request access" on a page that could not be opened (its id), and the request a notification opens (`AccessRequests.swift`).
+    case requestAccess(String)
+    case accessRequest(String)
     /// Templates: save the open page as one, a new page from one, a section's default, rename and delete a saved one.
     case saveTemplate(String)
     case newFromTemplate(String)

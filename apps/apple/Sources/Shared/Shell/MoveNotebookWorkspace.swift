@@ -26,14 +26,6 @@ func canDropNotebook(manages: Bool, from: String?, onto: String, _ workspaces: [
     manages && moveNotebookTargets(workspaces, from: from).contains { $0.id == onto }
 }
 
-/// The indigo→violet workspace tile (as Settings > Workspaces and the web's `WorkspaceIcon`).
-private func moveWorkspaceTile(_ name: String) -> some View {
-    LetterTile(letter: name,
-               fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing)),
-               size: 18, radius: 5, fontSize: 10)
-}
-
 struct MoveNotebookWorkspaceCard: View {
     let notebookId: String
     /// Set when the notebook was dropped on a workspace group: skips the picker and goes straight to the dry run and confirm.
@@ -106,7 +98,7 @@ struct MoveNotebookWorkspaceCard: View {
                         if let current {
                             heading(L10n.moveNotebookNowIn, p)
                             HStack(spacing: 8) {
-                                moveWorkspaceTile(current.name)
+                                WorkspaceIcon(current.id, 18, p)
                                 Text(current.name).font(.web(14)).foregroundStyle(p.accent.color).lineLimit(1)
                                 Spacer(minLength: 0)
                                 Icon("check", 14, p.accent.color)
@@ -118,7 +110,7 @@ struct MoveNotebookWorkspaceCard: View {
                         ForEach(targets, id: \.id) { w in
                             Button { pick(w) } label: {
                                 HStack(spacing: 8) {
-                                    moveWorkspaceTile(w.name)
+                                    WorkspaceIcon(w.id, 18, p)
                                     Text(w.name).font(.web(14)).foregroundStyle(p.text.color).lineLimit(1)
                                     Spacer(minLength: 0)
                                 }

@@ -90,10 +90,10 @@ internal fun AppState.zone(): ZoneId = if (preview) ZoneId.of("UTC") else ZoneId
 /** What the view on screen shows (ViewContents.kt), in its manual order when it is sorted so. */
 @Composable
 internal fun rememberViewContents(state: AppState, ctx: TaskContext, order: TaskOrder): ViewContents =
-    remember(state.tasks, state.taskView, ctx, state.taskList, state.everyone, order.sort, order.order, state.taskModel.supported) {
+    remember(state.tasks, state.taskView, ctx, state.taskList, state.everyone, order.sort, order.order, state.taskModel.supported, state.lingering) {
         ViewContents.of(
             state.tasks, state.taskList, state.taskView.copy(sort = order.sort), ctx, state.zone(), state.everyone, order.order,
-            fold = state.taskModel.supported,
+            fold = state.taskModel.supported, lingering = state.lingering,
         )
     }
 

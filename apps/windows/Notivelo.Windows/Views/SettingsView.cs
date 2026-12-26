@@ -29,7 +29,7 @@ internal sealed partial class SettingsView : ThemedControl
     public void Refresh() => Rebuild();
     public void Show(string section)
     {
-        if (section == "workspaces") _source.FocusWorkspace(null);
+        if (section == "workspaces") { _source.FocusWorkspace(null); _looksAsked = false; }
         else if (section.StartsWith("ws-", StringComparison.Ordinal) && _source.FocusedWorkspaceId is null) _source.FocusWorkspace(_source.CurrentWorkspaceId);
         _section = section; Rebuild();
     }

@@ -54,6 +54,7 @@ impl TaskPlace {
             index: self.index,
             after_task_id: self.after_task_id.clone(),
             parent_task_id: self.parent_task_id.clone(),
+            workspace_id: None,
         }
     }
 }
@@ -75,7 +76,8 @@ pub enum TaskBulkAction {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TaskWas {
     pub task_id: String,
-    /// Its fields to put back (a TaskPatch as JSON), for `Patches`.
+    /// Its fields to put back (a TaskPatch as JSON), for `Patches`. For `Places`, of a task
+    /// without a line that went to another workspace: `{"workspaceId": …}`, the one it was in.
     pub patch_json: String,
     /// Where it was, for `Places` (none: it had no line).
     pub place: Option<TaskPlace>,
@@ -143,6 +145,23 @@ pub struct TaskClip {
     /// Editor JSON of the text copied around the task lines, without them (a JSON array);
     /// empty when there is none. Paste it as well (`EditorSession::paste_fragment_json`).
     pub fragment_without_tasks: String,
+    /// The top-level tasks as they were copied, in `task_ids` order: what a paste in another
+    /// account makes its new tasks from (the originals can't be reached there).
+    pub tasks: Vec<TaskClipTask>,
+}
+
+/// One copied task's fields in the payload (`TaskClip::tasks`): what the web's `recreate` keeps.
+/// Status, notes, subtasks, assignee, team and tags do not travel to another account.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TaskClipTask {
+    pub id: String,
+    pub title: String,
+    /// Local date, YYYY-MM-DD.
+    pub due_date: Option<String>,
+    /// Local time, HH:mm.
+    pub due_time: Option<String>,
+    /// 1 urgent … 4 none; none when the payload has no valid one (the new task gets 4).
+    pub priority: Option<u8>,
 }
 
 /// What a paste of tasks did.
@@ -156,6 +175,9 @@ pub enum TaskPasteKind {
     Linked,
     /// A cut pasted where there is no page (the Tasks view): the tasks left their pages.
     Detached,
+    /// Cut or copied in another account (or on another server): new tasks made from the
+    /// payload's fields. Say "Pasted a new task (the originals aren't in this account)".
+    Recreated,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -338,6 +360,14 @@ pub(crate) fn apply_placement_locally(store: &Store, op: &TaskOp, user_id: &str)
             t.parent_id = Some(p.clone());
             t.page_id = parent.as_ref().and_then(|x| x.page_id.clone());
             t.box_id = parent.and_then(|x| x.box_id);
+        } else if let Some(w) = &to.workspace_id {
+            // Off any page, in that workspace (a subtask moved with its parent stays its subtask).
+            if !t.parent_id.as_ref().is_some_and(|p| ids.contains(p)) {
+                t.parent_id = None;
+            }
+            t.page_id = None;
+            t.box_id = None;
+            t.workspace_id = w.clone();
         } else {
             // A subtask moved with its parent keeps it; one moved alone becomes top-level.
             if !t.parent_id.as_ref().is_some_and(|p| ids.contains(p)) {
@@ -349,8 +379,23 @@ pub(crate) fn apply_placement_locally(store: &Store, op: &TaskOp, user_id: &str)
     };
     match op {
         TaskOp::Move { ids, to, .. } => {
-            for id in ids {
-                edit(id, &|t| place(t, to, ids));
+            // To another workspace: the subtasks that were not named go with their parents.
+            let mut all = ids.clone();
+            if to.workspace_id.is_some() {
+                for id in ids {
+                    let Some(t) = store.task(id).ok().flatten() else {
+                        continue;
+                    };
+                    let list = store.tasks(&t.workspace_id).ok().flatten();
+                    for sub in list.unwrap_or_default() {
+                        if sub.parent_id.as_deref() == Some(id) && !all.contains(&sub.id) {
+                            all.push(sub.id);
+                        }
+                    }
+                }
+            }
+            for id in &all {
+                edit(id, &|t| place(t, to, &all));
             }
         }
         TaskOp::Detach { ids } => {
@@ -490,6 +535,15 @@ fn subtasks_of(store: &Store, id: &str) -> Vec<nv_api::Task> {
 /// The stored task, if any.
 fn stored(core: &Core, id: &str) -> Option<nv_api::Task> {
     core.store.as_ref()?.task(id).ok().flatten()
+}
+
+/// The workspace a `Places` undo names for a task that had no line (`TaskWas::patch_json`).
+fn was_in_workspace(patch_json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(patch_json).ok()?;
+    v["workspaceId"]
+        .as_str()
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
 }
 
 fn place_of(t: &nv_api::Task) -> Option<TaskPlace> {
@@ -758,6 +812,21 @@ pub fn read_task_clip(json: String, html: String) -> Option<TaskClip> {
             .filter(|x| !x.is_empty())
             .map(str::to_string)
     };
+    let field = |t: &Value, k: &str| t[k].as_str().filter(|x| !x.is_empty()).map(str::to_string);
+    let copied = top
+        .iter()
+        .filter_map(|id| tasks.iter().find(|t| t["id"].as_str() == Some(id.as_str())))
+        .map(|t| TaskClipTask {
+            id: t["id"].as_str().unwrap_or_default().to_string(),
+            title: t["title"].as_str().unwrap_or_default().to_string(),
+            due_date: field(t, "dueDate"),
+            due_time: field(t, "dueTime"),
+            priority: t["priority"]
+                .as_u64()
+                .filter(|p| (1..=4).contains(p))
+                .map(|p| p as u8),
+        })
+        .collect();
     Some(TaskClip {
         op,
         task_ids: top,
@@ -766,6 +835,7 @@ pub fn read_task_clip(json: String, html: String) -> Option<TaskClip> {
         server: v["origin"]["server"].as_str().unwrap_or("").to_string(),
         from_page_id: v["from"]["pageId"].as_str().map(str::to_string),
         fragment_without_tasks: rest,
+        tasks: copied,
     })
 }
 
@@ -872,6 +942,91 @@ impl Core {
     }
 }
 
+impl Core {
+    /// New tasks from a clipboard's fields, put where the paste was: for tasks that aren't in
+    /// this account (the web's `recreate` in `src/store/taskClipboard.ts`). A task that can't
+    /// be made is left out; none made: the last error.
+    fn recreate_clip(
+        &self,
+        clip: &TaskClip,
+        to: Option<TaskPlace>,
+        workspace_id: Option<String>,
+    ) -> Result<TaskPasteResult, CoreError> {
+        self.need_tasks2()?;
+        // The destination's workspace, else the one in hand.
+        let ws = to
+            .as_ref()
+            .and_then(|t| match (&t.page_id, &t.parent_task_id) {
+                (Some(p), _) => self.page_workspace(p),
+                (None, Some(parent)) => stored(self, parent).map(|t| t.workspace_id),
+                (None, None) => None,
+            })
+            .or(workspace_id)
+            .filter(|w| !w.is_empty());
+        let Some(ws) = ws else {
+            return Err(CoreError::Server {
+                status: 400,
+                message: "Open a workspace to paste these tasks into".into(),
+                code: None,
+            });
+        };
+        let mut made: Vec<String> = Vec::new();
+        let mut failed = None;
+        for t in &clip.tasks {
+            let new = nv_api::NewTask {
+                id: Some(new_task_id()),
+                title: t.title.clone(),
+                page_id: None,
+                parent_id: None,
+                description: None,
+                priority: Some(t.priority.unwrap_or(4)),
+                due_date: t.due_date.clone(),
+                due_time: t.due_time.clone(),
+                recurrence: None,
+                reminder_at: None,
+                assignee_id: None,
+                team_id: None,
+                tag_ids: None,
+                audience: None,
+            };
+            match crate::task_detail::validate_new(&new).and_then(|()| self.create(&ws, new, false))
+            {
+                Ok(t) => made.push(t.id),
+                Err(e) => failed = Some(e),
+            }
+        }
+        if made.is_empty() {
+            return Err(failed.unwrap_or(CoreError::Server {
+                status: 400,
+                message: "Nothing to paste: copy the tasks again".into(),
+                code: None,
+            }));
+        }
+        let mut queued = self.task_changes_waiting();
+        let mut changes = vec![];
+        // As the web: the tasks are made either way; a move that fails leaves them off the page.
+        if let Some(to) = to.filter(|t| t.to_api().is_valid()) {
+            if let Ok(r) = self.move_tasks(made.clone(), to) {
+                queued |= r.queued;
+                changes = r.changes;
+            }
+        }
+        Ok(TaskPasteResult {
+            kind: TaskPasteKind::Recreated,
+            result: TaskChangeResult {
+                tasks: made
+                    .iter()
+                    .filter_map(|id| stored(self, id).map(task))
+                    .collect(),
+                changes,
+                queued,
+                undo: TaskUndo::Nothing,
+            },
+            task_ids: made,
+        })
+    }
+}
+
 #[uniffi::export]
 impl Core {
     /// Whether the server has the task model's calls (`tasks2` in `/api/health`): move, attach,
@@ -913,6 +1068,77 @@ impl Core {
         })
     }
 
+    /// The bulk bar's Workspace menu (the web's `moveToWorkspace`): the tasks go to another
+    /// workspace, off any page, with their notes and subtasks. A subtask named with its parent
+    /// goes with it; tasks already in that workspace stay as they are (none to move: nothing is
+    /// sent, and the Undo is `Nothing`). The Undo puts each task back on its page, under its
+    /// parent, or in the workspace it was in. Queued offline.
+    pub fn move_tasks_to_workspace(
+        &self,
+        task_ids: Vec<String>,
+        workspace_id: String,
+    ) -> Result<TaskChangeResult, CoreError> {
+        self.need_tasks2()?;
+        if workspace_id.is_empty() {
+            return Err(CoreError::Server {
+                status: 400,
+                message: "Say which workspace the tasks go to".into(),
+                code: None,
+            });
+        }
+        let ids: Vec<String> = task_ids
+            .iter()
+            .filter(|id| match stored(self, id) {
+                Some(t) => {
+                    t.workspace_id != workspace_id
+                        && !t.parent_id.as_ref().is_some_and(|p| task_ids.contains(p))
+                }
+                None => true,
+            })
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return Ok(TaskChangeResult {
+                tasks: vec![],
+                changes: vec![],
+                queued: false,
+                undo: TaskUndo::Nothing,
+            });
+        }
+        let undo = TaskUndo::Places {
+            tasks: ids
+                .iter()
+                .filter_map(|id| stored(self, id))
+                .map(|t| {
+                    let place = place_of(&t);
+                    TaskWas {
+                        patch_json: match place {
+                            Some(_) => String::new(),
+                            None => json!({ "workspaceId": t.workspace_id }).to_string(),
+                        },
+                        place,
+                        task_id: t.id,
+                    }
+                })
+                .collect(),
+        };
+        let (sent, queued) = self.placement_write(TaskOp::Move {
+            ids: ids.clone(),
+            to: PlaceTo {
+                workspace_id: Some(workspace_id),
+                ..Default::default()
+            },
+            attach: false,
+        })?;
+        lock(&self.tasks.model.cut).take();
+        Ok(TaskChangeResult {
+            tasks: self.now_tasks(&sent, &ids),
+            changes: vec![],
+            queued,
+            undo,
+        })
+    }
+
     /// "Break free from page": the lines leave their pages, their notes go onto the tasks.
     /// Queued offline.
     pub fn detach_tasks(&self, task_ids: Vec<String>) -> Result<TaskChangeResult, CoreError> {
@@ -923,6 +1149,62 @@ impl Core {
         })?;
         Ok(TaskChangeResult {
             tasks: self.now_tasks(&sent, &task_ids),
+            changes: vec![],
+            queued,
+            undo,
+        })
+    }
+
+    /// "Promote": the subtasks among `task_ids` become tasks of their own, each right after its
+    /// parent's line (off any page when the parent has none), as the web's `promoteTasks`. One
+    /// change per parent; the undo puts every one of them back. Tasks that are not subtasks are
+    /// left alone; with no subtask at all it is refused (400). Queued offline.
+    pub fn promote_tasks(&self, task_ids: Vec<String>) -> Result<TaskChangeResult, CoreError> {
+        self.need_tasks2()?;
+        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+        for t in task_ids.iter().filter_map(|id| stored(self, id)) {
+            let Some(parent) = t.parent_id else {
+                continue;
+            };
+            match groups.iter_mut().find(|(p, _)| *p == parent) {
+                Some((_, kids)) if kids.contains(&t.id) => {}
+                Some((_, kids)) => kids.push(t.id),
+                None => groups.push((parent, vec![t.id])),
+            }
+        }
+        if groups.is_empty() {
+            return Err(CoreError::Server {
+                status: 400,
+                message: "Only subtasks can be promoted".into(),
+                code: None,
+            });
+        }
+        let all: Vec<String> = groups.iter().flat_map(|(_, k)| k.clone()).collect();
+        let undo = self.places_undo(&all);
+        let (mut tasks, mut queued) = (Vec::new(), false);
+        for (parent, ids) in groups {
+            let page = stored(self, &parent).and_then(|p| Some((p.page_id.clone()?, p.box_id)));
+            let op = match page {
+                Some((page_id, box_id)) => TaskOp::Move {
+                    ids: ids.clone(),
+                    to: PlaceTo {
+                        page_id: Some(page_id),
+                        box_id,
+                        index: None,
+                        after_task_id: Some(parent),
+                        parent_task_id: None,
+                        workspace_id: None,
+                    },
+                    attach: false,
+                },
+                None => TaskOp::Detach { ids: ids.clone() },
+            };
+            let (sent, q) = self.placement_write(op)?;
+            queued |= q;
+            tasks.extend(self.now_tasks(&sent, &ids));
+        }
+        Ok(TaskChangeResult {
+            tasks,
             changes: vec![],
             queued,
             undo,
@@ -1131,7 +1413,12 @@ impl Core {
                         Some(p) => {
                             self.move_tasks(vec![w.task_id], p)?;
                         }
-                        None => detach.push(w.task_id),
+                        None => match was_in_workspace(&w.patch_json) {
+                            Some(ws) => {
+                                self.move_tasks_to_workspace(vec![w.task_id], ws)?;
+                            }
+                            None => detach.push(w.task_id),
+                        },
                     }
                 }
                 if !detach.is_empty() {
@@ -1210,23 +1497,35 @@ impl Core {
     /// Paste a task clipboard (`read_task_clip`) at `to` (a page spot or a task's notes), or
     /// where there is no page (`None`: the Tasks view). A cut moves (detaches without a page;
     /// a source that is gone pastes as a copy); a copy duplicates (standalone copies without a
-    /// page); a link answers `Linked` for the editor to insert chips. Another account's or
-    /// server's tasks can't be pasted (`Server` 403). Older servers: `tasks2_unsupported`.
+    /// page); a link answers `Linked` for the editor to insert chips. Older servers:
+    /// `tasks2_unsupported`. Tasks cut or copied in another account: `paste_task_clip_in`
+    /// (this call knows no workspace for them where there is no page).
     pub fn paste_task_clip(
         &self,
         clip: TaskClip,
         to: Option<TaskPlace>,
     ) -> Result<TaskPasteResult, CoreError> {
+        self.paste_task_clip_in(clip, to, None)
+    }
+
+    /// `paste_task_clip`, with the workspace in hand (`workspace_id`). Tasks cut or copied in
+    /// another account, or on another server, are not here: the paste makes new tasks from
+    /// what was copied (`Recreated`; the web's `recreate`): the top-level tasks' title, due
+    /// date and time and priority, open. Their notes, subtasks, assignee, team and tags stay
+    /// behind, and a cut leaves the originals where they are. The new tasks go to `to`; without
+    /// a place they are standalone tasks of `workspace_id`.
+    pub fn paste_task_clip_in(
+        &self,
+        clip: TaskClip,
+        to: Option<TaskPlace>,
+        workspace_id: Option<String>,
+    ) -> Result<TaskPasteResult, CoreError> {
         let me = self.api.user().map(|u| u.id);
         let foreign = clip.account_id.is_some() && clip.account_id != me
             || (!clip.server.is_empty()
                 && clip.server.trim_end_matches('/') != self.api.base_url().trim_end_matches('/'));
-        if foreign {
-            return Err(CoreError::Server {
-                status: 403,
-                message: "These tasks are in another account".into(),
-                code: Some("foreign_clip".into()),
-            });
+        if foreign && clip.op != TaskClipOp::Link {
+            return self.recreate_clip(&clip, to, workspace_id);
         }
         let ids = clip.task_ids.clone();
         match (clip.op, to) {
@@ -1501,6 +1800,68 @@ mod tests {
             (None, None),
             "detached alone: top-level"
         );
+    }
+
+    #[test]
+    fn a_queued_move_to_a_workspace_takes_the_subtasks_and_leaves_no_copy_behind() {
+        let s = store_with(&[
+            task_json("a", None, Some("p1")),
+            task_json("b", Some("a"), Some("p1")),
+            task_json("c", Some("x"), Some("p1")),
+            task_json("d", None, None),
+        ]);
+        s.put_tasks("w2", &[]).unwrap();
+        let to = PlaceTo {
+            workspace_id: Some("w2".into()),
+            ..Default::default()
+        };
+        assert!(to.is_valid());
+        apply_placement_locally(
+            &s,
+            &TaskOp::Move {
+                ids: vec!["a".into(), "c".into()],
+                to,
+                attach: false,
+            },
+            "u1",
+        );
+        let a = s.task("a").unwrap().unwrap();
+        assert_eq!(
+            (a.workspace_id.as_str(), a.page_id, a.parent_id),
+            ("w2", None, None)
+        );
+        let b = s.task("b").unwrap().unwrap();
+        assert_eq!(
+            (b.workspace_id.as_str(), b.page_id, b.parent_id.as_deref()),
+            ("w2", None, Some("a")),
+            "not named: it goes with its parent"
+        );
+        let c = s.task("c").unwrap().unwrap();
+        assert_eq!(
+            (c.workspace_id.as_str(), c.parent_id),
+            ("w2", None),
+            "moved alone: a task of its own"
+        );
+        let ids = |ws: &str| -> Vec<String> {
+            let list = s.tasks(ws).unwrap().unwrap();
+            list.into_iter().map(|t| t.id).collect()
+        };
+        assert_eq!(ids("w1"), ["d"], "no copy stays in the old workspace");
+        assert_eq!(ids("w2"), ["a", "c", "b"]);
+        // A workspace has no position, and is not given with a page or a parent.
+        let bad = |f: &dyn Fn(&mut PlaceTo)| {
+            let mut p = PlaceTo {
+                workspace_id: Some("w2".into()),
+                ..Default::default()
+            };
+            f(&mut p);
+            !p.is_valid()
+        };
+        assert!(bad(&|p| p.index = Some(0)));
+        assert!(bad(&|p| p.after_task_id = Some("a".into())));
+        assert!(bad(&|p| p.box_id = Some("bx".into())));
+        assert!(bad(&|p| p.page_id = Some("p1".into())));
+        assert!(bad(&|p| p.parent_task_id = Some("a".into())));
     }
 
     #[test]

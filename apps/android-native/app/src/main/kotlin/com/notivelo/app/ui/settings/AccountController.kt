@@ -32,6 +32,8 @@ class AccountController(
     private val onOpenLink: (String) -> Unit = {},
     /** A task came back from the Trash (or left it for good): the task lists are read again. */
     private val onTasksChanged: () -> Unit = {},
+    /** Workspace looks or the workspace order changed: the app shows them (and sorts its lists). */
+    private val onWorkspaceLooks: (com.notivelo.app.data.WsLooks) -> Unit = {},
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -283,6 +285,21 @@ class AccountController(
     override fun clearLockedError() = lockedCalls.clearError()
     override fun setBiometricUnlock(on: Boolean) = lockedCalls.setBiometric(on)
 
+    // Request access to a notebook
+
+    private val accessCalls = AccessRequestCalls(this)
+    override fun checkAccessRequests() = accessCalls.check()
+    override fun openRequestAccess(pageId: String) = accessCalls.openAsk(pageId)
+    override fun closeRequestAccess() = accessCalls.closeAsk()
+    override fun setRequestAccessRole(index: Int) = accessCalls.setAskRole(index)
+    override fun setRequestAccessMessage(text: String) = accessCalls.setAskMessage(text)
+    override fun sendRequestAccess() = accessCalls.send()
+    override fun withdrawAccessRequest(id: String) = accessCalls.withdraw(id)
+    override fun openAccessRequest(id: String) = accessCalls.open(id)
+    override fun closeAccessRequest() = accessCalls.close()
+    override fun setAccessRequestRole(index: Int) = accessCalls.setRole(index)
+    override fun decideAccessRequest(approve: Boolean) = accessCalls.decide(approve)
+
     // Inbox
 
     private val inboxCalls = InboxCalls(this, onSignedOut, store, onOpenLink, calls = { catchUpCalls })
@@ -316,7 +333,7 @@ class AccountController(
 
     // Workspaces
 
-    private val workspaceCalls = com.notivelo.app.ui.workspace.WorkspaceCalls(this, onWorkspaces)
+    private val workspaceCalls = com.notivelo.app.ui.workspace.WorkspaceCalls(this, onWorkspaces, onWorkspaceLooks)
     override fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) = workspaceCalls.openSettings(section)
     override fun newWorkspaceDialog(open: Boolean) = workspaceCalls.newDialog(open)
 
@@ -381,6 +398,11 @@ class AccountController(
     }
     override fun createWorkspace(name: String) = workspaceCalls.create(name)
     override fun renameWorkspace(workspaceId: String, name: String) = workspaceCalls.rename(workspaceId, name)
+    override fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?) = workspaceCalls.create(name, icon, iconColor)
+    override fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) = workspaceCalls.setLook(workspaceId, icon, iconColor)
+    override fun moveWorkspace(workspaceId: String, delta: Int) = workspaceCalls.move(workspaceId, delta)
+    override fun refreshWorkspaceLooks() = workspaceCalls.refreshLooks()
+    override fun workspaceEmojiIcon(text: String): String? = backend.workspaceEmojiIcon(text)
     override fun deleteWorkspace(workspaceId: String) = workspaceCalls.delete(workspaceId)
     override fun leaveWorkspace(workspaceId: String) = workspaceCalls.leave(workspaceId)
     override fun exportWorkspaceData(workspaceId: String) = workspaceCalls.exportData(workspaceId)

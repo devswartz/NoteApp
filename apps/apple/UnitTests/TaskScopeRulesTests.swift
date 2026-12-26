@@ -58,6 +58,23 @@ final class TaskScopeRulesTests: XCTestCase {
         XCTAssertEqual(TaskScopeRules.scope(sharedWorkspaceId: "a", allWorkspaces: false, workspaceIds: ["a"], scopeGone: false), ["a"])
     }
 
+    // The bulk bar's "Move to workspace" (parity gap 34).
+    func testMoveToWorkspaceListsTheWorkspacesTasksMayBeChangedInWhenThereIsMoreThanOne() {
+        let a = (id: "a", name: "Acme", role: "owner"), b = (id: "b", name: "Beta", role: "member"), c = (id: "c", name: "Club", role: "viewer")
+        XCTAssertEqual(TaskScopeRules.moveWorkspaces([a, b, c]).map(\.id), ["a", "b"])
+        XCTAssertEqual(TaskScopeRules.moveWorkspaces([a, c]).map(\.id), [])
+    }
+
+    func testAWorkspaceMoveTakesTopLevelPicksThatAreNotThereYet() {
+        let picked: [(id: String, workspace: String, parent: String?)] = [
+            (id: "a", workspace: "w1", parent: nil), (id: "sub", workspace: "w1", parent: "a"),
+            (id: "b", workspace: "w2", parent: nil), (id: "c", workspace: "w1", parent: "elsewhere"),
+        ]
+        XCTAssertEqual(TaskScopeRules.toWorkspace(picked, "w2"), ["a", "c"])
+        XCTAssertEqual(TaskScopeRules.movedSaid(1, to: "Beta"), "Moved 1 task to Beta")
+        XCTAssertEqual(TaskScopeRules.movedSaid(4, to: "Beta"), "Moved 4 tasks to Beta")
+    }
+
     func testBulkSkipsAreCountedByReason() {
         let n = TaskScopeRules.skipCounts(["viewOnly", "viewOnly", "noSuchTeam", "notFound", "noSuchTag", "viewOnly"])
         XCTAssertEqual(n.viewOnly, 3)

@@ -92,7 +92,8 @@ struct TaskMenuList: View {
     private func entries() -> [TaskMenuEntry] {
         let focus = EditorFocus.shared
         let nt = NoteTasks.shared
-        let canEdit = !session.preview && (pageId.map { session.canEdit(page: $0) } ?? (session.workspace?.role != "viewer"))
+        // The BDD session is a preview whose pages are edited live (run 51788947488: Make task was greyed out in it).
+        let canEdit = (Bdd.on || !session.preview) && (pageId.map { session.canEdit(page: $0) } ?? (session.workspace?.role != "viewer"))
         let task = current.flatMap { id in session.tasks.first { $0.id == id } }
         let taskEditable = task.map { session.canEdit(task: $0) && !$0.locked } ?? canEdit
         let picked = pageId.map { nt.picks(on: $0) } ?? []

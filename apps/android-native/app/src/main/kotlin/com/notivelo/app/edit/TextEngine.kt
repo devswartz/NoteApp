@@ -110,6 +110,9 @@ interface TextEngine {
     /** The selection's whole blocks as editor JSON (a task clipboard's fragment). */
     fun selectionJson(): String? = null
 
+    /** After a task cut: the selected text around the task lines goes (the lines stay until pasted). False: nothing but task lines. */
+    fun cutAroundTasks(): Boolean = false
+
     /** Paste editor JSON blocks at the caret (a task clipboard's text around the tasks). */
     fun pasteFragmentJson(json: String): Boolean = false
 
@@ -217,6 +220,7 @@ class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun boxTaskIds(): List<String> = safe(emptyList()) { session.boxTaskIds() }
     override fun setHiddenTasks(ids: List<String>) = safe(Unit) { session.setHiddenTasks(ids) }
     override fun selectionJson(): String? = safe(null) { session.selectionJson() }
+    override fun cutAroundTasks(): Boolean = safe(false) { session.cutAroundTasks() }
     override fun pasteFragmentJson(json: String): Boolean = safe(false) { session.pasteFragmentJson(json) }
     override fun insertTaskLinks(ids: List<String>): Boolean = safe(false) { session.insertTaskLinks(ids) }
     override fun taskToChecklistItem(taskId: String, checked: Boolean): Boolean = safe(false) { session.taskToChecklistItem(taskId, checked) }

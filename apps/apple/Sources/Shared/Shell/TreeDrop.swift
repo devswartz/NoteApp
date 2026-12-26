@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 /// Drag in the sidebar tree (the Mac): a page onto the top or bottom half of another page goes before or after it (also in
-/// another section), a page onto a section goes to its end, a section onto a section's top or bottom quarter goes before or
+/// another section), a page onto a section goes to its end, a section onto a section's top or bottom 30% goes before or
 /// after it and onto its middle nests inside it, a section onto the notebook name moves it to that notebook's top level, and a
 /// page onto FAVOURITES (or a favourite) pins it there. Core: `queueMovePage`, `queueMoveSection` (M7: work offline, sent when they can be). The payload is "page:<id>" or "section:<id>". The iPad and iPhone also keep the
 /// "Move to…" dialog (a touch drag would take the long press that opens a row's menu).
@@ -36,6 +36,12 @@ extension Shell {
                 return droppedPages(ids, on: target, place: place, session)
             }
         }
+        // A row dragged out of FAVOURITES only reorders Favourites: on the tree it moves nothing (treeDnd.ts).
+        if !FavouriteDrag.movesInTree(kind: kind) {
+            guard case let .favourite(over) = target, over != id else { return false }
+            moveFavourite(id, next: over, after: place == .after, session)
+            return true
+        }
         // Favourites live on this device: viewers may pin and reorder them too.
         if kind == "page" {
             switch target {
@@ -50,6 +56,8 @@ extension Shell {
                 break
             }
         }
+        // BDD mode has no server tree: page moves go to its sample tree (`droppedPages`), other moves are not in it.
+        if Bdd.on { return kind == "page" && droppedPages([id], on: target, place: place, session) }
         guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
         if kind == "page" { pinIfOpenMoved([id], to: target, tree) }
         switch (kind, target) {
@@ -106,7 +114,8 @@ extension Shell {
         }
         let ids = parts[0] == "pages" ? parts[1].split(separator: ",").map(String.init) : [parts[1]]
         guard let first = ids.first else { return nil }
-        let tree = session.tree
+        // BDD mode shows its sample tree (`BddStore`), where pages can be moved.
+        let tree: Tree? = Bdd.on ? BddStore.shared.tree : session.tree
         let over: DropAccept.Over
         var same = false, alreadyThere = false, nestsInside = true, nestsBeside = true
         switch target {
@@ -128,7 +137,7 @@ extension Shell {
         case .notebook:
             over = .notebook
         }
-        let canEdit = session.canEditTree && !session.preview && tree != nil
+        let canEdit = session.canEditTree && (!session.preview || (Bdd.on && drag == .page)) && tree != nil
         switch DropAccept.verdict(drag: drag, over: over, inside: raw == .inside, same: same, canEditTree: canEdit,
                                   alreadyThere: alreadyThere, nestsInside: nestsInside, nestsBeside: nestsBeside) {
         case .here: return raw
@@ -172,17 +181,17 @@ extension Shell {
     }
     #endif
 
-    /// The open page dragged to another section: keep the panes on the section it came from (the web's `pinIfOpenMoved`).
+    /// The open page moved to another section (a drag, "Move to…"): keep the panes on the section it came from (the web's `pinIfOpenMoved`).
     func pinIfOpenMoved(_ ids: [String], to target: DropTarget, _ tree: Tree) {
-        guard case let .page(open) = route, ids.contains(open),
-              let from = tree.pages.first(where: { $0.id == open })?.sectionId else { return }
+        guard case let .page(open) = route else { return }
+        let from = tree.pages.first(where: { $0.id == open })?.sectionId
         let to: String?
         switch target {
         case let .section(s): to = s
         case let .page(p): to = tree.pages.first(where: { $0.id == p })?.sectionId
         default: to = nil
         }
-        if let to, to != from { panePin = (open, from) }
+        if let kept = MoveSelection.keptSection(open: open, moved: ids, from: from, to: to) { panePin = (open, kept) }
     }
 
     private func treeMove(_ session: SessionModel, _ done: String, expand: String?, _ work: @escaping (Core) throws -> Void) {
@@ -428,6 +437,8 @@ struct TouchTreeDrag: ViewModifier {
 
     /// The row under the finger that takes this drag, and where on it the finger is (the Mac's zones, `DropZones`).
     private func target(at p: CGPoint) -> (target: DropTarget, place: DropPlace)? {
+        // A favourite row moves nothing in the tree.
+        if FavouriteDrag.isFavourite(drag) { return nil }
         let isPage = drag.hasPrefix("page:") || drag.hasPrefix("pages:")
         let dragged = Set(drag.split(separator: ":", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? [])
         // The whole FAVOURITES group pins: its rows share their frame keys with the tree's, so it is asked first.
@@ -462,7 +473,7 @@ struct TreeDragPreview: View {
                     .allowsHitTesting(false)
             } else {
             HStack(spacing: 6) {
-                Icon(d.payload.hasPrefix("page:") ? "file-text" : "folder", 14, p.text2.color)
+                Icon(d.payload.hasPrefix("page:") || FavouriteDrag.isFavourite(d.payload) ? "file-text" : "folder", 14, p.text2.color)
                 Text(d.label).font(.web(14, 500)).foregroundStyle(p.text.color).lineLimit(1)
             }
             .padding(.horizontal, 10).frame(height: 32).frame(maxWidth: 220)

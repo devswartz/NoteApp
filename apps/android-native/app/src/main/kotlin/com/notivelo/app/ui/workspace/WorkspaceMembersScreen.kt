@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +39,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,6 +48,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.R
 import com.notivelo.app.data.AppState
+import com.notivelo.app.data.InviteExtrasRules
+import com.notivelo.app.data.InviteGive
 import com.notivelo.app.data.MemberPolicy
 import com.notivelo.app.data.MemberRules
 import com.notivelo.app.data.ShellActions
@@ -60,6 +66,7 @@ import com.notivelo.app.ui.openWeb
 import com.notivelo.app.ui.tappable
 import com.notivelo.app.ui.tasks.PickerButton
 import com.notivelo.app.ui.tasks.PickerDialog
+import com.notivelo.core.InviteExtras
 import com.notivelo.core.PendingInvite
 import java.time.Instant
 import java.time.ZoneId
@@ -114,7 +121,7 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
                 WText("People in “${ws?.name ?: ""}”." + if (canManage) " Invite someone by email, or change what a member can do." else "", if (phone) 14f else 13f, p.textMuted, lineHeight = 1.4f, maxLines = 3)
                 if (policy?.personal == true) WText(stringResource(R.string.members_personalNote), 13f, p.textMuted, lineHeight = 1.4f, maxLines = 4)
                 else if (blocked != null) WText(blocked, 13f, p.textMuted, lineHeight = 1.4f, maxLines = 4)
-                if (canManage) InviteForm(m.busy, m.sent, MemberRules.inviteRoles(ws?.role, policy), phone, actions)
+                if (canManage) InviteForm(m.busy, m.sent, MemberRules.inviteRoles(ws?.role, policy), phone, actions, m.extras)
                 val link = m.linkFor?.let { e -> m.links[e]?.let { e to it } }
                 if (link != null) LinkBanner(link.first, link.second, phone)
                 if (m.error != null) WText(m.error, 13f, p.danger, lineHeight = 1.4f, maxLines = 4)
@@ -168,15 +175,32 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
     }
 }
 
-/** The email field, the role picker and Invite. The field clears each time an invite goes out ([sent] changes). */
+/**
+ * The email field, the role picker and Invite; under them the Teams to add the person to and the notebooks to give them ([extras], when
+ * there are any). The field and the picks clear each time an invite goes out ([sent] changes).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InviteForm(busy: Boolean, sent: Int, roles: List<String>, phone: Boolean, actions: ShellActions) {
+private fun InviteForm(busy: Boolean, sent: Int, roles: List<String>, phone: Boolean, actions: ShellActions, extras: InviteExtras?) {
     val p = pal()
     var email by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("member") }
-    LaunchedEffect(sent) { if (sent > 0) email = "" }
+    var teamIds by remember { mutableStateOf(listOf<String>()) }
+    var give by remember { mutableStateOf(listOf<InviteGive>()) }
+    LaunchedEffect(sent) {
+        if (sent > 0) {
+            email = ""
+            teamIds = emptyList()
+            give = emptyList()
+        }
+    }
+    val teams = extras?.teams.orEmpty()
+    val notebooks = extras?.notebooks.orEmpty()
+    // Only what can still be picked is sent (the lists can change under the screen).
+    val pickedTeams = teamIds.filter { id -> teams.any { it.id == id } }
+    val pickedNotebooks = give.filter { g -> notebooks.any { it.id == g.id } }
     val ready = !busy && MemberRules.looksLikeEmail(email)
-    val send = { if (ready) actions.inviteMember(email, role) }
+    val send = { if (ready) actions.inviteMemberWith(email, role, pickedTeams, pickedNotebooks) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val shape = RoundedCornerShape(8.dp)
@@ -203,7 +227,91 @@ private fun InviteForm(busy: Boolean, sent: Int, roles: List<String>, phone: Boo
                 contentAlignment = Alignment.Center,
             ) { WText(if (busy) "Inviting…" else "Invite", 14f, if (ready) p.textOnAccent else p.textMuted, weight = 600, lineHeight = 1f) }
         }
+        if (InviteExtrasRules.offered(teams.size, notebooks.size)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (teams.isNotEmpty()) ExtrasButton(
+                    Ic.usersRound, InviteExtrasRules.teamsLabel(pickedTeams.size), InviteExtrasRules.TEAMS_TITLE,
+                    teams.map { Triple(it.id, it.name, it.id in pickedTeams) },
+                ) { teamIds = InviteExtrasRules.toggleTeam(pickedTeams, it) }
+                if (notebooks.isNotEmpty()) ExtrasButton(
+                    Ic.bookOpen, InviteExtrasRules.notebooksLabel(pickedNotebooks.size), InviteExtrasRules.NOTEBOOKS_HEADING,
+                    notebooks.map { n -> Triple(n.id, n.name, pickedNotebooks.any { it.id == n.id }) },
+                ) { give = InviteExtrasRules.toggleNotebook(pickedNotebooks, it) }
+            }
+            if (pickedTeams.isNotEmpty() || pickedNotebooks.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (id in pickedTeams) {
+                        val name = teams.firstOrNull { it.id == id }?.name
+                        GiveChip(Ic.usersRound, InviteExtrasRules.teamChip(name), InviteExtrasRules.removeTeamLabel(name), { teamIds = InviteExtrasRules.toggleTeam(pickedTeams, id) })
+                    }
+                    for (g in pickedNotebooks) {
+                        val name = notebooks.firstOrNull { it.id == g.id }?.name
+                        GiveChip(Ic.bookOpen, InviteExtrasRules.notebookChip(name), InviteExtrasRules.removeNotebookLabel(name), { give = InviteExtrasRules.toggleNotebook(pickedNotebooks, g.id) }) {
+                            GiveRole(g.role, InviteExtrasRules.accessLabel(name)) { give = InviteExtrasRules.setRole(pickedNotebooks, g.id, it) }
+                        }
+                    }
+                }
+            }
+        }
         WText(MemberRules.help(role) + ".", 12.5f, p.textMuted, lineHeight = 1.4f, maxLines = 2)
+    }
+}
+
+/** "Add to Teams" / "Give notebooks": a button whose menu ticks what is picked and stays open while picking (the web's `invite-extras`). */
+@Composable
+private fun ExtrasButton(icon: Int, label: String, heading: String, rows: List<Triple<String, String, Boolean>>, onToggle: (String) -> Unit) {
+    val p = pal()
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box {
+        Row(
+            Modifier.height(32.dp).border(1.dp, p.border, shape).tappable { open = true }.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LIcon(icon, 14.dp, p.text2)
+            WText(label, 13f, p.text, weight = 500, lineHeight = 1f)
+        }
+        DropdownMenu(open, { open = false }, containerColor = p.bgElevated, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.border)) {
+            WText(heading, 12f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), weight = 600)
+            for ((id, name, on) in rows) DropdownMenuItem(
+                text = { WText(name, 15f, if (on) p.accent else p.text, weight = if (on) 600 else 400) },
+                trailingIcon = { if (on) LIcon(Ic.check, 15.dp, p.accent) },
+                onClick = { onToggle(id) },
+            )
+        }
+    }
+}
+
+/** One picked Team or notebook (the web's `invite-give` chip): icon, name, for a notebook its access, and a × that takes it off. */
+@Composable
+private fun GiveChip(icon: Int, text: String, removeLabel: String, onRemove: () -> Unit, middle: @Composable () -> Unit = {}) {
+    val p = pal()
+    Row(
+        Modifier.height(28.dp).background(p.bgHover, RoundedCornerShape(6.dp)).padding(start = 8.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        LIcon(icon, 12.dp, p.text2)
+        WText(text, 12f, p.text2, Modifier.widthIn(max = 180.dp), weight = 500, lineHeight = 1f)
+        middle()
+        Box(Modifier.size(24.dp).tappable(onRemove).semantics { contentDescription = removeLabel }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 12.dp, p.textMuted) }
+    }
+}
+
+/** A given notebook's access (View, Edit, Manage) as the chip's own small menu (the web's `invite-give-role` select). */
+@Composable
+private fun GiveRole(role: String, label: String, onPick: (String) -> Unit) {
+    val p = pal()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(Modifier.height(24.dp).tappable { open = true }.semantics { contentDescription = label }.padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+            WText(InviteExtrasRules.roleLabel(role), 12f, p.accent, weight = 500, lineHeight = 1f)
+        }
+        DropdownMenu(open, { open = false }, containerColor = p.bgElevated, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.border)) {
+            for (r in InviteExtrasRules.roles) DropdownMenuItem(
+                text = { WText(InviteExtrasRules.roleLabel(r), 15f, if (r == role) p.accent else p.text, weight = if (r == role) 600 else 400) },
+                onClick = { open = false; onPick(r) },
+            )
+        }
     }
 }
 

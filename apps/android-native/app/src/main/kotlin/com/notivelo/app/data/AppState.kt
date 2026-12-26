@@ -105,6 +105,8 @@ data class AppState(
     val notebookWs: Map<String, String> = emptyMap(),
     /** Where new standalone tasks and notebooks land when nothing else decides. */
     val defaultWorkspaceId: String? = null,
+    /** Workspace id → its icon and colour, for the workspaces that have one (data/WorkspaceLooks.kt; the rest show the folder). */
+    val workspaceLooks: Map<String, WsLook> = emptyMap(),
     /** The workspace quick add put a task in last (it starts there next time when several are selected). */
     val lastQuickAddWs: String? = null,
     /** The task views' workspace chips (empty: all workspaces). */
@@ -128,10 +130,17 @@ data class AppState(
     val phoneNotebookId: String? = null,
     val sectionId: String? = null,
     val pageId: String? = null,
+    /** The phone shell is on screen (Root.kt says so): Notes then drills into [phoneNotebookId]. */
+    val phoneLayout: Boolean = false,
+    /** Whether the Back and the Forward button have somewhere to go (NavBack.kt). */
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
     /** The pages last opened on this device, newest first (the sidebar's Recent group; `Favourites.visit`). */
     val recentPages: List<String> = emptyList(),
     /** The workspace's tasks (the Tasks views, the task lines on pages). */
     val tasks: List<Task> = emptyList(),
+    /** Tasks ticked a moment ago: each keeps its row on the Tasks lists, dimmed, for a moment (the web's `lingering`; ui/tasks/Linger.kt). */
+    val lingering: Set<String> = emptySet(),
     val tab: Tab = Tab.Notes,
     val taskList: TaskList = TaskList.Today,
     /** Upcoming: Mine (false) or Everyone. */
@@ -280,6 +289,12 @@ interface ShellActions {
     fun openPage(id: String) {}
     fun back() {}
 
+    /** The Back ([back]) or Forward button: the place shown before, or the one left by going back (NavBack.kt). */
+    fun goHistory(back: Boolean) {}
+
+    /** The shell on screen is the phone's ([phone]) or the tablet's. */
+    fun setPhoneLayout(phone: Boolean) {}
+
     /** The Notes tab / rail button: the overview. */
     fun goNotes() {}
 
@@ -417,6 +432,8 @@ interface ShellActions {
     fun openMembers() {}
     fun closeMembers() {}
     fun inviteMember(email: String, role: String) {}
+    /** [inviteMember], also adding the person to Teams and giving them notebooks on joining. */
+    fun inviteMemberWith(email: String, role: String, teamIds: List<String>, notebooks: List<InviteGive>) {}
     fun resendInvite(email: String) {}
     fun setMemberRole(userId: String, role: String) {}
     fun removeMember(userId: String) {}

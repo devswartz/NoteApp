@@ -8,6 +8,9 @@
 // Only input differs per platform (#if os(macOS)): click / right-click / hover on the Mac, tap / long press on the iPad.
 import Foundation
 import XCTest
+#if os(macOS)
+import AppKit
+#endif
 
 enum Steps {
     static let registry: [String: @Sendable (BddWorld, [String]) throws -> Void] = [
@@ -35,7 +38,15 @@ enum Steps {
         },
         "nav.page_list_has": { w, a in
             let app = try Driver.app(w)
-            try Driver.wait("a page \"\(a[0])\" in the page list") { Driver.pageRow(app, a[0]).exists }
+            do {
+                try Driver.wait("a page \"\(a[0])\" in the page list") { Driver.pageRow(app, a[0]).exists }
+            } catch {
+                // What the list shows instead, and what the app noted lately (a drop: where the pages went).
+                let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-' OR identifier BEGINSWITH 'sidebar-page:'")
+                let shown = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.prefix(20).map { "\($0.identifier)=\($0.label)" }
+                let trace = (try? Driver.state(w))?["trace"] ?? ""
+                throw BddStepFailure(description: "\(error) (rows: \(shown.joined(separator: ", ")); trace: \(trace))")
+            }
         },
         "nav.page_list_lacks": { w, a in
             let app = try Driver.app(w)
@@ -126,7 +137,14 @@ enum Steps {
             let f = el.frame
             // About 12 px right of the picture, near its bottom: the box's far right is now the space beside the picture, where
             // a click starts a new box (docs/design/images.md phase A; more than 48 px past the picture).
+            #if os(macOS)
+            // Level with the picture's middle on the Mac: a box that ends in a picture gets an empty line under it once it is
+            // edited (the engine's trailing paragraph), and a click 10 above the box's bottom is then on that line, not beside
+            // the picture (run 51788947488: Enter there left a blank line between the picture and the words typed).
+            Driver.clickAt(el, dx: Driver.pictureRight + 12, dy: f.height - Driver.pictureMidFromBottom)
+            #else
             Driver.clickAt(el, dx: Driver.pictureRight + 12, dy: f.height - 10)
+            #endif
             try Driver.waitState(w, "the caret in the image's box") { $0["caret"] != "none" }
         },
         "edit.click_beside_image": { w, _ in
@@ -217,8 +235,11 @@ enum Steps {
             let app = try Driver.app(w)
             let (el, at) = try Driver.picture(w, inPictureBox: false)
             Driver.secondaryClickAt(el, at)
-            let item = Driver.menuItem(app, "Float on Page")
-            try Driver.wait("the Float on Page menu item") { item.exists }
+            var item = Driver.pictureMenuItem(app, "image-float", "Float on Page")
+            try Driver.wait("the Float on Page menu item") {
+                item = Driver.pictureMenuItem(app, "image-float", "Float on Page")
+                return item.exists
+            }
             Driver.click(item)
             try Driver.waitState(w, "a picture box") { $0["pictureBoxes"] == "1" }
         },
@@ -226,15 +247,17 @@ enum Steps {
             let app = try Driver.app(w)
             let (el, at) = try Driver.picture(w, inPictureBox: true)
             Driver.secondaryClickAt(el, at)
-            let item = Driver.menuItem(app, "Put Back in Text")
-            try Driver.wait("the Put Back in Text menu item") { item.exists }
+            var item = Driver.pictureMenuItem(app, "image-put-back", "Put Back in Text")
+            try Driver.wait("the Put Back in Text menu item") {
+                item = Driver.pictureMenuItem(app, "image-put-back", "Put Back in Text")
+                return item.exists
+            }
             Driver.click(item)
             try Driver.waitState(w, "no picture box") { $0["pictureBoxes"] == "0" }
         },
         "image.drag_to_canvas": { w, _ in
             let app = try Driver.app(w)
-            let scroll = Driver.element(app, "page-scroll")
-            try Driver.wait("the page") { scroll.exists }
+            let scroll = try Driver.pageScroll(app)
             let (el, at) = try Driver.picture(w, inPictureBox: false)
             let state = try Driver.state(w)
             let boxes = Driver.lines(state).map { Driver.element(app, "box:\($0.0)") }.filter(\.exists)
@@ -267,18 +290,51 @@ enum Steps {
         "task.count": { w, a in try Driver.waitState(w, "\(a[0]) task(s)") { $0["tasks"] == a[0] } },
         "task.click_checkbox": { w, a in
             let (box, line, count) = try Driver.line(w, task: a[0])
+            #if os(macOS)
+            // The Mac draws a task line as a picture and names its tick for VoiceOver (a checkbox "Task: <title>", where the
+            // circle is drawn): the click goes to its middle. The line estimate's left end is in the box view's gutter there.
+            let app = try Driver.app(w)
+            let named = NSPredicate(format: "label CONTAINS %@", a[0])
+            let tick = Driver.element(app, "box:\(box)").descendants(matching: .checkBox).matching(named).firstMatch
+            if tick.waitForExistence(timeout: 3), !tick.frame.isEmpty {
+                Driver.click(tick)
+                return
+            }
+            #endif
             try Driver.clickInBox(w, box: box, line: line, of: count, atEnd: false)
         },
         "task.done": { w, a in try Driver.waitState(w, "task \"\(a[0])\" to be done") { s in Driver.tasks(s).first { $0.title == a[0] }?.done == true } },
         "task.not_done": { w, a in try Driver.waitState(w, "task \"\(a[0])\" not to be done") { s in Driver.tasks(s).first { $0.title == a[0] }?.done == false } },
         "task.click_title_end": { w, a in
             let (box, line, count) = try Driver.line(w, task: a[0])
+            #if os(macOS)
+            // Just inside the end of the title's own text, as on the other platforms (run 51788947488: the click went to the
+            // row's far right, which is the task's line and not its title, so the words typed never reached the title). The
+            // title starts 26 right of the tick's left edge (`MacBoxView.titleHit`) in the system font at 16.
+            let app = try Driver.app(w)
+            let named = NSPredicate(format: "label CONTAINS %@", a[0])
+            let tick = Driver.element(app, "box:\(box)").descendants(matching: .checkBox).matching(named).firstMatch
+            if tick.waitForExistence(timeout: 3), !tick.frame.isEmpty {
+                let width = (a[0] as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 16)]).width
+                // The page may be shown zoomed: the tick is 24 wide at 100 % (`MacBoxView.drawnElements`), so its width on
+                // screen gives the scale (run 51939204082: the unscaled distance missed the title and the box took the caret).
+                let scale = tick.frame.width / 24
+                Driver.clickAt(tick, dx: (26 + max(width - 3, 1)) * scale, dy: tick.frame.height / 2)
+                return
+            }
+            #endif
             try Driver.clickInBox(w, box: box, line: line, of: count, atEnd: true)
         },
         "task.caret_in_title": { w, a in
             try Driver.waitState(w, "the caret in the title of task \"\(a[0])\"") { s in
                 guard let t = Driver.tasks(s).first(where: { $0.title == a[0] }) else { return false }
+                #if os(macOS)
+                // The title's own field has the keyboard (`titleFocus`): `caretTask` is also the task of the line the box's
+                // caret is on, which says nothing about where typing goes (run 51932363094).
+                return s["caretTask"] == t.id && s["titleFocus"] == t.id
+                #else
                 return s["caretTask"] == t.id
+                #endif
             }
         },
         "task.scroll_into_view": { w, a in try Driver.scrollIntoView(w, task: a[0]) },
@@ -330,7 +386,14 @@ enum Steps {
             let row = Driver.labelled(app, a[0], contains: true)
             try Driver.wait("the notification \"\(a[0])\"") { row.exists }
             #if os(macOS)
+            // The Dismiss button shows only while the pointer is over the row, and until it shows a click there goes to the
+            // row (which opens the notification). Over the row, then over the button (still inside the row), a moment each.
             row.hover()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let dismiss = Driver.element(app, "inbox-dismiss-\(id)")
+            try Driver.wait("the Dismiss button of \"\(a[0])\"") { dismiss.exists && Driver.hittable(dismiss) }
+            dismiss.hover()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             #endif
             try Driver.clickId(w, "inbox-dismiss-\(id)")
         },
@@ -370,7 +433,7 @@ enum Steps {
             #if os(macOS)
             let app = try Driver.app(w)
             let row = Driver.pageRow(app, a[0])
-            try Driver.wait("the page \"(a[0])\" in the page list") { row.exists && Driver.hittable(row) }
+            try Driver.wait("the page \"\(a[0])\" in the page list") { row.exists && Driver.hittable(row) }
             XCUIElement.perform(withKeyModifiers: .command) { row.click() }
             #else
             throw BddStepFailure(description: "pending: select mode is not driven on iPad")
@@ -378,23 +441,46 @@ enum Steps {
         },
         "pages.selected_count": { w, a in
             let app = try Driver.app(w)
-            guard let n = Int(a[0]) else { throw BddStepFailure(description: "bad count (a[0])") }
+            guard let n = Int(a[0]) else { throw BddStepFailure(description: "bad count \(a[0])") }
             let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-' OR identifier BEGINSWITH 'sidebar-page:'")
-            try Driver.wait("(n) pages to be selected") {
+            try Driver.wait("\(n) pages to be selected") {
                 app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.filter { $0.isSelected }.count == n
             }
         },
         "pages.drag_selection": { w, a in
             #if os(macOS)
             let app = try Driver.app(w)
-            guard let id = Fixture.shared.sections[a[0]] else { throw BddStepFailure(description: "no sample section \"(a[0])\"") }
-            let section = Driver.element(app, "section-row-(id)")
-            try Driver.wait("the section \"(a[0])\" on screen") { section.exists && Driver.hittable(section) }
+            // These strings had lost their "\" (run 51779765209: the step waited 10 s for an element with the literal id
+            // "section-row-(id)" and the drag never began).
+            guard let id = Fixture.shared.sections[a[0]] else { throw BddStepFailure(description: "no sample section \"\(a[0])\"") }
+            let section = Driver.element(app, "section-row-\(id)")
+            try Driver.wait("the section \"\(a[0])\" on screen") { section.exists && Driver.hittable(section) }
             let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-'")
             guard let from = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.first(where: { $0.isSelected }) else {
                 throw BddStepFailure(description: "no selected page row to drag")
             }
-            from.click(forDuration: 0.3, thenDragTo: section)
+            // With nothing pinned, the FAVOURITES group shows above the sections as soon as a page drag moves (a place to pin
+            // the page), and pushes the section rows down: its heading (26), its hint line (about 23) and the gap under the
+            // group (12). The drop point is worked out before the drag begins, so it is aimed where the row will be then
+            // (run 51788947488: aimed at the row's place before the drag, the drop missed the section). A row is 30 high.
+            //
+            // How far the rows move is not known here (run 51932363094: aimed 61 lower, the pages went to another section), so
+            // the drop is tried a little lower each time, in steps smaller than half a row: a drop that is still too high
+            // lands on the row above, the section the pages are already in, which refuses it and changes nothing. The drop
+            // was taken when the dragged row has left the page list.
+            let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Favourites' OR value ==[c] 'Favourites'")).firstMatch
+            let shifts: [CGFloat] = pinned.exists ? [0] : [20, 32, 44, 56, 68]
+            let dragged = from.identifier
+            for shift in shifts {
+                guard let row = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.first(where: { $0.isSelected }) else { break }
+                let to = section.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: shift))
+                // Slowly, and held over the section before letting go: a drag session needs the pointer to move after the press
+                // before it starts, and the section row a moment under the pointer before it takes the drop.
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .click(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+                if (try? Driver.wait("the dragged pages to leave the page list", timeout: 3) { !Driver.element(app, dragged).exists }) != nil { return }
+            }
+            throw BddStepFailure(description: "the drop on the section \"\(a[0])\" was not taken (tried \(shifts.map { Int($0) }) pt below the row)")
             #else
             throw BddStepFailure(description: "pending: multi-page drag is not driven on iPad")
             #endif
@@ -405,25 +491,36 @@ enum Steps {
             let app = try Driver.app(w)
             let el = try Driver.resizer(app, a[0])
             guard let px = Double(a[1]) else { throw BddStepFailure(description: "bad pixels \(a[1])") }
+            #if os(macOS)
+            // The strip that takes the press straddles the panel's edge (drawn half its width to the right of where it is laid
+            // out): three quarters across is on it whichever of the two the element's frame reports.
+            let from = el.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+            #else
             let from = el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            #endif
             let to = from.withOffset(CGVector(dx: px, dy: 0))
+            #if os(macOS)
+            // Slowly: a fast synthesized drag can end before the strip's drag gesture has seen every move.
+            from.click(forDuration: 0.3, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+            #else
             from.press(forDuration: 0.3, thenDragTo: to)
+            #endif
         },
         "layout.note_width": { w, a in
             let app = try Driver.app(w)
-            w.noted["width:\(a[0])"] = try Driver.width(try Driver.resizer(app, a[0]))
+            w.noted["width:\(a[0])"] = try Driver.width(app, try Driver.resizer(app, a[0]))
         },
         "layout.wider_by": { w, a in
             let app = try Driver.app(w)
             guard let before = w.noted["width:\(a[0])"] as? Double, let by = Double(a[1]) else { throw BddStepFailure(description: "no width noted") }
             let el = try Driver.resizer(app, a[0])
-            try Driver.wait("the \(a[0]) to be \(a[1]) wider than \(Int(before))") { abs(((try? Driver.width(el)) ?? 0) - (before + by)) <= 2 }
+            try Driver.wait("the \(a[0]) to be \(a[1]) wider than \(Int(before))") { abs(((try? Driver.width(app, el)) ?? 0) - (before + by)) <= 2 }
         },
         "layout.width_as_noted": { w, a in
             let app = try Driver.app(w)
             guard let before = w.noted["width:\(a[0])"] as? Double else { throw BddStepFailure(description: "no width noted") }
             let el = try Driver.resizer(app, a[0])
-            try Driver.wait("the \(a[0]) to be \(Int(before)) wide") { abs(((try? Driver.width(el)) ?? 0) - before) <= 2 }
+            try Driver.wait("the \(a[0]) to be \(Int(before)) wide") { abs(((try? Driver.width(app, el)) ?? 0) - before) <= 2 }
         },
 
         // Ink
@@ -439,8 +536,7 @@ enum Steps {
         },
         "ink.stroke": { w, _ in
             let app = try Driver.app(w)
-            let scroll = Driver.element(app, "page-scroll")
-            try Driver.wait("the page") { scroll.exists }
+            let scroll = try Driver.pageScroll(app)
             let state = try Driver.state(w)
             let boxes = Driver.lines(state).map { Driver.element(app, "box:\($0.0)") }.filter(\.exists)
             let bottom = boxes.map { $0.frame.maxY }.max() ?? scroll.frame.minY + 200
@@ -561,6 +657,18 @@ enum Driver {
         return starts.exists ? starts : labelled(app, title)
     }
 
+    /// An item of a picture's menu. On the Mac that is an AppKit menu, whose items have a title and no label (run
+    /// 51788947488: looked up by label, "Float on Page" was never found): by its identifier, else by its title.
+    static func pictureMenuItem(_ app: XCUIApplication, _ id: String, _ title: String) -> XCUIElement {
+        #if os(macOS)
+        let byId = app.menuItems.matching(identifier: id).firstMatch
+        if byId.exists { return byId }
+        let byTitle = app.menuItems.matching(NSPredicate(format: "title == %@", title)).firstMatch
+        if byTitle.exists { return byTitle }
+        #endif
+        return menuItem(app, title)
+    }
+
     /// Ready for a click: hittable on the iPad; on the Mac `isHittable` is unreliable for SwiftUI controls, so on screen with a
     /// frame (the click goes to its centre).
     static func hittable(_ el: XCUIElement) -> Bool {
@@ -573,7 +681,9 @@ enum Driver {
 
     static func click(_ el: XCUIElement) {
         #if os(macOS)
-        el.click()
+        // At the element's middle, by coordinate: `el.click()` first asks whether the element is hittable, which the Mac
+        // answers wrongly for SwiftUI controls near the title bar (the page options button, Draw), and then refuses.
+        el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         #else
         el.tap()
         #endif
@@ -732,10 +842,32 @@ enum Driver {
         let el = element(app, "box:\(box)")
         try wait("the box \(box)") { el.exists }
         let f = el.frame
-        let pad: CGFloat = 6
-        let lineHeight = (f.height - 2 * pad) / CGFloat(max(count, 1))
-        let y = pad + lineHeight * (CGFloat(line) + 0.5)
-        clickAt(el, dx: atEnd ? f.width - 16 : 14, dy: y)
+        #if os(macOS)
+        // The Mac's box view has gutters around the box (`MacBoxView.gutterLeft` 20, `gutterTop` 10) that belong to the canvas:
+        // a click there is a click on the page, not in the box. The text starts 7 below and 11 right of the box's corner.
+        let left: CGFloat = 20, top: CGFloat = 10 + 6, bottom: CGFloat = 6
+        #else
+        let left: CGFloat = 0, top: CGFloat = 6, bottom: CGFloat = 6
+        #endif
+        let lineHeight = (f.height - top - bottom) / CGFloat(max(count, 1))
+        let y = top + lineHeight * (CGFloat(line) + 0.5)
+        clickAt(el, dx: atEnd ? f.width - 16 : left + 14, dy: y)
+    }
+
+    /// The open page's scroll view. `page-scroll` on the iPad; the Mac's canvas view carries that id but is not an
+    /// accessibility element itself, so there it is the scroll view around the page's boxes (or its title).
+    static func pageScroll(_ app: XCUIApplication) throws -> XCUIElement {
+        let byId = element(app, "page-scroll")
+        #if os(macOS)
+        if byId.waitForExistence(timeout: 2) { return byId }
+        let inside = NSPredicate(format: "identifier BEGINSWITH 'box:' OR identifier == 'page-title'")
+        let around = app.scrollViews.containing(inside).firstMatch
+        try wait("the page") { around.exists }
+        return around
+        #else
+        try wait("the page") { byId.exists }
+        return byId
+        #endif
     }
 
     /// Where the sample picture ("Image page": bx-image's second and last block, 160 x 90) is drawn in its box element: its
@@ -873,9 +1005,13 @@ enum Driver {
     static func scrollMark(_ w: BddWorld) throws -> CGFloat {
         let app = try app(w)
         let s = try state(w)
-        guard let first = Driver.lines(s).first?.0 else { throw BddStepFailure(description: "no box on the page") }
-        let el = element(app, "box:\(first)")
-        guard el.exists else { throw BddStepFailure(description: "no box \(first) on screen") }
+        // The first box that is drawn: the readout also lists the document's old default fragment ("default", no box view;
+        // run 51788947488: "no box default on screen").
+        let ids = Driver.lines(s).map(\.0)
+        guard !ids.isEmpty else { throw BddStepFailure(description: "no box on the page") }
+        guard let el = ids.lazy.map({ element(app, "box:\($0)") }).first(where: { $0.exists }) else {
+            throw BddStepFailure(description: "none of the boxes \(ids.joined(separator: ", ")) is on screen")
+        }
         return el.frame.minY
     }
 
@@ -883,8 +1019,8 @@ enum Driver {
         let app = try app(w)
         let (box, row, count) = try Driver.line(w, task: title)
         let el = element(app, "box:\(box)")
-        let scroll = element(app, "page-scroll")
-        try wait("the page") { el.exists && scroll.exists }
+        try wait("the box \(box)") { el.exists }
+        let scroll = try pageScroll(app)
         func lineY() -> CGFloat {
             let f = el.frame
             return f.minY + 6 + (f.height - 12) / CGFloat(max(count, 1)) * (CGFloat(row) + 0.5)
@@ -915,12 +1051,17 @@ enum Driver {
         return el
     }
 
-    static func width(_ el: XCUIElement) throws -> Double {
+    /// The panel's width: the resizer's accessibility value. The Mac gives an adjustable element no text value (run
+    /// 51788947488: it read ""), so there it is where the edge is on screen, from the window's left (the scenarios compare
+    /// widths, before and after a drag or a restart; nothing left of the two panels changes meanwhile).
+    static func width(_ app: XCUIApplication, _ el: XCUIElement) throws -> Double {
         if let n = el.value as? NSNumber { return n.doubleValue }
         let text = (el.value as? String) ?? ""
-        guard let n = Double(text.filter { $0.isNumber || $0 == "." }) else {
-            throw BddStepFailure(description: "no width on \(el.identifier) (value \(String(describing: el.value)))")
-        }
-        return n
+        if let n = Double(text.filter { $0.isNumber || $0 == "." }) { return n }
+        #if os(macOS)
+        let window = app.windows.firstMatch
+        if window.exists, !el.frame.isEmpty { return Double(el.frame.midX - window.frame.minX) }
+        #endif
+        throw BddStepFailure(description: "no width on \(el.identifier) (value \(String(describing: el.value)))")
     }
 }

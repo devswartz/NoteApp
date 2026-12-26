@@ -448,6 +448,9 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// A task's title field is being edited (it has the keyboard, not the box).
     private var titleHasKeyboard: Bool { editor?.session.state().focusTaskId != nil && titleField?.currentEditor() != nil }
 
+    /// The task title field is the one being typed in (BDD readout, `titleFocus`).
+    var titleFieldHasKeyboard: Bool { titleField?.currentEditor() != nil }
+
     /// An engine command from the ribbon or a menu, sent like any edit.
     @discardableResult
     func command(_ name: String, _ argsJSON: String) -> Bool {
@@ -1425,7 +1428,11 @@ final class MacBoxView: NSTextView, EditorTarget {
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
-        guard editor != nil, let id = titleHit(at: p) else { return false }
+        guard editor != nil, let id = titleHit(at: p) else {
+            BddTrace.note("titleMiss:\(Int(p.x)),\(Int(p.y))")
+            return false
+        }
+        BddTrace.note("titleHit:\(id)")
         // The caret goes where the title was clicked (`updateTitleField`), in this one click.
         titleClickX = p.x
         runCommand("focusTitle", ["id": id])
@@ -2354,7 +2361,10 @@ final class MacBoxView: NSTextView, EditorTarget {
         guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
         let ids = s.selectedTaskIds()
         guard !ids.isEmpty else { return false }
-        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+        guard session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil else { return false }
+        // The selected text around the task lines is cut now (it is on the task clipboard), or the paste would double it.
+        if cut { _ = taskCall { $0.cutAroundTasks() } }
+        return true
     }
 
     /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the

@@ -132,6 +132,27 @@ class PagesDropTest {
     }
 
     @Test
+    fun aDragOfSeveralPagesShowsHowManyAtThePointer() {
+        val (d, _, _) = drag(listOf("p3", "p1"))
+        val badge = com.notivelo.app.ui.pages.DragBadgeState()
+        d.badge = badge
+        // Held but not moved yet (it may still be the row's menu): no badge.
+        d.start(NodeKind.Page, "p1", 10f, 5f)
+        assertEquals(0, badge.count)
+        d.move(80f, 20f)
+        assertEquals(2, badge.count)
+        assertEquals(androidx.compose.ui.geometry.Offset(25f, 110f), badge.at)
+        d.end { }
+        assertEquals(0, badge.count)
+        // One page: no badge.
+        val (one, _, _) = drag(emptyList())
+        one.badge = badge
+        one.start(NodeKind.Page, "p1", 10f)
+        one.move(80f)
+        assertEquals(0, badge.count)
+    }
+
+    @Test
     fun lettingGoOverASectionMovesEveryPickedPage() {
         val (d, several, single) = drag(listOf("p3", "p1"))
         d.start(NodeKind.Page, "p1", 10f)

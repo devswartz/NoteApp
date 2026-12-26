@@ -21,6 +21,25 @@ enum L10n {
     }
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
+    static var accessRequestApprove: String { NSLocalizedString("accessRequest.approve", value: "Approve", comment: "") }
+    static var accessRequestAskTo: String { NSLocalizedString("accessRequest.askTo", value: "Ask to", comment: "") }
+    static var accessRequestDecline: String { NSLocalizedString("accessRequest.decline", value: "Decline", comment: "") }
+    static var accessRequestLoading: String { NSLocalizedString("accessRequest.loading", value: "Loading…", comment: "") }
+    static var accessRequestMessage: String { NSLocalizedString("accessRequest.message", value: "Message (optional)", comment: "") }
+    static var accessRequestMessageHint: String { NSLocalizedString("accessRequest.messageHint", value: "Why you need it", comment: "") }
+    static var accessRequestNotFound: String { NSLocalizedString("accessRequest.notFound", value: "Request not found", comment: "") }
+    static var accessRequestNotFoundText: String { NSLocalizedString("accessRequest.notFoundText", value: "It may have been withdrawn, or you can no longer manage that notebook.", comment: "") }
+    static var accessRequestRequest: String { NSLocalizedString("accessRequest.request", value: "Request access", comment: "") }
+    static var accessRequestRoleToGive: String { NSLocalizedString("accessRequest.roleToGive", value: "Role to give", comment: "") }
+    static var accessRequestSend: String { NSLocalizedString("accessRequest.send", value: "Send request", comment: "") }
+    static var accessRequestSending: String { NSLocalizedString("accessRequest.sending", value: "Sending…", comment: "") }
+    static var accessRequestTitle: String { NSLocalizedString("accessRequest.title", value: "Access request", comment: "") }
+    static func accessRequestTitleIn(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("accessRequest.titleIn", value: "Access request · %1$@", comment: ""), workspace.description)
+    }
+    static var accessRequestWithdraw: String { NSLocalizedString("accessRequest.withdraw", value: "Withdraw", comment: "") }
+    static var accessRequestWithdrawRequest: String { NSLocalizedString("accessRequest.withdrawRequest", value: "Withdraw request", comment: "") }
+    static var accessRequestWithdrawn: String { NSLocalizedString("accessRequest.withdrawn", value: "Request withdrawn", comment: "") }
     static var androidTasksPickWorkspaces: String { NSLocalizedString("android.tasks.pickWorkspaces", value: "Pick workspaces", comment: "") }
     static var androidTasksScopeGone: String { NSLocalizedString("android.tasks.scopeGone", value: "This view’s workspaces are gone. Pick workspaces.", comment: "") }
     static func androidTasksShareIn(workspace: CustomStringConvertible) -> String {
@@ -483,6 +502,7 @@ enum L10n {
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
+    static var taskBulkMoveToWorkspace: String { NSLocalizedString("taskBulk.moveToWorkspace", value: "Move to workspace", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
     static var taskDetailAddTag: String { NSLocalizedString("taskDetail.addTag", value: "Add tag", comment: "") }
@@ -655,4 +675,16 @@ enum L10n {
     static func workspaceRemovedNoticeDropped(name: CustomStringConvertible, count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("workspace.removedNoticeDropped", value: "You no longer have access to “%1$@”. %2$@ unsent changes there were discarded.", comment: ""), name.description, count.description)
     }
+    static var workspaceIconColour: String { NSLocalizedString("workspaceIcon.colour", value: "Colour", comment: "") }
+    static var workspaceIconEmoji: String { NSLocalizedString("workspaceIcon.emoji", value: "Emoji…", comment: "") }
+    static var workspaceIconEmojiError: String { NSLocalizedString("workspaceIcon.emojiError", value: "One emoji, please", comment: "") }
+    static var workspaceIconEmojiHintMac: String { NSLocalizedString("workspaceIcon.emojiHintMac", value: "Ctrl + ⌘ + Space opens the emoji picker", comment: "") }
+    static var workspaceIconEmojiHintWindows: String { NSLocalizedString("workspaceIcon.emojiHintWindows", value: "Win + . opens the emoji picker", comment: "") }
+    static var workspaceIconEmojiPlaceholder: String { NSLocalizedString("workspaceIcon.emojiPlaceholder", value: "Type or paste an emoji", comment: "") }
+    static var workspaceIconHelp: String { NSLocalizedString("workspaceIcon.help", value: "Shown wherever this workspace is named, so it never looks like a notebook.", comment: "") }
+    static var workspaceIconHelpLocked: String { NSLocalizedString("workspaceIcon.helpLocked", value: "Only owners and admins can change it.", comment: "") }
+    static var workspaceIconNoColour: String { NSLocalizedString("workspaceIcon.noColour", value: "No colour", comment: "") }
+    static var workspaceIconTitle: String { NSLocalizedString("workspaceIcon.title", value: "Icon", comment: "") }
+    static var workspacesMoveDown: String { NSLocalizedString("workspaces.moveDown", value: "Move down", comment: "") }
+    static var workspacesMoveUp: String { NSLocalizedString("workspaces.moveUp", value: "Move up", comment: "") }
 }

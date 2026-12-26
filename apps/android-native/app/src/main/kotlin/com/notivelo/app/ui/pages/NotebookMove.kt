@@ -1,6 +1,5 @@
 package com.notivelo.app.ui.pages
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,15 +8,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
@@ -101,15 +97,6 @@ object NotebookMoveText {
     }
 }
 
-/** The indigo→violet workspace tile (as Settings > Workspaces and the web's `WorkspaceIcon`). */
-@Composable
-private fun WorkspaceTile(name: String) {
-    Box(
-        Modifier.size(18.dp).background(Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))), RoundedCornerShape(5.dp)),
-        contentAlignment = Alignment.Center,
-    ) { WText(name.trim().take(1).uppercase(), 10f, Color.White, weight = 600) }
-}
-
 @Composable
 internal fun MoveNotebookDialog(d: TreeDialog.MoveNotebook, name: String, state: AppState, pages: PagesActions) {
     val p = pal()
@@ -157,7 +144,7 @@ internal fun MoveNotebookDialog(d: TreeDialog.MoveNotebook, name: String, state:
             if (current != null) {
                 WText("Now in", 11.5f, p.textMuted, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp), weight = 600)
                 Row(Modifier.fillMaxWidth().alpha(0.6f).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    WorkspaceTile(current.name)
+                    com.notivelo.app.ui.WorkspaceIcon(current.id, 18.dp)
                     WText(current.name, 14f, p.accent, Modifier.padding(start = 8.dp).weight(1f))
                     LIcon(Ic.check, 14.dp, p.accent)
                 }
@@ -170,7 +157,7 @@ internal fun MoveNotebookDialog(d: TreeDialog.MoveNotebook, name: String, state:
                         .padding(horizontal = 8.dp, vertical = 8.dp).testTag("move-notebook-to-${w.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WorkspaceTile(w.name)
+                    com.notivelo.app.ui.WorkspaceIcon(w.id, 18.dp)
                     WText(w.name, 14f, p.text, Modifier.padding(start = 8.dp).weight(1f))
                 }
             }

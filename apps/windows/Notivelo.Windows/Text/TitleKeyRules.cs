@@ -13,6 +13,10 @@ public enum TitleKeyOutcome
     PlainLine,
 }
 
+/// <summary>A line of the box as <see cref="TitleKeyRules.ArrowCaret"/> reads it: where it starts in the view's text and how long it is, whether
+/// it holds text (not a task's title line, a rule or a picture) and whether it is hidden.</summary>
+public readonly record struct TitleLine(int Offset, int Len, bool IsText, bool Hidden);
+
 /// <summary>Tab, Shift+Tab, Backspace at the start and Enter in an empty title, in a task line's title field, on the box's editing session: the
 /// engine's keys on a task title, as the web's TaskRef.tsx onKeyDown and the Mac's title field do them.</summary>
 public static class TitleKeyRules
@@ -43,6 +47,29 @@ public static class TitleKeyRules
         if (!Focus(session, taskId, title)) return TitleKeyOutcome.Nothing;
         if (!session.Command("titleBackspaceAtStart", "{}")) return TitleKeyOutcome.Nothing;
         return session.BoxTaskIds().Contains(taskId) ? TitleKeyOutcome.Moved : TitleKeyOutcome.PlainLine;
+    }
+
+    /// <summary>Whether an arrow key in the title field leaves it, and which way (the web's TaskRef.tsx onKeyDown): Up always goes to the text
+    /// above (-1) and Down to the text below (1); Left only with the caret at the very start and nothing selected, Right only with the selection
+    /// starting at the end. 0: the key is the field's.</summary>
+    public static int ArrowLeaves(string key, int selectionStart, int selectionLength, int textLength) => key switch
+    {
+        "ArrowUp" => -1,
+        "ArrowDown" => 1,
+        "ArrowLeft" when selectionStart == 0 && selectionLength == 0 => -1,
+        "ArrowRight" when selectionStart == textLength => 1,
+        _ => 0,
+    };
+
+    /// <summary>Where the caret goes when an arrow leaves the title of the task on line <paramref name="taskLine"/> (the web's shownSelection):
+    /// down, the start of the next shown text line (the task's first note line when its notes show, else the text after it); up, the end of the
+    /// nearest shown text line above. Task lines without text and hidden lines are passed over. With no text that way, the nearest the other
+    /// way (ProseMirror's Selection.near); null when the box has no text line at all.</summary>
+    public static int? ArrowCaret(IReadOnlyList<TitleLine> lines, int taskLine, bool down)
+    {
+        int? Below() { for (var i = taskLine + 1; i < lines.Count; i++) if (lines[i].IsText && !lines[i].Hidden) return lines[i].Offset; return null; }
+        int? Above() { for (var i = Math.Min(taskLine, lines.Count) - 1; i >= 0; i--) if (lines[i].IsText && !lines[i].Hidden) return lines[i].Offset + lines[i].Len; return null; }
+        return down ? Below() ?? Above() : Above() ?? Below();
     }
 
     /// <summary>Enter in an empty title: the task leaves task mode (an ordinary empty line in its place, its notes under it).</summary>

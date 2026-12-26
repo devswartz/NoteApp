@@ -42,6 +42,16 @@ internal sealed class ShellHost
         if (shown) PageSelChanged?.Invoke();
     }
     public void ClearPageSel() => SetPageSel(PageSelectRules.Selection.None);
+    /// <summary>The page that is open (null: none).</summary>
+    public Func<string?> OpenPageId { get; set; } = () => null;
+    /// <summary>The open page is being moved to another section (a drag, "Move to…", several picked pages): the shell keeps the panes on this one, its
+    /// source (the web's pinIfOpenMoved, called by every move as there).</summary>
+    public event Action<string>? SectionKept;
+    /// <summary>Called by every page move before it is made, with the pages moving and the section they go to.</summary>
+    internal void KeepSectionOf(IEnumerable<string> movedPages, string? toSection)
+    {
+        if (OpenPageId() is { } open && Left9Rules.KeepSection(movedPages, open, Left9Rules.SectionOfPage(Source.Notebooks, open), toSection) is { } from) SectionKept?.Invoke(from);
+    }
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
     /// <summary>Catch up: the bell's second tab and the follow levels (never part of the bell's badge or the taskbar badge).</summary>
@@ -441,6 +451,7 @@ internal sealed partial class TreeActions
     /// <summary>A drop in the tree: put the item at <paramref name="index"/> among the children of <paramref name="parentId"/> (a section; for a section null is its notebook's top level).</summary>
     public async void Drop(TreeKind kind, string id, string notebookId, string? parentId, int? index)
     {
+        if (kind == TreeKind.Page) _h.KeepSectionOf(new[] { id }, parentId);
         var err = await Run(S.MoveTo(kind, id, notebookId, parentId, index));
         if (err is not null) _h.Toast(err, true);
     }
@@ -478,6 +489,7 @@ internal sealed partial class TreeActions
         var target = Sections().FirstOrDefault(x => x.S.Id == sectionId).S?.Pages.Select(p => p.Id).ToList() ?? new List<string>();
         var steps = PageSelectRules.Steps(target, ids, index);
         _h.ClearPageSel();
+        _h.KeepSectionOf(ids, sectionId);
         return Run(S.MovePages(sectionId, steps), _ => ok?.Invoke());
     }
 
@@ -550,8 +562,9 @@ internal sealed partial class TreeActions
     {
         var wsName = _h.Source.Workspaces.FirstOrDefault(w => w.Id == nb.WorkspaceId)?.Name ?? "this workspace";
         var owner = nb.OwnerName ?? "its owner";
-        Dialogs.Confirm(O, nb.Name, $"Notebook in {wsName} · not shared with you.\n\nOwner: {owner}\n\nAs an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {owner} to share it with you.",
-            "OK", false, () => Task.FromResult<string?>(null));
+        var body = $"Notebook in {wsName} · not shared with you.\n\nOwner: {owner}\n\nAs an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {owner} to share it with you.";
+        // the web's notebook access dialog: the same words, and "Request access" under them
+        AccessRequestDialogs.NotebookByName(_h, nb.Id, nb.Name, body);
     }
 
     public void NewSection(string notebookId, string? parentId) =>
@@ -647,7 +660,7 @@ internal sealed partial class TreeActions
         Func<Dialogs.Dest, Task<string?>>? copyTo = kind == TreeKind.Page
             ? d => d.SectionId is { } sid ? Run(S.CopyPageTo(id, sid), _ => _h.Toast("Copied")) : Task.FromResult<string?>(null)
             : null;
-        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copyTo, $"Copy “{name}” to…", startCopying: copy, filter: true);
+        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => { if (kind == TreeKind.Page) _h.KeepSectionOf(new[] { id }, d.SectionId); return Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")); }, copyTo, $"Copy “{name}” to…", startCopying: copy, filter: true);
     }
 
     /// <summary>"Move N pages to…": the sections of every notebook; the one they are all in already is marked as where they are.</summary>

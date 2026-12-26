@@ -11,6 +11,23 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="accessRequest_approve" formatted="false">Approve</string>
+    <string name="accessRequest_askTo" formatted="false">Ask to</string>
+    <string name="accessRequest_decline" formatted="false">Decline</string>
+    <string name="accessRequest_loading" formatted="false">Loading…</string>
+    <string name="accessRequest_message" formatted="false">Message (optional)</string>
+    <string name="accessRequest_messageHint" formatted="false">Why you need it</string>
+    <string name="accessRequest_notFound" formatted="false">Request not found</string>
+    <string name="accessRequest_notFoundText" formatted="false">It may have been withdrawn, or you can no longer manage that notebook.</string>
+    <string name="accessRequest_request" formatted="false">Request access</string>
+    <string name="accessRequest_roleToGive" formatted="false">Role to give</string>
+    <string name="accessRequest_send" formatted="false">Send request</string>
+    <string name="accessRequest_sending" formatted="false">Sending…</string>
+    <string name="accessRequest_title" formatted="false">Access request</string>
+    <string name="accessRequest_titleIn">Access request · %1$s</string>
+    <string name="accessRequest_withdraw" formatted="false">Withdraw</string>
+    <string name="accessRequest_withdrawRequest" formatted="false">Withdraw request</string>
+    <string name="accessRequest_withdrawn" formatted="false">Request withdrawn</string>
     <string name="android_tasks_pickWorkspaces" formatted="false">Pick workspaces</string>
     <string name="android_tasks_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces.</string>
     <string name="android_tasks_shareIn">Share in %1$s</string>
@@ -371,6 +388,7 @@
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
+    <string name="taskBulk_moveToWorkspace" formatted="false">Move to workspace</string>
     <string name="taskBulk_promote" formatted="false">Promote</string>
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
     <string name="taskDetail_addTag" formatted="false">Add tag</string>
@@ -491,4 +509,16 @@
     <string name="windows_tasks_workspacesOfView">Workspaces: %1$s</string>
     <string name="workspace_removedNotice">You no longer have access to “%1$s”.</string>
     <string name="workspace_removedNoticeDropped">You no longer have access to “%1$s”. %2$s unsent changes there were discarded.</string>
+    <string name="workspaceIcon_colour" formatted="false">Colour</string>
+    <string name="workspaceIcon_emoji" formatted="false">Emoji…</string>
+    <string name="workspaceIcon_emojiError" formatted="false">One emoji, please</string>
+    <string name="workspaceIcon_emojiHintMac" formatted="false">Ctrl + ⌘ + Space opens the emoji picker</string>
+    <string name="workspaceIcon_emojiHintWindows" formatted="false">Win + . opens the emoji picker</string>
+    <string name="workspaceIcon_emojiPlaceholder" formatted="false">Type or paste an emoji</string>
+    <string name="workspaceIcon_help" formatted="false">Shown wherever this workspace is named, so it never looks like a notebook.</string>
+    <string name="workspaceIcon_helpLocked" formatted="false">Only owners and admins can change it.</string>
+    <string name="workspaceIcon_noColour" formatted="false">No colour</string>
+    <string name="workspaceIcon_title" formatted="false">Icon</string>
+    <string name="workspaces_moveDown" formatted="false">Move down</string>
+    <string name="workspaces_moveUp" formatted="false">Move up</string>
 </resources>

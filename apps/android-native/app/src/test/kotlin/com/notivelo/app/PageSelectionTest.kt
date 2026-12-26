@@ -6,6 +6,7 @@ import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.ui.pages.NodeKind
 import com.notivelo.app.ui.pages.PageSelectRules
 import com.notivelo.app.ui.pages.TreeDialog
+import com.notivelo.app.ui.tablet.PagesPanelRules
 import com.notivelo.core.Tree
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,6 +66,63 @@ class PageSelectionTest {
         assertTrue(PageSelectRules.toMove(index, listOf("p1", "p2"), "s1").isEmpty())
         assertEquals("s1", PageSelectRules.commonSection(index, listOf("p2", "p1")))
         assertNull(PageSelectRules.commonSection(index, listOf("p1", "p4")))
+    }
+
+    @Test
+    fun movingTheOpenPageKeepsThePanesOnTheSectionItCameFrom() {
+        val m = model()
+        m.openPage("p1")
+        fun panel() = PagesPanelRules.section(m.state.value, TreeIndex(m.state.value.tree!!))?.id
+        assertEquals("s1", panel())
+        // "Move to…" and a drop both end in movePage / placePage; several picked pages in movePages.
+        m.pages.movePage("p1", "s2")
+        assertEquals("s2", m.state.value.tree!!.pages.first { it.id == "p1" }.sectionId)
+        assertEquals("p1", m.state.value.pageId)
+        assertEquals("s1", m.state.value.sectionId)
+        assertEquals("s1", panel())
+        m.pages.placePage("p1", "s1", 0)
+        m.pages.movePages(listOf("p1", "p2"), "s2")
+        assertEquals("s1", panel())
+        // Opening another page goes to that page's section again.
+        m.openPage("p4")
+        assertEquals("s2", panel())
+    }
+
+    @Test
+    fun aCtrlClickPicksAndAShiftClickPicksTheRange() {
+        // The first Ctrl-click keeps the open page picked; a second one on a picked page lets it go.
+        assertEquals(listOf("p1", "p3"), PageSelectRules.clickToggle(emptyList(), "p3", "p1"))
+        assertEquals(listOf("p1"), PageSelectRules.clickToggle(emptyList(), "p1", "p1"))
+        assertEquals(listOf("p3"), PageSelectRules.clickToggle(emptyList(), "p3", null))
+        assertEquals(listOf("p1"), PageSelectRules.clickToggle(listOf("p1", "p3"), "p3", "p2"))
+        // Shift-click: from the anchor, else the open page, in the order on screen, either way round.
+        val visible = listOf("p1", "p2", "p3", "p4")
+        assertEquals(listOf("p2", "p3", "p4"), PageSelectRules.range("p2", "p4", "p1", visible))
+        assertEquals(listOf("p1", "p2", "p3"), PageSelectRules.range(null, "p1", "p3", visible))
+        assertEquals(listOf("p3"), PageSelectRules.range(null, "p3", null, visible))
+        assertEquals(listOf("p2"), PageSelectRules.range("gone", "p2", null, visible))
+        // The rows of one column, top to bottom; a page listed twice counts once.
+        fun r(left: Float, top: Float) = androidx.compose.ui.geometry.Rect(left, top, left + 200f, top + 28f)
+        assertEquals(listOf("p2", "p1"), PageSelectRules.column(listOf("p1" to r(40f, 60f), "p4" to r(300f, 0f), "p2" to r(40f, 30f), "p2" to r(40f, 90f)), 40f))
+    }
+
+    @Test
+    fun aCtrlClickStartsSelectModeAndAShiftClickExtendsIt() {
+        val m = model()
+        m.openPage("p1")
+        m.pages.clickPages("p3", false, emptyList())
+        var s = m.state.value.pages
+        assertTrue(s.selecting)
+        assertEquals(listOf("p1", "p3"), s.selectedPages)
+        // Shift-click ranges from the page last Ctrl-clicked.
+        m.pages.clickPages("p2", true, listOf("p1", "p2", "p3"))
+        s = m.state.value.pages
+        assertEquals(listOf("p2", "p3"), s.selectedPages)
+        m.pages.endPageSelection()
+        assertFalse(m.state.value.pages.selecting)
+        // With nothing picked a Shift-click ranges from the open page.
+        m.pages.clickPages("p3", true, listOf("p1", "p2", "p3"))
+        assertEquals(listOf("p1", "p2", "p3"), m.state.value.pages.selectedPages)
     }
 
     @Test

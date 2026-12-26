@@ -72,7 +72,7 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
             onPage -> "Text · Lists · Insert · Page · View"
             else -> "New · Import"
         }
-        CollapsedRibbon(strip) { shellUi.collapseRibbon(false) }
+        CollapsedRibbon(strip, state, actions) { shellUi.collapseRibbon(false) }
         return
     }
     Row(
@@ -84,6 +84,7 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(m.gap),
     ) {
+        com.notivelo.app.ui.HistoryButtons(state, actions)
         when {
             state.settings != null -> RbButton(Ic.arrowLeft, m) { actions.closeSettings() }
             state.tab == Tab.Tasks -> TasksRibbon(m, state, actions, onNotYet)
@@ -104,7 +105,7 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
 
 /** The collapsed ribbon (`.ribbon.is-collapsed`): a 30 dp strip naming the groups, with "Show ribbon" at the right; a tap anywhere brings the ribbon back. */
 @Composable
-private fun CollapsedRibbon(strip: String, onShow: () -> Unit) {
+private fun CollapsedRibbon(strip: String, state: AppState, actions: ShellActions, onShow: () -> Unit) {
     val p = pal()
     Row(
         Modifier
@@ -117,7 +118,8 @@ private fun CollapsedRibbon(strip: String, onShow: () -> Unit) {
             .testTag("ribbon-collapsed"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WText(strip, 12f, p.textMuted, Modifier.weight(1f), lineHeight = 1.3f)
+        com.notivelo.app.ui.HistoryButtons(state, actions, height = 26.dp)
+        WText(strip, 12f, p.textMuted, Modifier.weight(1f).padding(start = 8.dp), lineHeight = 1.3f)
         Row(Modifier.height(26.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             WText("Show ribbon", 14f, p.text2, weight = 500, lineHeight = 1.2f)
             LIcon(Ic.chevronDown, 14.dp, p.text2)

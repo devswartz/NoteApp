@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 using static Notivelo.Windows.Views.PageDialogs;
@@ -61,6 +62,17 @@ internal static class PeopleDialogs
         var invite = Dialogs.Btn(o, "Invite", true, id: "members-invite-submit");
         Grid.SetColumn(invite, 2); inviteRow.Children.Add(invite);
         panel.Children.Add(inviteRow);
+        // Teams to join and notebooks to give on joining (parity gap 53; the web's MembersPanel): shown when the core offers any.
+        var extras = InviteExtrasInfo.None; IReadOnlyList<string> teamIds = Array.Empty<string>(); IReadOnlyList<InviteNotebookPick> give = Array.Empty<InviteNotebookPick>();
+        var extrasRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = Visibility.Collapsed };
+        var teamsBtn = Ghost(o, InviteExtrasRules.TeamsTitle, "members-invite-teams", InviteExtrasRules.TeamsTitle, bordered: true);
+        ((StackPanel)teamsBtn.Content).Spacing = 6; ((StackPanel)teamsBtn.Content).Children.Insert(0, new Icon("users-round", 14, Br(o, "Text2")));
+        var booksBtn = Ghost(o, InviteExtrasRules.NotebooksTitle, "members-invite-notebooks", InviteExtrasRules.NotebooksTitle, bordered: true);
+        ((StackPanel)booksBtn.Content).Spacing = 6; ((StackPanel)booksBtn.Content).Children.Insert(0, new Icon("book-open", 14, Br(o, "Text2")));
+        extrasRow.Children.Add(teamsBtn); extrasRow.Children.Add(booksBtn);
+        panel.Children.Add(extrasRow);
+        var chips = new WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6, Visibility = Visibility.Collapsed };
+        panel.Children.Add(chips);
         var policyNote = new StackPanel();   // the personal-workspace note, or why membership changes can't be made from this sign-in
         panel.Children.Add(policyNote);
 
@@ -97,6 +109,69 @@ internal static class PeopleDialogs
             ((TextBlock)((StackPanel)roleBtn.Content).Children[0]).Text = PeopleRules.RoleLabel(inviteRole);
             AutomationProperties.SetItemStatus(roleBtn, "role=" + inviteRole);
             invite.IsEnabled = CanInvite();
+            DrawExtras();
+        }
+        Border Chip(string icon, string text, string id, string removeName, Action remove, UIElement? middle = null)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            row.Children.Add(new Icon(icon, 12, Br(o, "Text2")) { VerticalAlignment = VerticalAlignment.Center });
+            var t = Ui.Text(text, 12, Br(o, "Text2"), 500); t.VerticalAlignment = VerticalAlignment.Center; t.MaxWidth = 180; t.TextTrimming = TextTrimming.CharacterEllipsis;
+            row.Children.Add(t);
+            if (middle is not null) row.Children.Add(middle);
+            var x = Ui.IconButton("x", 12, 18, 18, removeName, 9);
+            x.Padding = new Thickness(0); x.MinWidth = 0; x.MinHeight = 0; x.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetAutomationId(x, id); AutomationProperties.SetName(x, removeName);
+            x.Click += (_, _) => remove();
+            row.Children.Add(x);
+            return new Border { Height = 22, Padding = new Thickness(7, 0, 2, 0), CornerRadius = new CornerRadius(6), Background = Br(o, "BgHover"), Child = row };
+        }
+        void DrawExtras()
+        {
+            var allowed = InviteAllowed();
+            extrasRow.Visibility = allowed && InviteExtrasRules.Offered(extras) ? Visibility.Visible : Visibility.Collapsed;
+            teamsBtn.Visibility = extras.Teams.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            booksBtn.Visibility = extras.Notebooks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ((TextBlock)((StackPanel)teamsBtn.Content).Children[1]).Text = InviteExtrasRules.TeamsLabel(teamIds.Count);
+            ((TextBlock)((StackPanel)booksBtn.Content).Children[1]).Text = InviteExtrasRules.NotebooksLabel(give.Count);
+            AutomationProperties.SetItemStatus(teamsBtn, "picked=" + teamIds.Count);
+            AutomationProperties.SetItemStatus(booksBtn, "picked=" + give.Count);
+            chips.Children.Clear();
+            chips.Visibility = allowed && (teamIds.Count > 0 || give.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var id in teamIds)
+            {
+                var team = id;
+                chips.Children.Add(Chip("users-round", InviteExtrasRules.TeamChip(extras, id), "members-invite-team-x-" + id, InviteExtrasRules.RemoveTeamName(extras, id),
+                    () => { teamIds = InviteExtrasRules.ToggleTeam(teamIds, team); DrawExtras(); }));
+            }
+            foreach (var g in give)
+            {
+                var pick = g;
+                var access = InviteExtrasRules.AccessName(extras, g.Id);
+                var role = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 18, MinWidth = 0, MinHeight = 0, Padding = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center,
+                    Content = Ui.Text(InviteExtrasRules.RoleLabel(g.Role), 12, Br(o, "Accent"), 500) };
+                AutomationProperties.SetAutomationId(role, "members-invite-notebook-role-" + g.Id); AutomationProperties.SetName(role, access);
+                AutomationProperties.SetItemStatus(role, "role=" + g.Role);
+                ToolTipService.SetToolTip(role, access);
+                role.Click += (_, _) => PopupMenu.Show(o, InviteExtrasRules.Roles.Select(r =>
+                    new MenuEntry(InviteExtrasRules.RoleLabel(r), Check: r == pick.Role, Id: $"members-invite-notebook-role-{r}", Click: () => { give = InviteExtrasRules.SetRole(give, pick.Id, r); DrawExtras(); })).ToList(), role, endAlign: true, width: 160);
+                chips.Children.Add(Chip("book-open", InviteExtrasRules.NotebookChip(extras, g.Id), "members-invite-notebook-x-" + g.Id, InviteExtrasRules.RemoveNotebookName(extras, g.Id),
+                    () => { give = InviteExtrasRules.ToggleNotebook(give, pick.Id); DrawExtras(); }, role));
+            }
+        }
+        // A pick keeps the menu open (the web's keepOpen): the menu closes on a click, so it is shown again with the new ticks.
+        void TeamsMenu()
+        {
+            var rows = new List<MenuEntry> { MenuEntry.Label(InviteExtrasRules.TeamsTitle) };
+            rows.AddRange(extras.Teams.Select(t => new MenuEntry(t.Name, Check: teamIds.Contains(t.Id), Id: "members-invite-team-" + t.Id,
+                Click: () => { teamIds = InviteExtrasRules.ToggleTeam(teamIds, t.Id); DrawExtras(); TeamsMenu(); })));
+            PopupMenu.Show(o, rows, teamsBtn, width: 240);
+        }
+        void NotebooksMenu()
+        {
+            var rows = new List<MenuEntry> { MenuEntry.Label(InviteExtrasRules.NotebooksHeading) };
+            rows.AddRange(extras.Notebooks.Select(n => new MenuEntry(n.Name, Check: give.Any(g => g.Id == n.Id), Id: "members-invite-notebook-" + n.Id,
+                Click: () => { give = InviteExtrasRules.ToggleNotebook(give, n.Id); DrawExtras(); NotebooksMenu(); })));
+            PopupMenu.Show(o, rows, booksBtn, width: 240);
         }
         void DrawPolicy()
         {
@@ -210,8 +285,13 @@ internal static class PeopleDialogs
         async Task Reload()
         {
             var pending = src.LoadMembershipPolicy();
+            var offered = src.LoadInviteExtras();
             var r = await src.LoadPeople();
             var p = await pending;
+            var x = await offered;
+            extras = x.Ok && x.Value is { } can ? can : InviteExtrasInfo.None;   // none (or it can't be read): no pickers
+            teamIds = teamIds.Where(id => extras.Teams.Any(t => t.Id == id)).ToList();
+            give = give.Where(g => extras.Notebooks.Any(n => n.Id == g.Id)).ToList();
             if (p.Ok && p.Value is { } got) { policy = got; if (got.MyRole.Length > 0) myRole = got.MyRole; }   // else the role-based fallback (Q7)
             busy = false;
             if (r.Ok) { data = r.Value; DrawAll(); }
@@ -231,8 +311,9 @@ internal static class PeopleDialogs
         {
             if (!CanInvite()) return;
             var to = email.Text.Trim(); busy = true; ClearError(); DrawInvite();
-            var r = await src.InviteToWorkspace(to, inviteRole);
+            var r = await src.InviteToWorkspace(to, inviteRole, teamIds, give);
             if (!r.Ok) { Fail(r.Error!, r.Code); return; }
+            teamIds = Array.Empty<string>(); give = Array.Empty<InviteNotebookPick>();
             email.Text = "";
             inviteUrl = r.Value!.Status == "invited" ? r.Value.InviteUrl : null;   // always offered, in case the email lands in spam or the server sends none
             h.Toast(PeopleRules.InvitedToast(r.Value, to));
@@ -283,6 +364,8 @@ internal static class PeopleDialogs
 
         roleBtn.Click += (_, _) => PopupMenu.Show(o, Roles().Select(r =>
             new MenuEntry(PeopleRules.RoleLabel(r), Check: r == inviteRole, Id: $"members-invite-role-{r}", Click: () => { inviteRole = r; DrawInvite(); })).ToList(), roleBtn, endAlign: true, width: 160);
+        teamsBtn.Click += (_, _) => TeamsMenu();
+        booksBtn.Click += (_, _) => NotebooksMenu();
         email.TextChanged += (_, _) => DrawInvite();
         email.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { e.Handled = true; _ = Invite(); } };
         invite.Click += (_, _) => _ = Invite();

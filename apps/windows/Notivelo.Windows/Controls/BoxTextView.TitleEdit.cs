@@ -145,6 +145,11 @@ internal sealed partial class BoxTextView
                 e.Handled = true;
                 TitleBackspaceAtStart(taskId);
             }
+            else if (ArrowName(e.Key) is { } arrow && TitleKeyRules.ArrowLeaves(arrow, tb.SelectionStart, tb.SelectionLength, tb.Text.Length) is var dir && dir != 0)
+            {
+                // the arrows leave the title for the text above or below (the web's focusEditorAt); with no text in the box the field keeps them
+                if (TitleArrowOut(taskId, dir > 0)) e.Handled = true;
+            }
         };
         tb.LostFocus += (_, _) => tb.DispatcherQueue.TryEnqueue(() =>
         {
@@ -262,6 +267,28 @@ internal sealed partial class BoxTextView
         _titleBox = null;
         Relaid();
         Focus(FocusState.Programmatic);
+    }
+
+    private static string? ArrowName(VirtualKey k) => k switch
+    {
+        VirtualKey.Up => "ArrowUp", VirtualKey.Down => "ArrowDown", VirtualKey.Left => "ArrowLeft", VirtualKey.Right => "ArrowRight", _ => null,
+    };
+
+    /// <summary>An arrow key left the title field: the title is saved and the caret goes to the text below the task line (its first note line
+    /// when its notes show) or above it. False when the box has no text for it to go to (the field stays open).</summary>
+    private bool TitleArrowOut(string taskId, bool down)
+    {
+        if (_titleEditId != taskId) return false;
+        var at = _boxes.FindIndex(b => b.Line.Kind == "taskRef" && b.Line.TaskId == taskId);
+        if (at < 0) return false;
+        var caret = TitleKeyRules.ArrowCaret(_boxes.Select(b => new TitleLine((int)b.Line.Offset, (int)b.Line.Len, b.Line.IsText, b.Hidden)).ToList(), at, down);
+        if (caret is not { } c) return false;
+        FinishTitleEdit(taskId, save: true, refocus: false);
+        try { _session.SetViewSelection((uint)c, (uint)c); }
+        catch (Exception ex) { Log("title arrow", ex); }
+        Render();
+        Focus(FocusState.Programmatic);
+        return true;
     }
 
     /// <summary>Tab or Shift+Tab in the title field: the task line goes one level in (under the line above) or out, and the field stays open on it

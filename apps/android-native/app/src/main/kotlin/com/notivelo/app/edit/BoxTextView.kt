@@ -431,7 +431,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (!env.taskModel) return false
         val ids = input.engine.selectedTaskIds()
         if (ids.isEmpty()) return false
-        return tm.clip(if (cut) com.notivelo.core.TaskClipOp.CUT else com.notivelo.core.TaskClipOp.COPY, ids, env.pageId, input.engine.selectionJson())
+        if (!tm.clip(if (cut) com.notivelo.core.TaskClipOp.CUT else com.notivelo.core.TaskClipOp.COPY, ids, env.pageId, input.engine.selectionJson())) return false
+        // The selected text around the task lines is cut now (it is on the task clipboard), or the paste would double it.
+        if (cut) engineEdit { it.cutAroundTasks() }
+        return true
     }
 
     /**

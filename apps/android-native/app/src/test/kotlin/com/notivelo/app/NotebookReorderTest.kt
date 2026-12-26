@@ -112,6 +112,27 @@ class NotebookReorderTest {
         assertTrue(placed.isEmpty())
     }
 
+    @Test fun `carried beside the dropdown, no line stays and letting go moves nothing`() {
+        val placed = mutableListOf<String>()
+        val drag = dragState(placed)
+        drag.start("a", 20f, 50f)
+        drag.move(90f)
+        assertEquals(NotebookDropHit("c", after = true), drag.hit)
+        // Right of every row.
+        drag.move(0f, 200f)
+        assertNull(drag.hit)
+        assertEquals("a", drag.dragging)
+        // Back over the rows: the line is back.
+        drag.move(0f, -200f)
+        assertEquals(NotebookDropHit("c", after = true), drag.hit)
+        // Left of every row, and let go there.
+        drag.move(0f, -60f)
+        assertNull(drag.hit)
+        drag.end()
+        assertTrue(placed.isEmpty())
+        assertNull(drag.dragging)
+    }
+
     @Test fun `a dragged row that leaves the menu ends the drag`() {
         val placed = mutableListOf<String>()
         val drag = dragState(placed)
