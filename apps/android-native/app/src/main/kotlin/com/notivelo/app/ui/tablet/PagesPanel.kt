@@ -92,10 +92,14 @@ object PagesPanelRules {
     fun dropAtEnd(index: TreeIndex, id: String, section: Section): TreeMove.Page? =
         TreeDrop.resolve(index, NodeKind.Page, id, NodeKind.Section, section.id, DropZone.Into) as? TreeMove.Page
 
-    /** The open page's section, else the open section, else the first section of the notebook the sidebar shows. */
+    /**
+     * The open section (opening a page makes its section the open one), else the open page's section, else the first section
+     * of the notebook the sidebar shows. The open section comes first: when the open page is moved to another section the
+     * panel stays on the section it came from, as the tree does (the web's pane pin).
+     */
     fun section(state: AppState, index: TreeIndex): Section? {
-        index.page(state.pageId)?.let { p -> index.section(p.sectionId)?.let { return it } }
         index.section(state.sectionId)?.let { return it }
+        index.page(state.pageId)?.let { p -> index.section(p.sectionId)?.let { return it } }
         val nb = index.resolveNotebook(state.notebookId) ?: return null
         return index.sections(nb).firstOrNull()
     }
