@@ -34,7 +34,7 @@ extension AccessRequestRules {
     /// Why asking failed, as the web words it.
     static func askError(_ error: Error) -> String {
         if case let .Server(status, message, _)? = error as? CoreError { return accessRequestAskError(status: status, message: message) }
-        return SettingsMessage.text(error)
+        return SettingsMessage.text(error) ?? SessionModel.plainMessage(error)
     }
 
     static func actions(_ r: AccessRequest) -> Actions {
@@ -104,7 +104,7 @@ struct RequestAccessBlock: View {
                 shell.accessRequested[pageId] = nil
                 shell.say(L10n.accessRequestWithdrawn)
             case let .failure(e):
-                shell.say(SettingsMessage.text(e))
+                if let message = SettingsMessage.text(e) { shell.say(message) }
             }
         }
     }
@@ -272,7 +272,7 @@ struct AccessRequestCard: View {
                 if case let .Server(status, _, _)? = e as? CoreError, status == 404 {
                     missing = (L10n.accessRequestNotFound, L10n.accessRequestNotFoundText)
                 } else {
-                    missing = (L10n.accessRequestTitle, SettingsMessage.text(e))
+                    missing = (L10n.accessRequestTitle, SettingsMessage.text(e) ?? SessionModel.plainMessage(e))
                 }
             }
         }
@@ -295,7 +295,7 @@ struct AccessRequestCard: View {
                 shell.say(approve ? accessRequestApprovedText(request: r, role: role) : accessRequestDeclinedText(request: r))
             case let .failure(e):
                 // Someone else decided meanwhile, or the requester left: say so and show the request as it is now.
-                shell.say(SettingsMessage.text(e))
+                if let message = SettingsMessage.text(e) { shell.say(message) }
                 load()
             }
         }
@@ -312,7 +312,7 @@ struct AccessRequestCard: View {
                 shell.accessRequested = shell.accessRequested.filter { $0.value.id != id }
                 shell.say(L10n.accessRequestWithdrawn)
             case let .failure(e):
-                shell.say(SettingsMessage.text(e))
+                if let message = SettingsMessage.text(e) { shell.say(message) }
             }
             load()
         }
