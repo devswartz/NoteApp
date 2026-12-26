@@ -19,20 +19,20 @@ class PhoneFavouritesTest {
 
     @Test
     fun everyWorkspacesFavouritesAreListedInTheOrderAdded() {
-        val favourites = mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("q1"))
+        val favourites = listOf("p2", "p1", "q1")
         assertEquals(listOf("p2", "p1", "q1"), phoneFavourites(index, favourites).map { it.id })
     }
 
     @Test
     fun aPageThatIsGoneIsLeftOutAndNoPageIsListedTwice() {
-        val favourites = mapOf("w1" to listOf("gone", "p1"), "w2" to listOf("p1", "q1"))
+        val favourites = listOf("gone", "p1", "p1", "q1")
         assertEquals(listOf("p1", "q1"), phoneFavourites(index, favourites).map { it.id })
     }
 
     @Test
     fun nothingWithoutFavouritesOrBeforeTheTreeIsRead() {
-        assertEquals(emptyList<String>(), phoneFavourites(index, emptyMap()).map { it.id })
-        assertEquals(emptyList<String>(), phoneFavourites(index, mapOf("w1" to listOf("gone"))).map { it.id })
-        assertEquals(emptyList<String>(), phoneFavourites(null, mapOf("w1" to listOf("p1"))).map { it.id })
+        assertEquals(emptyList<String>(), phoneFavourites(index, emptyList()).map { it.id })
+        assertEquals(emptyList<String>(), phoneFavourites(index, listOf("gone")).map { it.id })
+        assertEquals(emptyList<String>(), phoneFavourites(null, listOf("p1")).map { it.id })
     }
 }
