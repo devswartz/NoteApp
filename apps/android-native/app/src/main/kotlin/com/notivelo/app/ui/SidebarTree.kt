@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,6 +27,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -120,6 +129,7 @@ fun SectionTree(
     // Select mode: a drag of one of several picked pages moves them all (the web's multi-page drag).
     drag.picked = com.notivelo.app.ui.pages.LocalPagePicks.current.ids
     drag.onMovePages = { m -> pages.placePages(m.ids, m.sectionId, m.index) }
+    drag.badge = com.notivelo.app.ui.pages.LocalDragBadge.current
     Column {
         for (section in index.sections(notebook)) {
             SectionNode(index, section, 0, collapsed, if (canEdit) drag else null, selectedSectionId, selectedPageId, taskCounts, metrics, openSection, onPage, onNotYet, canEdit, pagesInTree)
@@ -240,6 +250,11 @@ fun PageRow(
     // Select mode: a tap picks the page (or lets it go) instead of opening it.
     val picks = com.notivelo.app.ui.pages.LocalPagePicks.current
     val picked = page.id in picks.ids
+    // A mouse: Ctrl-click picks the page or lets it go, Shift-click picks the range from the last one (treeDnd.ts `selectPageClick`).
+    val rows = com.notivelo.app.ui.pages.LocalPageRows.current
+    val token = remember { Any() }
+    val keys = remember { BooleanArray(2) }
+    DisposableEffect(token) { onDispose { rows.forget(token) } }
     Row(
         Modifier
             .fillMaxWidth()
@@ -247,7 +262,26 @@ fun PageRow(
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
             .pickedLook(picked, p.bgActive, p.accent)
             .semantics { this.selected = picked }
-            .rowTap({ if (picks.selecting) edits.pickPage(page.id) else onClick() }, if (drag == null && listDrag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
+            .onGloballyPositioned { rows.put(token, page.id, it.boundsInRoot()) }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        if (e.changes.any { it.changedToDownIgnoreConsumed() }) {
+                            keys[0] = runCatching { e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed }.getOrDefault(false)
+                            keys[1] = runCatching { e.keyboardModifiers.isShiftPressed }.getOrDefault(false)
+                        }
+                    }
+                }
+            }
+            .rowTap({
+                when {
+                    keys[1] -> edits.clickPages(page.id, true, rows.around(token))
+                    keys[0] -> edits.clickPages(page.id, false, emptyList())
+                    picks.selecting -> edits.pickPage(page.id)
+                    else -> onClick()
+                }
+            }, if (drag == null && listDrag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
             .testTag("page-row-${page.id}")
             .treeDrag(drag, NodeKind.Page, page.id) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .dropMark(drag, NodeKind.Page, page.id, p.accent)

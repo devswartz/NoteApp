@@ -49,6 +49,9 @@ class TreeDragState(private val slopPx: Float = 12f) {
     var picked: List<String> = emptyList()
     var onMovePages: (PagesDrop.Move) -> Unit = {}
 
+    /** Where the "3 pages" badge of such a drag is drawn ([DragBadgeHost]); none: no badge. */
+    var badge: DragBadgeState? = null
+
     /** The row goes with the drag: the one picked up, or another of the picked pages it carries. */
     fun carries(kind: NodeKind, id: String): Boolean {
         val (dk, did) = dragging ?: return false
@@ -88,6 +91,9 @@ class TreeDragState(private val slopPx: Float = 12f) {
     private fun update() {
         val (dk, did) = dragging ?: return
         val fav = favourites
+        // Several pages carried: the badge follows the pointer once the drag has moved.
+        val carried = if (dk == NodeKind.Page && moved) PagesDrop.carried(index, picked, did).size else 0
+        if (carried > 1) badge?.show(carried, Offset(pointerX, pointerY)) else badge?.hide()
         // Beside the tree (a tablet: over the pages panel or the page): nothing is a drop target there, so no row stays
         // marked and letting go moves nothing (the web clears the highlight when the pointer leaves the pane).
         if (outsideTree()) {
@@ -137,7 +143,7 @@ class TreeDragState(private val slopPx: Float = 12f) {
         TreeDrop.resolve(idx, dk, did, h.kind, h.id, h.zone)?.let(onMove)
     }
 
-    fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false }
+    fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false; badge?.hide() }
 
     /** A page is being dragged out of the tablet's pages panel ([ListDragState]): the Favourites heading shows for it as for a page dragged in the tree. */
     var guestPage by mutableStateOf(false)
