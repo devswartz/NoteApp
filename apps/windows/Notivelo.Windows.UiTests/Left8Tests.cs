@@ -140,6 +140,16 @@ public class Left8Tests
     });
 
     [Fact]
+    public void Settings_has_a_Keyboard_shortcuts_section_with_the_list_of_the_sheet() => AppHost.Run(nameof(Settings_has_a_Keyboard_shortcuts_section_with_the_list_of_the_sheet), h =>
+    {
+        OpenSettings(h, "shortcuts");
+        Find(h, "settings-shortcuts");
+        Assert.Equal("Search: Ctrl K", Name(h, "shortcut-search"));
+        Press(h, "settings-shortcuts-feedback");                                 // the Help group at the foot of the list, as on the web
+        Find(h, "feedback-dialog");
+    });
+
+    [Fact]
     public void Feedback_is_also_in_the_shortcut_sheet_Help_group_and_stops_at_five_an_hour() => AppHost.Run(nameof(Feedback_is_also_in_the_shortcut_sheet_Help_group_and_stops_at_five_an_hour), h =>
     {
         Press(h, "rail-account"); Find(h, "menu-account"); Press(h, "menu-shortcuts");
