@@ -29,7 +29,7 @@ internal sealed partial class CoreNotesSource
     private InboxItem Map(N.AppNotification n)
     {
         var actor = n.ActorId is null ? null : n.ActorId == _user.Id ? (_user.Name, (string?)null) : _members.FirstOrDefault(m => m.Id == n.ActorId) is { } m ? (m.Name.Length > 0 ? m.Name : m.Email, m.Color) : default((string, string?)?);
-        return new InboxItem(n.Id, n.Kind, actor?.Item1, actor?.Item2, n.Title, n.Body, n.CreatedAt, n.IsRead, n.WorkspaceId, n.PageId, n.TaskId);
+        return new InboxItem(n.Id, n.Kind, actor?.Item1, actor?.Item2, n.Title, n.Body, n.CreatedAt, n.IsRead, n.WorkspaceId, n.PageId, n.TaskId, AccessRequestRules.RequestIdOf(n.Kind, n.Link));
     }
 
     public Task<PageToolResult<InboxPage>> LoadInbox(string? before) => Tool(async () =>

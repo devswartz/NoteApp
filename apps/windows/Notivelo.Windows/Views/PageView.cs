@@ -459,6 +459,8 @@ internal sealed partial class PageView : ThemedControl
         var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 6 };
         sp.Children.Add(Ui.Text("Page not found", 20, B("Text"), 700));
         sp.Children.Add(Ui.Text("It may have been moved or deleted.", 14, B("TextMuted")));
+        // the web's "Page not found": someone without access to the page's notebook can ask for it (nothing is shown on a server without the feature)
+        if (Host is { } host && PageId is { } id) sp.Children.Add(AccessRequestDialogs.Block(host, null, id, null, true, HorizontalAlignment.Center).With(b => b.Margin = new Thickness(0, 10, 0, 0)));
         Grid.SetRowSpan(sp, 2);
         return sp;
     }

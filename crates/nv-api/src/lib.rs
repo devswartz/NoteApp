@@ -7,6 +7,7 @@
 //!
 //! The client is blocking: the core calls it from its own threads, never the UI thread.
 
+mod access_requests;
 mod account;
 mod admin;
 mod catchup;
@@ -34,6 +35,7 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+pub use access_requests::{AccessRequest, AccessRequests};
 pub use admin::*;
 pub use core_orgs::{
     core_role, notivelo_role, CoreInvitation, CoreReply, CoreRequest, MemberOrgInfo, Roster,
