@@ -10,6 +10,18 @@ final class TaskViewContractTests: XCTestCase {
     /// The web lists, groups and counts a locked page's tasks like any others (the core has already taken their words out).
     func testTasksOnLockedPagesAreListedAndCountedAlike() throws { try runCases(locked: true) }
 
+    /// The web keeps a task ticked a moment ago in its open list (`visibleOpen`: open, or lingering), in its place.
+    func testATaskTickedAMomentAgoStaysAmongTheOpenOnes() {
+        let tasks = ["a", "b", "c"].map { ContractTask(["id": $0, "assigneeId": "me", "status": $0 == "a" ? "open" : "done"], locked: false) }
+        var rules = TaskRules<ContractTask>(me: "me", isDone: { $0.done }, createdBy: { _ in nil }, completedBy: { _ in nil }, teamId: { _ in nil })
+        XCTAssertEqual(rules.starting(.my, tasks).map(\.id), ["a"])
+        rules.lingers = { $0.id == "b" }
+        XCTAssertEqual(rules.starting(.my, tasks).map(\.id), ["a", "b"])
+        XCTAssertEqual(rules.count(.all, tasks), 2)
+        XCTAssertEqual(TaskLinger.seconds, 1.4)
+        XCTAssertEqual(TaskLinger.opacity, 0.55)
+    }
+
     private func runCases(locked: Bool) throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "task-views", withExtension: "json"), "task-views.json is not in the test bundle")
         let file = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? Object)
