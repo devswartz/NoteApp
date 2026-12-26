@@ -175,7 +175,12 @@ hand when it matters.
   failure. Every Android Gradle job sets `GRADLE_OPTS` in the workflow. These are android-core.yml and android-native.yml at
   workflow level, and bdd.yml `android` at job level:
   `"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"`, `-Dorg.gradle.workers.max=2`, and
-  `kotlin.daemon.jvmargs=-Xmx1g` (both as `-Dorg.gradle.project.` and as a plain `-D`).
+  `kotlin.daemon.jvmargs` (both as `-Dorg.gradle.project.` and as a plain `-D`): `-Xmx2g` in android-native.yml and bdd.yml,
+  which compile the app, and `-Xmx1g` in android-core.yml.
+  - The Kotlin compiler runs in its own JVM, so this is its whole heap. With 1 GB, `:app:compileDebugKotlin` failed about
+    every second run on 2026-12-26 ("OutOfMemoryError: GC overhead limit exceeded", "Not enough memory to run
+    compilation") once the app had grown to about 48,000 lines of Kotlin. It was not the runner: the same commit passed and
+    failed. A heap limit is a ceiling, not a reservation, and the compiler's JVM lives only for the compile tasks.
   - These are system properties, so they beat `apps/android-native/gradle.properties` (`-Xmx3g`). That file is untouched,
     so local builds are unchanged.
   - The Gradle start scripts (gradlew and setup-gradle's `gradle`) split `GRADLE_OPTS` with xargs, which keeps the quoted

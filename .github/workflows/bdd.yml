@@ -662,11 +662,13 @@ jobs:
       # Bounded Gradle memory on the shared Linux host (the Linux runner VM: 4 runners, 16 GB; one of the Linux runners was OOM-killed on 2026-12-15).
       # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
       # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
+      # The Kotlin compiler's own JVM gets 2 GB: with 1 GB :app:compileDebugKotlin ran out of heap once the app passed ~48,000 lines
+      # ("GC overhead limit exceeded", 2026-12-26). android-core.yml compiles only the small NotiveloCore module and stays at 1 GB.
       GRADLE_OPTS: >-
         "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
         -Dorg.gradle.workers.max=2
-        -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx1g
-        -Dkotlin.daemon.jvmargs=-Xmx1g
+        -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx2g
+        -Dkotlin.daemon.jvmargs=-Xmx2g
       NV_ABIS: 'x86_64'
     steps:
       - uses: actions/checkout@v4
