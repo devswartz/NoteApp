@@ -38,8 +38,13 @@ struct MacCommands: Commands {
     }
 
     /// Cmd-K in the box with the keyboard edits a link: text is selected or the caret is in a link. A task title being
-    /// typed in keeps the link editor (the box's selection is not what has the keyboard then).
+    /// typed in goes by its own selection (the title's field editor has the keyboard then, not the box): with only a
+    /// caret Cmd-K opens the search, as everywhere else.
     private var linkKeyEditsLink: Bool {
+        if focus.titleUndo?.isEditing() == true {
+            let selected = (NSApp.keyWindow?.firstResponder as? NSText)?.selectedRange.length ?? 0
+            return LinkKey.editsLink(hasSelection: selected > 0, caretInLink: false)
+        }
         guard let box = focus.box as? MacBoxView, NSApp.keyWindow?.firstResponder === box else { return true }
         return LinkKey.editsLink(hasSelection: box.hasSelection, caretInLink: box.caretInLink)
     }
