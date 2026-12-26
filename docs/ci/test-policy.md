@@ -26,8 +26,9 @@ own version of this page with the same rule.
   which runs it on dispatch only), used as the store-release gate above. The app builds in `desktop.yml`, `mobile.yml` and
   `apple-release.yml` keep their triggers.
 - Self-hosted runners: Apple jobs (`apple-release.yml`, the `apple-checks.yml` it calls, the Apple job of `bdd.yml`) run on the
-  self-hosted Mac, `[self-hosted, macOS, notivelo-mac, xcode-26]`. The labels of every other job, and which ones stay
-  GitHub-hosted, are in [self-hosted-main.md](self-hosted-main.md).
+  self-hosted Mac, `[self-hosted, macOS, notivelo-mac, xcode-26]`. The labels of every other job, and the
+  repository variables that can put some Linux jobs back on GitHub-hosted runners, are in
+  [self-hosted-main.md](self-hosted-main.md).
   Nothing uses `pull_request_target`. A self-hosted job in a workflow with a `pull_request` trigger must keep the fork guard:
   it runs for a pull request only if `head.repo.full_name == github.repository`.
 
@@ -105,8 +106,8 @@ gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.
 ## BDD (`.github/workflows/bdd.yml`)
 
 The shared plain-English scenarios (`features/*.feature`, docs/testing/bdd.md) run on web, Windows, Mac, iPad and Android
-from one reusable workflow, `bdd.yml` (`workflow_dispatch` and `workflow_call`; never on push or pull request; GitHub-hosted
-runners only). Only its `summary` job decides: a failed scenario, or a platform that produced no results, fails it; pending,
+from one reusable workflow, `bdd.yml` (`workflow_dispatch` and `workflow_call`; never on push or pull request; self-hosted
+runners, except that `release.yml` can put its web gate on GitHub-hosted with `NV_RELEASE_GATES_HOSTED=true`). Only its `summary` job decides: a failed scenario, or a platform that produced no results, fails it; pending,
 known gap, n/a and flaky (passed on retry) do not. One exception: the Windows job runs only on a manual BDD dispatch and on
 a Microsoft Store release (`windows_in_release`; it takes over a real PC's screen, and the `notivelo-win-ui` label is added
 by hand for approved sessions), and only while repository variable `NV_WIN_UI_RUNNER` is `true` (set it while a runner
