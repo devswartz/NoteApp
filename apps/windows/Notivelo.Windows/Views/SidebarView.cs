@@ -172,7 +172,7 @@ internal sealed class SidebarView : ThemedControl
     }
 
     // ---- drag to reorder / move (the web's treeDnd.ts): drag a page or a section; the row under the pointer shows where it lands ----------------------
-    // The top quarter of a row drops before it, the bottom quarter after it, the middle into it (a section row only). Pages go into sections; sections go next to
+    // The top 30% of a row drops before it, the bottom 30% after it, the middle into it (a section row only). Pages go into sections; sections go next to
     // sections or into one (the core refuses past three levels and says so). Move up / Move down in the menus do the same without a pointer. A page dropped on the
     // Favourites (their heading, or before / after a favourite) is pinned there; favourites themselves drag to reorder, viewers' too (they are kept on this device).
     // The drag is shared by the tree and the pages panel (two instances), so a page from the panel drops on a section of the tree.
