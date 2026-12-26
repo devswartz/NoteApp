@@ -90,7 +90,7 @@ extension Shell {
     /// A drop of several pages: onto a section (to its end), or before / after a page. They keep their relative order (the
     /// list's), one `queueMovePage` each inside one tree change. The toast's Undo puts each back where it was.
     func droppedPages(_ ids: [String], on target: DropTarget, place: DropPlace, _ session: SessionModel) -> Bool {
-        guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
+        guard session.canEditTree, Bdd.on || !session.preview, let tree = Bdd.on ? BddStore.shared.tree : session.tree else { return false }
         let wanted = Set(ids)
         let sectionRank = Dictionary(uniqueKeysWithValues: tree.sections.enumerated().map { ($1.id, $0) })
         let moving = tree.pages.filter { wanted.contains($0.id) }
@@ -119,6 +119,14 @@ extension Shell {
             return (page.id, page.sectionId, sibs.firstIndex { $0.id == page.id } ?? 0)
         }
         let first = at
+        if Bdd.on {
+            // No server in BDD mode: the move is made in the sample tree, with the same order and the same message.
+            BddStore.shared.move(pages: moving.map(\.id), to: sectionId, at: at)
+            expanded.insert(sectionId)
+            endPageSelection()
+            say(moving.count == 1 ? "Page moved" : "\(moving.count) pages moved")
+            return true
+        }
         session.changeTree({ core, _ -> Void in
             for (k, page) in moving.enumerated() {
                 try core.queueMovePage(pageId: page.id, sectionId: sectionId, index: first.map { UInt32($0 + k) })

@@ -14,9 +14,8 @@ Feature: Editing around images and blank lines
     Then the line after the image reads "After the image"
     And the page has 1 image
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Enter after an image starts a new line under it
-    Pending on Mac (driver, run 51788947488): the click and the typing reach the box, but the text typed after Enter is not read as the line after the image.
     Given I open the page "Image page"
     When I click just after the image
     And I press "Enter"

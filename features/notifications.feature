@@ -24,9 +24,8 @@ Feature: Notifications inbox
     And the notifications list shows "Ana Lima mentioned you on Task page"
     And the notifications bell shows 2 unread
 
-  @smoke @pending-mac
+  @smoke
   Scenario: Dismiss one notification
-    Pending on Mac (driver, run 51788947488): the hover-only Dismiss button does not show to the driver after it hovers over the row (the wait for it times out).
     When I open the notifications
     And I dismiss the notification "Ben Okafor assigned you Draft release notes"
     Then the notifications list does not show "Ben Okafor assigned you Draft release notes"

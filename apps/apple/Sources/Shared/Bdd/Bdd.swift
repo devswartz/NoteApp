@@ -206,6 +206,18 @@ final class BddStore {
         }
     }
 
+    /// Pages dragged to a section: to its end, or to place `at` among the pages that stay there; they keep the order given.
+    func move(pages ids: [String], to section: String, at: Int?) {
+        let moving = Set(ids)
+        var order = tree.pages.filter { $0.sectionId == section && !moving.contains($0.id) }.sorted { $0.position < $1.position }.map(\.id)
+        order.insert(contentsOf: ids, at: min(max(at ?? order.count, 0), order.count))
+        for (k, id) in order.enumerated() {
+            guard let i = tree.pages.firstIndex(where: { $0.id == id }) else { continue }
+            tree.pages[i].sectionId = section
+            tree.pages[i].position = Double(k + 1)
+        }
+    }
+
     /// A page imported from a PDF (Import PDF…): a page in the section, named after the file.
     func addPage(section: String, title: String) -> String {
         made += 1

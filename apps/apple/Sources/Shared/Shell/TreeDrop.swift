@@ -56,6 +56,8 @@ extension Shell {
                 break
             }
         }
+        // BDD mode has no server tree: page moves go to its sample tree (`droppedPages`), other moves are not in it.
+        if Bdd.on { return kind == "page" && droppedPages([id], on: target, place: place, session) }
         guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
         if kind == "page" { pinIfOpenMoved([id], to: target, tree) }
         switch (kind, target) {
@@ -112,7 +114,8 @@ extension Shell {
         }
         let ids = parts[0] == "pages" ? parts[1].split(separator: ",").map(String.init) : [parts[1]]
         guard let first = ids.first else { return nil }
-        let tree = session.tree
+        // BDD mode shows its sample tree (`BddStore`), where pages can be moved.
+        let tree: Tree? = Bdd.on ? BddStore.shared.tree : session.tree
         let over: DropAccept.Over
         var same = false, alreadyThere = false, nestsInside = true, nestsBeside = true
         switch target {
@@ -134,7 +137,7 @@ extension Shell {
         case .notebook:
             over = .notebook
         }
-        let canEdit = session.canEditTree && !session.preview && tree != nil
+        let canEdit = session.canEditTree && (!session.preview || (Bdd.on && drag == .page)) && tree != nil
         switch DropAccept.verdict(drag: drag, over: over, inside: raw == .inside, same: same, canEditTree: canEdit,
                                   alreadyThere: alreadyThere, nestsInside: nestsInside, nestsBeside: nestsBeside) {
         case .here: return raw

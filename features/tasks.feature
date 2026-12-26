@@ -8,9 +8,8 @@ Feature: Tasks on a page
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: One click on a task's text puts the caret there
-    Pending on Mac (driver, run 51788947488): the readout has the caret in the task now, but the words typed there do not show at the end of its title.
     Pending on iPad (driver, run 49055872016): the readout does not see the caret in a task title yet.
     Given I open the page "Task page"
     When I click once at the end of the title of task "Review the launch checklist"
@@ -18,9 +17,8 @@ Feature: Tasks on a page
     When I type " now"
     Then the page shows a task "Review the launch checklist now"
 
-  @smoke @pending-mac @pending-ipad
+  @smoke @pending-ipad
   Scenario: Ticking a task does not scroll the page
-    Pending on Mac (driver, run 51788947488): the scroll mark reads the wrong box (the old document's default fragment), as on iPad.
     Pending on iPad (driver, run 49055872016): the scroll mark reads the wrong box (the old document's default fragment) yet.
     Given I open the page "Long task page"
     And I scroll until task "Task far down" is in view
