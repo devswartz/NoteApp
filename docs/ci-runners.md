@@ -13,8 +13,8 @@ There is no hosted fallback: with no free runner a job only **queues**. Pushes t
 |---|---|---|
 | ci.yml check-shards ×2 | `npm ci` (node_modules), setup-node npm cache (`~/.npm`), `npm run build` | workspace until the next checkout on that runner |
 | ci.yml check-pg-shards ×6 | node_modules, **Postgres service container** (anonymous data volume) | workspace; **one orphan volume per job** (runner removes the container without `-v`) |
-| ci.yml docker | buildx docker-container builder (gha cache, `--load` image `noteapp:ci-*`) | builder removed by setup-buildx post, image by an `always()` step; leaks only when a job is killed |
-| publish.yml publish | buildx builder, gha cache, push (no `--load`) | builder, checkout |
+| ci.yml docker | buildx docker-container builder (gha cache on GitHub-hosted runners only, `--load` image `noteapp:ci-*`) | builder removed by setup-buildx post, image by an `always()` step; leaks only when a job is killed |
+| publish.yml publish | buildx builder, gha cache on GitHub-hosted runners only, push (no `--load`) | builder, checkout |
 | e2e.yml shards ×4 | node_modules, Playwright Chromium (`~/.cache/ms-playwright`, per version), `npm run build`, report artifact | workspace, old browser versions (unbounded across upgrades) |
 | rust.yml rust, ink-wasm | rustup toolchain + `CARGO_HOME` in `_work/_nv-rust` (per runner), rust-cache, `target/` | **`target/` (GBs) until the next checkout**; registry and git caches grow without limit |
 | site.yml | `docker build` on the local daemon (not buildx), smoke container, ghcr push | daemon build cache grows; tags/containers are removed in `always()` |
