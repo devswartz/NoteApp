@@ -483,6 +483,7 @@ enum L10n {
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
+    static var taskBulkMoveToWorkspace: String { NSLocalizedString("taskBulk.moveToWorkspace", value: "Move to workspace", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
     static var taskDetailAddTag: String { NSLocalizedString("taskDetail.addTag", value: "Add tag", comment: "") }
@@ -655,4 +656,16 @@ enum L10n {
     static func workspaceRemovedNoticeDropped(name: CustomStringConvertible, count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("workspace.removedNoticeDropped", value: "You no longer have access to “%1$@”. %2$@ unsent changes there were discarded.", comment: ""), name.description, count.description)
     }
+    static var workspaceIconColour: String { NSLocalizedString("workspaceIcon.colour", value: "Colour", comment: "") }
+    static var workspaceIconEmoji: String { NSLocalizedString("workspaceIcon.emoji", value: "Emoji…", comment: "") }
+    static var workspaceIconEmojiError: String { NSLocalizedString("workspaceIcon.emojiError", value: "One emoji, please", comment: "") }
+    static var workspaceIconEmojiHintMac: String { NSLocalizedString("workspaceIcon.emojiHintMac", value: "Ctrl + ⌘ + Space opens the emoji picker", comment: "") }
+    static var workspaceIconEmojiHintWindows: String { NSLocalizedString("workspaceIcon.emojiHintWindows", value: "Win + . opens the emoji picker", comment: "") }
+    static var workspaceIconEmojiPlaceholder: String { NSLocalizedString("workspaceIcon.emojiPlaceholder", value: "Type or paste an emoji", comment: "") }
+    static var workspaceIconHelp: String { NSLocalizedString("workspaceIcon.help", value: "Shown wherever this workspace is named, so it never looks like a notebook.", comment: "") }
+    static var workspaceIconHelpLocked: String { NSLocalizedString("workspaceIcon.helpLocked", value: "Only owners and admins can change it.", comment: "") }
+    static var workspaceIconNoColour: String { NSLocalizedString("workspaceIcon.noColour", value: "No colour", comment: "") }
+    static var workspaceIconTitle: String { NSLocalizedString("workspaceIcon.title", value: "Icon", comment: "") }
+    static var workspacesMoveDown: String { NSLocalizedString("workspaces.moveDown", value: "Move down", comment: "") }
+    static var workspacesMoveUp: String { NSLocalizedString("workspaces.moveUp", value: "Move up", comment: "") }
 }

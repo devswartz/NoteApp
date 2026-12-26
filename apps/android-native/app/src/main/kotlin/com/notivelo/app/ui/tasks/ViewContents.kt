@@ -80,7 +80,7 @@ class ViewContents(
         /** Whether [view] shows finished tasks: Completed is on, or Status is Completed or All. */
         fun showsCompleted(view: TaskView): Boolean = view.showCompleted || view.status != TaskStatusFilter.Open
 
-        /** [fold]: undated subtasks of a listed parent have no row of their own (they fold under it). */
+        /** [fold]: undated subtasks of a listed parent have no row of their own (they fold under it). [lingering]: the tasks ticked a moment ago. */
         fun of(
             tasks: List<Task>,
             list: TaskList,
@@ -90,8 +90,10 @@ class ViewContents(
             everyone: Boolean = false,
             order: List<String> = view.order,
             fold: Boolean = true,
+            lingering: Set<String> = emptySet(),
         ): ViewContents {
-            val open = if (view.status == TaskStatusFilter.Done) emptyList() else open(tasks, list, view, ctx, everyone)
+            // A task ticked a moment ago is still among the open ones (Linger.kt); Completed lists it too, as on the web.
+            val open = if (view.status == TaskStatusFilter.Done) emptyList() else open(Linger.asOpen(tasks, lingering), list, view, ctx, everyone)
             val rows = if (fold) TaskBuckets.ownRows(open) else open
             return ViewContents(
                 blocks = if (rows.isEmpty()) emptyList() else TaskView.grouped(rows, view.group, view.sort, ctx, order),

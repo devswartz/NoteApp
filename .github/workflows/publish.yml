@@ -76,10 +76,11 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: GIT_SHA=${{ steps.sha.outputs.short }}
+          # GitHub Actions cache on GitHub-hosted runners only: uploading to it from self-hosted takes many minutes (ci.yml, docker).
           cache-from: |
-            type=gha,scope=noteapp
-            type=gha,scope=noteapp-ci
-          cache-to: type=gha,mode=max,scope=noteapp
+            ${{ runner.environment == 'github-hosted' && 'type=gha,scope=noteapp' || '' }}
+            ${{ runner.environment == 'github-hosted' && 'type=gha,scope=noteapp-ci' || '' }}
+          cache-to: ${{ runner.environment == 'github-hosted' && 'type=gha,mode=max,scope=noteapp' || '' }}
 
       - name: Summary
         run: |

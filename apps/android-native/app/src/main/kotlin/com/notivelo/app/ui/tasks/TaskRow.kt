@@ -123,7 +123,9 @@ object RowIndicators {
 
 /** A task row: swipes (right: Complete / Reopen; left: Tomorrow), then the row. */
 @Composable
-fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
+fun TaskRow(listed: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
+    // Ticked a moment ago: the open list still holds it (Linger.kt); the row is the finished task's.
+    val task = Linger.drawn(listed, state.lingering)
     var editing by remember(task.id) { mutableStateOf(false) }
     val selecting = state.taskSelectMode || state.selection.isNotEmpty()
     SwipeRow(
@@ -181,9 +183,12 @@ private fun TaskRowContent(
     val close = { open = null }
     // A pending cut (task model): faded, dashed, until pasted.
     val cut = task.id in state.taskModel.cut
+    // Ticked a moment ago and about to leave the list (the web's .task-row.is-lingering).
+    val lingers = task.done && task.id in state.lingering
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (lingers) Modifier.alpha(Linger.ALPHA) else Modifier)
             .then(
                 if (cut) Modifier.alpha(0.45f).drawBehind {
                     drawRoundRect(

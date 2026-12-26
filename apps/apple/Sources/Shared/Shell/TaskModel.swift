@@ -298,7 +298,8 @@ extension SessionModel {
                 if case .nothing = undo {
                     shell.say(text)
                 } else {
-                    shell.say(text) { [weak self] in self?.undoTasks(undo) }
+                    // One step on Undo, as every other batch change: it can be taken back after the toast has gone.
+                    shell.say(text, undo: self.keepTaskStep(undo) { try $0.pasteTaskClipIn(clip: clip, to: to, workspaceId: ws).result.undo })
                 }
                 self.scheduleTaskRefresh()
             case let .failure(e):
@@ -342,6 +343,18 @@ extension SessionModel {
         taskChange(list.count == 1 ? "Promoted to a task of its own" : "\(list.count) subtasks promoted", shell: shell) { core in
             if let to { return try core.moveTasks(taskIds: list, to: to) }
             return try core.detachTasks(taskIds: list)
+        }
+    }
+
+    /// The bulk bar's "Move to workspace": the tasks go to another workspace, off any page (a subtask picked with its
+    /// parent goes with it; tasks already there stay). None to move: nothing is sent or said, as on the web.
+    func moveTasks(_ ids: [String], toWorkspace workspaceId: String, shell: Shell) {
+        let picked = tasks.filter { ids.contains($0.id) }.map { (id: $0.id, workspace: $0.workspaceId, parent: $0.parentId) }
+        let move = TaskScopeRules.toWorkspace(picked, workspaceId)
+        guard !move.isEmpty else { return }
+        let name = workspaces.first(where: { $0.id == workspaceId })?.name ?? ""
+        taskChange(TaskScopeRules.movedSaid(move.count, to: name), shell: shell) {
+            try $0.moveTasksToWorkspace(taskIds: move, workspaceId: workspaceId)
         }
     }
 

@@ -247,4 +247,46 @@ class ListDragTest {
         drag.end {}
         assertEquals(listOf(Triple("b", "a", false)), seen)
     }
+
+    @Test fun `a favourite carried beside the sidebar marks no row and is not moved`() {
+        val seen = mutableListOf<Triple<String, String, Boolean>>()
+        val drag = ListDragState(slopPx = 4f)
+        drag.registerArea(Rect(0f, 0f, 256f, 80f))
+        listOf("a", "b").forEachIndexed { i, id -> drag.register(id, Rect(8f, i * 40f, 248f, 40f + i * 40f)) }
+        drag.onDrop = { id, target, after -> seen += Triple(id, target, after) }
+        drag.start("b", Offset(10f, 20f)) // at 18, 60
+        drag.move(Offset(0f, -50f))
+        assertEquals(DropHit(NodeKind.Page, "a", DropZone.Before), drag.hit)
+        drag.move(Offset(300f, 0f)) // at 318, 10: over the page
+        assertNull(drag.hit)
+        drag.move(Offset(-300f, 0f))
+        assertEquals(DropHit(NodeKind.Page, "a", DropZone.Before), drag.hit)
+        drag.move(Offset(300f, 0f))
+        drag.end {}
+        assertTrue(seen.isEmpty())
+        assertNull(drag.dragging)
+
+        drag.start("b", Offset(10f, 20f))
+        drag.move(Offset(-30f, -50f)) // at -12, 10: left of the sidebar
+        assertNull(drag.hit)
+        drag.end {}
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun `a page let go while the sidebar's own drag runs is not left held`() {
+        val moves = mutableListOf<TreeMove>()
+        val pinned = mutableListOf<String>()
+        val tree = sidebar(moves, pinned)
+        val (drag, seen) = panel(tree)
+        drag.start("p1", Offset(10f, 20f))
+        assertTrue(tree.guestPage)
+        drag.move(Offset(-150f, 140f)) // over the sidebar
+        // A second finger starts a drag of the sidebar's own.
+        tree.start(NodeKind.Section, "s1", 20f, 10f)
+        drag.end { seen.taps++ }
+        assertFalse(tree.guestPage)
+        assertTrue(moves.isEmpty())
+        assertTrue(pinned.isEmpty())
+        assertEquals(NodeKind.Section to "s1", tree.dragging)
+    }
 }

@@ -56,7 +56,7 @@ import com.notivelo.app.look.WebType
 import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.InitialTile
-import com.notivelo.app.ui.WorkspaceLogo
+import com.notivelo.app.ui.WorkspaceIcon
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.settings.ButtonKind
 import com.notivelo.app.ui.settings.ConfirmDialog
@@ -101,6 +101,8 @@ fun SettingsWorkspacesSection(state: AppState, actions: ShellActions, phone: Boo
     val ws = state.workspaceNamed(openId)
     // The open workspace went (left, deleted): back to the list.
     if (openId != null && ws == null) LaunchedEffect(openId) { actions.unified.closeWorkspace() }
+    // The icons, colours and the order as the account has them now.
+    LaunchedEffect(Unit) { actions.account.refreshWorkspaceLooks() }
     // The look shots have no activity to back out of.
     if (LocalOnBackPressedDispatcherOwner.current != null) {
         BackHandler(enabled = openId != null) { actions.unified.closeWorkspace() }
@@ -140,6 +142,8 @@ private fun WorkspaceList(state: AppState, actions: ShellActions, phone: Boolean
                     if (w.id != state.defaultWorkspaceId) WsMenuAction("Make default") { actions.setDefaultWorkspace(w.id) } else null,
                     WsMenuAction("Activity") { openOld(actions, w.id, SettingsSection.Activity) },
                     WsMenuAction("Trash") { openOld(actions, w.id, SettingsSection.Trash) },
+                    if (state.workspaces.size > 1 && i > 0) WsMenuAction("Move up") { actions.account.moveWorkspace(w.id, -1) } else null,
+                    if (state.workspaces.size > 1 && i < state.workspaces.size - 1) WsMenuAction("Move down") { actions.account.moveWorkspace(w.id, 1) } else null,
                     if (w.role != "owner" && MemberRules.canLeave(state.memberPolicies[w.id])) WsMenuAction("Leave workspace", danger = true) { leaving = w } else null,
                 ),
             )
@@ -187,7 +191,7 @@ private fun WorkspaceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        WorkspaceLogo(w.name, 36.dp, 8.dp, 16f)
+        WorkspaceIcon(w.id, 30.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             WText(w.name, 15f * k, p.text, weight = 600, lineHeight = 1.3f)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,7 +291,7 @@ private fun WorkspaceDetail(state: AppState, ws: Workspace, actions: ShellAction
     }
     Box(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        WorkspaceLogo(ws.name, if (phone) 56.dp else 48.dp, 14.dp, if (phone) 24f else 21f)
+        WorkspaceIcon(ws.id, 44.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             WText(ws.name, 22f, p.text, weight = 700, tracking = -0.02f, lineHeight = 1.25f, maxLines = 2)
             WText(MemberRules.label(ws.role), 14f * k, p.textMuted, lineHeight = 1.3f)

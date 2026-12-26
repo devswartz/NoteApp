@@ -69,6 +69,7 @@
   "taskBulk.breakFree": "Break free",
   "taskBulk.makeSubtaskOf": "Make subtask of…",
   "taskBulk.promote": "Promote",
+  "taskBulk.moveToWorkspace": "Move to workspace",
   "taskBulk.copyLink": "Copy link",
   "taskView.overdue": "Overdue",
   "taskView.reset": "Reset",
@@ -488,5 +489,17 @@
   "history.back": "Back",
   "history.forward": "Forward",
   "spell.ignore": "Ignore",
-  "spell.learn": "Learn Spelling"
+  "spell.learn": "Learn Spelling",
+  "workspaceIcon.title": "Icon",
+  "workspaceIcon.help": "Shown wherever this workspace is named, so it never looks like a notebook.",
+  "workspaceIcon.helpLocked": "Only owners and admins can change it.",
+  "workspaceIcon.emoji": "Emoji…",
+  "workspaceIcon.emojiPlaceholder": "Type or paste an emoji",
+  "workspaceIcon.emojiError": "One emoji, please",
+  "workspaceIcon.emojiHintWindows": "Win + . opens the emoji picker",
+  "workspaceIcon.emojiHintMac": "Ctrl + ⌘ + Space opens the emoji picker",
+  "workspaceIcon.noColour": "No colour",
+  "workspaceIcon.colour": "Colour",
+  "workspaces.moveUp": "Move up",
+  "workspaces.moveDown": "Move down"
 }

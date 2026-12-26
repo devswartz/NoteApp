@@ -354,6 +354,21 @@ interface Backend {
     fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
     fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = throw BackendError.Other("Importing is not available.")
     fun renameWorkspace(workspaceId: String, name: String) {}
+
+    // Workspace icon, colour and order (data/WorkspaceLooks.kt)
+    /** Icons, colours and the user's workspace order as last stored on this device. */
+    fun cachedWorkspaceLooks(): WsLooks = WsLooks()
+    /** The same from the server (and stored); offline it throws and the stored values stay. */
+    fun refreshWorkspaceLooks(): WsLooks = cachedWorkspaceLooks()
+    /** Sets a workspace's icon and colour as given (none: the folder / no colour). Owners and admins. */
+    fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {}
+    fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?): String = createWorkspace(name)
+    /** Saves the user's order of their workspaces (all the ids); answers the order as saved. */
+    fun setWorkspaceOrder(ids: List<String>): List<String> = ids
+    /** `emoji:<emoji>` for one typed emoji, else none (the core's rule). */
+    fun workspaceEmojiIcon(text: String): String? = WsLooks.emojiIcon(text)
+    /** [ids] with [id] moved one place up or down, or none at that end (the core's rule). */
+    fun movedWorkspaceOrder(ids: List<String>, id: String, delta: Int): List<String>? = WsLooks.moved(ids, id, delta)
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
 
@@ -543,6 +558,8 @@ interface Backend {
     /** The server has the task model's calls (`tasks2` in `/api/health`); false until known (and offline before it was known). */
     fun taskModelSupported(): Boolean = false
     fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** The select bar's "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay). */
+    fun moveTasksToWorkspace(ids: List<String>, workspaceId: String): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
@@ -815,6 +832,7 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun taskModelSupported(): Boolean = try { core?.taskModelSupported() == true } catch (e: Exception) { false }
     override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
+    override fun moveTasksToWorkspace(ids: List<String>, workspaceId: String) = call { current().moveTasksToWorkspace(ids, workspaceId) }
     override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
     override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
     override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }
@@ -1031,6 +1049,17 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
     override fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = call { current().importWorkspace(zip) }
     override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
+
+    private fun looksOf(l: com.notivelo.core.WorkspaceLooks) = WsLooks(l.looks.associate { it.workspaceId to WsLook(it.icon, it.iconColor) }, l.order)
+    override fun cachedWorkspaceLooks(): WsLooks = core?.let { looksOf(it.cachedWorkspaceLooks()) } ?: WsLooks()
+    override fun refreshWorkspaceLooks(): WsLooks = call { looksOf(current().refreshWorkspaceLooks()) }
+    override fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {
+        call { current().setWorkspaceLook(workspaceId, icon, iconColor) }
+    }
+    override fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?): String = call { current().createWorkspaceWithLook(name, icon, iconColor) }
+    override fun setWorkspaceOrder(ids: List<String>): List<String> = call { current().setWorkspaceOrder(ids).order }
+    override fun workspaceEmojiIcon(text: String): String? = com.notivelo.core.workspaceEmojiIcon(text)
+    override fun movedWorkspaceOrder(ids: List<String>, id: String, delta: Int): List<String>? = com.notivelo.core.workspaceOrderMoved(ids, id, delta)
     override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
     override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
 

@@ -150,6 +150,81 @@ impl Editor {
         out
     }
 
+    /// A cut of task lines with text around them (Ctrl/Cmd+X on a mixed selection): the task
+    /// lines stay where they are until a paste moves them, and the selected text around them is
+    /// deleted now (it is on the task clipboard, and comes back with the paste). A stretch of
+    /// blank lines between two task lines stays. False when nothing was deleted (only task
+    /// lines selected, or a caret in a task's title).
+    pub fn cut_around_tasks(&mut self) -> bool {
+        if matches!(self.focus, Focus::TaskTitle(_)) {
+            return false;
+        }
+        let (from, to) = self.range();
+        if from == to {
+            return false;
+        }
+        // The covered task lines (as `selected_task_ids` takes them), whole.
+        let mut keep: Vec<(usize, usize)> = Vec::new();
+        self.doc.descendants(&mut |n, p| {
+            if n.is(TASK) {
+                let end = p + n.node_size();
+                if p < to && end > from && (from <= p + 1 || to >= end) {
+                    keep.push((p, end));
+                    return false;
+                }
+            }
+            true
+        });
+        if keep.is_empty() {
+            return false;
+        }
+        let mut gaps: Vec<(usize, usize)> = Vec::new();
+        let mut at = from;
+        for (a, b) in keep {
+            if a > at {
+                gaps.push((at, a));
+            }
+            at = at.max(b);
+        }
+        if to > at {
+            gaps.push((at, to));
+        }
+        let mut changed = false;
+        for (a, b) in gaps.into_iter().rev() {
+            if self.text_between(a, b).trim().is_empty() && !self.has_leaf_block(a, b) {
+                continue;
+            }
+            let ra = self.resolve(a);
+            let rb = self.resolve(b);
+            if !ra.parent(&self.doc).is_textblock() && rb.parent(&self.doc).is_textblock() {
+                // From a block boundary into a line: the line keeps what is after the selection.
+                let before = rb.before(rb.depth());
+                self.splice(&rb.path.clone(), 0, rb.parent_offset, vec![]);
+                self.delete_range(a, before);
+            } else {
+                self.delete_range(a, b);
+            }
+            changed = true;
+        }
+        if changed {
+            let at = from.min(self.doc.content_size());
+            self.sel = Selection::caret(near_text(&self.doc, at, -1));
+        }
+        changed
+    }
+
+    /// Is a picture, a rule or a file card wholly inside `a..b`?
+    fn has_leaf_block(&self, a: usize, b: usize) -> bool {
+        let mut found = false;
+        self.doc.descendants(&mut |n, p| {
+            if !found && n.is_leaf() && !n.is_inline() && p >= a && p + n.node_size() <= b {
+                found = true;
+            }
+            !found && !n.is_textblock()
+        });
+        found
+    }
+
     /// "Copy link" pasted: a chip for each task at the caret (over the selection), with a space
     /// between. False where inline content can't go.
     pub fn insert_task_links(&mut self, ids: &[String]) -> bool {
@@ -455,6 +530,51 @@ mod tests {
         assert!(ed.selected_task_ids().is_empty());
         ed.focus = Focus::TaskTitle("b".into());
         assert_eq!(ed.selected_task_ids(), vec!["b"]);
+    }
+
+    fn kinds(ed: &Editor) -> Vec<String> {
+        ed.doc
+            .content
+            .iter()
+            .map(|n| match n.attr("taskId").as_str() {
+                Some(id) => format!("task:{id}"),
+                None => format!("{}:{}", n.kind, n.text_content()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_cut_around_tasks_takes_the_text_and_leaves_the_task_lines() {
+        let (mut ed, _) = editor(
+            "<paragraph>be[fore</paragraph><taskRef taskId=\"a\"><paragraph>note</paragraph></taskRef><paragraph>between</paragraph><taskRef taskId=\"b\"/><paragraph>af]ter</paragraph>",
+        );
+        assert_eq!(ed.selected_task_ids(), vec!["a", "b"]);
+        assert!(ed.cut_around_tasks());
+        assert_eq!(
+            kinds(&ed),
+            vec!["paragraph:be", "task:a", "task:b", "paragraph:ter"]
+        );
+        // The task keeps its notes.
+        assert_eq!(ed.doc.content[1].text_content(), "note");
+    }
+
+    #[test]
+    fn a_cut_of_task_lines_alone_deletes_nothing() {
+        let (mut ed, _) = editor(
+            "<paragraph>x</paragraph><taskRef taskId=\"a\"/><paragraph/><taskRef taskId=\"b\"/><paragraph>y</paragraph>",
+        );
+        let a = task_pos(&ed.doc, "a").unwrap();
+        let b = task_pos(&ed.doc, "b").unwrap();
+        ed.sel = Selection::text(a, b + ed.doc.content[3].node_size());
+        assert_eq!(ed.selected_task_ids(), vec!["a", "b"]);
+        assert!(!ed.cut_around_tasks());
+        assert_eq!(kinds(&ed).len(), 5);
+        // No task line in the selection: the plain cut's business.
+        ed.sel = Selection::text(1, 2);
+        assert!(!ed.cut_around_tasks());
+        // A caret in a task's title: the task alone.
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(!ed.cut_around_tasks());
     }
 
     #[test]

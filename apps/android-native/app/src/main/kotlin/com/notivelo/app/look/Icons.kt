@@ -148,6 +148,16 @@ object Ic {
     val clipboardPaste = R.drawable.ic_clipboard_paste
     val grid3x3 = R.drawable.ic_grid_3x3
     val folderInput = R.drawable.ic_folder_input
+
+    // Workspace icons (stroke 2.1, as the web's WorkspaceIcon draws them).
+    val folderS21 = R.drawable.ic_folder_s21
+    val houseS21 = R.drawable.ic_house_s21
+    val briefcaseS21 = R.drawable.ic_briefcase_s21
+    val churchS21 = R.drawable.ic_church_s21
+    val schoolS21 = R.drawable.ic_school_s21
+    val usersS21 = R.drawable.ic_users_s21
+    val heartS21 = R.drawable.ic_heart_s21
+    val starS21 = R.drawable.ic_star_s21
     val cornerDownRight = R.drawable.ic_corner_down_right
     val arrowUpLeft = R.drawable.ic_arrow_up_left
     val sunrise = R.drawable.ic_sunrise

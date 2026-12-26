@@ -51,6 +51,21 @@ internal sealed partial class CoreNotesSource
 
     public Task<TaskOutcome> DetachTasks(IReadOnlyList<string> ids) => Change(c => c.DetachTasks(ids.ToArray()));
 
+    public async Task<TaskOutcome> MoveTasksToWorkspace(IReadOnlyList<string> ids, string workspaceId)
+    {
+        try
+        {
+            var r = await _session.CallAsync(c => c.MoveTasksToWorkspace(ids.ToArray(), workspaceId));
+            await AfterTaskChange(r, null);
+            return new TaskOutcome(null, r.Undo, r.Queued, r.Changes, Ids: BulkRules.MovedTops(ids, r.Tasks.Select(t => (t.Id, t.ParentId))));
+        }
+        catch (Exception e)
+        {
+            await AfterTaskChange(null, null);
+            return Failed(e);
+        }
+    }
+
     public Task<TaskOutcome> BulkTasks(IReadOnlyList<string> ids, N.TaskBulkAction action) => Change(c => c.BulkTasks(ids.ToArray(), action));
 
     public Task<TaskOutcome> TrashTasks(IReadOnlyList<string> ids)

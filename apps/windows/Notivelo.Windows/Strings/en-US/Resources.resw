@@ -375,6 +375,7 @@
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
+  <data name="taskBulk_moveToWorkspace" xml:space="preserve"><value>Move to workspace</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
   <data name="taskDetail_addTag" xml:space="preserve"><value>Add tag</value></data>
@@ -495,4 +496,16 @@
   <data name="windows_tasks_workspacesOfView" xml:space="preserve"><value>Workspaces: {0}</value></data>
   <data name="workspace_removedNotice" xml:space="preserve"><value>You no longer have access to “{0}”.</value></data>
   <data name="workspace_removedNoticeDropped" xml:space="preserve"><value>You no longer have access to “{0}”. {1} unsent changes there were discarded.</value></data>
+  <data name="workspaceIcon_colour" xml:space="preserve"><value>Colour</value></data>
+  <data name="workspaceIcon_emoji" xml:space="preserve"><value>Emoji…</value></data>
+  <data name="workspaceIcon_emojiError" xml:space="preserve"><value>One emoji, please</value></data>
+  <data name="workspaceIcon_emojiHintMac" xml:space="preserve"><value>Ctrl + ⌘ + Space opens the emoji picker</value></data>
+  <data name="workspaceIcon_emojiHintWindows" xml:space="preserve"><value>Win + . opens the emoji picker</value></data>
+  <data name="workspaceIcon_emojiPlaceholder" xml:space="preserve"><value>Type or paste an emoji</value></data>
+  <data name="workspaceIcon_help" xml:space="preserve"><value>Shown wherever this workspace is named, so it never looks like a notebook.</value></data>
+  <data name="workspaceIcon_helpLocked" xml:space="preserve"><value>Only owners and admins can change it.</value></data>
+  <data name="workspaceIcon_noColour" xml:space="preserve"><value>No colour</value></data>
+  <data name="workspaceIcon_title" xml:space="preserve"><value>Icon</value></data>
+  <data name="workspaces_moveDown" xml:space="preserve"><value>Move down</value></data>
+  <data name="workspaces_moveUp" xml:space="preserve"><value>Move up</value></data>
 </root>

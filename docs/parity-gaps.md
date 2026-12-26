@@ -91,20 +91,20 @@ How to read it:
 | 51 | With a box selected, only Cmd+Z, Cmd+D and Delete work (web: Tab, Enter, arrows, Esc). | iPad (partly unchecked) | `A/iOS/PageCanvasView.swift:1766-1774`; web `web:src/editor/CanvasEditor.tsx:972-1003` | S |
 | 52 | Request access to a notebook is missing. | Core | `web:server/routes/accessRequests.ts:137-276`; `docs/rewrite/PARITY.md:315` | L |
 | 53 | Invites cannot add Teams or notebooks. | Core | `core/sharing.rs:302-316`; web `web:src/components/MembersPanel.tsx:118` | M |
-| 54 | Workspace order, icon and colour are missing. | Core | `docs/rewrite/PARITY.md:316-317`; web `web:server/routes/workspaces.ts:82-92` | M |
+| 54 | Workspace order, icon and colour are missing. | Core | `docs/rewrite/PARITY.md:316-317`; web `web:server/routes/workspaces.ts:82-92`. Fixed in #573: the core reads and stores each workspace's icon and colour and the user's own order, lists workspaces in that order, sets icon and colour (owners and admins), creates a workspace with them and saves a new order (`core/nv-core/src/workspace_look.rs`, `core/nv-api/src/workspace_look.rs`). Every app draws the web's icon tile (preset or one emoji, tinted with the colour) in Settings > Workspaces, the notebook list's workspace headings, the workspace chips and Move notebook, has the icon and colour picker in the workspace's General settings and in New workspace, and Move up / Move down in the row's menu (`W/Views/WorkspaceIcons.cs`, `W/Text/WorkspaceLookRules.cs`, `W/Data/CoreNotesSource.Looks.cs`; `A/Shared/Shell/WorkspaceLook.swift`, `A/Shared/Shell/WorkspaceIconRules.swift`; `K/ui/WorkspaceIcon.kt`, `K/ui/workspace/WorkspaceIconPicker.kt`, `K/data/WorkspaceLooks.kt`). Still different: no drag to reorder (not cheap in these lists; Move up / Move down only); a change made on another device shows at the next launch or when Settings > Workspaces opens, not live; Android's task-row workspace tag, pick-workspaces dialog and quick-add menu, and the iPhone's Workspaces menu, name the workspace without its icon | M |
 | 55 | No touch way to indent or outdent a task title on phones (web phones have none either). | iPhone, Android | `A/iOS/FloatingToolbar.swift:112-144`, `K/edit/RibbonEdit.kt:334-335` | S |
 
 ## P4: cosmetic
 
 - "New subsection" is offered at the third level, where it cannot work: `W/Views/ShellHost.cs:206`, `A/Shared/Shell/Menus.swift:603`. **Fixed: #599.**
-- Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75.
+- Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75. **Fixed: #600.**
 - No "Section duplicated" toast: `W/Data/CoreNotesSource.cs:1127`, `K/ui/pages/PagesController.kt:171`. **Fixed: #601.**
 - Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`; **fixed: #603**, the Rename dialog needs a title); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
 - Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked. **Fixed: #604** (Cmd+6 toggles List/Calendar; Cmd+Shift+C is left to the task row).
 - Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`. **Fixed: #607** (no listed key was dead; the lists lacked keys that work: Android Settings now shows the overlay's full list, both list the task-list keys, Windows lists Ctrl+P and Ctrl+Shift+Z; Windows Settings still has no shortcuts section).
-- Wording: "N tasks copied" for "Pasted N copies" (all native). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
+- Wording: "N tasks copied" for "Pasted N copies" (all native; **fixed: #602**). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
 - Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows. **Fixed: #605.**
-- Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`).
+- Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`). Web keeps them too (`noteapp.sidebar` is not cleared at sign-out), so this matches web; open question for Devon whether every platform should clear them.
 - `web:docs/USER_GUIDE.md:166-217` lists "Completed G D", which has no command on web. **Fixed: #606** (on main).
 
 ## Checked and the same

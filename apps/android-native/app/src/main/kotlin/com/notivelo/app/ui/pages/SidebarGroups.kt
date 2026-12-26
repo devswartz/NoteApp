@@ -64,7 +64,8 @@ fun FavouritesAndRecent(
         drag.onFavourite = { id -> if (id !in favouriteIds) actions.pages.toggleFavourite(id) }
         DisposableEffect(drag) { onDispose { drag.registerFavourites(null) } }
     }
-    Column(Modifier.fillMaxWidth()) {
+    // The group's bounds: a favourite carried beside the sidebar marks no row and is not moved (ListDrag.kt).
+    Column(Modifier.fillMaxWidth().onGloballyPositioned { favouriteDrag.registerArea(it.boundsInRoot()) }) {
         if (favourites.isNotEmpty() || draggingPage) {
             val accent = pal().accent
             // Where a page can be let go to pin it: the heading; with nothing pinned yet, the heading and the hint together.

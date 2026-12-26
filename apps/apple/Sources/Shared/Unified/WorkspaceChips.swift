@@ -19,7 +19,7 @@ struct WorkspaceChips: View {
                 HStack(spacing: 6) {
                     chip(L10n.tasksWorkspacesAll, on: selected.isEmpty) { selected = [] }
                     ForEach(workspaces, id: \.id) { ws in
-                        chip(ws.name, on: selected.contains(ws.id)) { toggle(ws.id) }
+                        chip(ws.name, on: selected.contains(ws.id), workspace: ws.id) { toggle(ws.id) }
                     }
                 }
             }
@@ -70,11 +70,11 @@ struct WorkspaceChips: View {
         selected = next.count == workspaces.count ? [] : next
     }
 
-    private func chip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+    private func chip(_ title: String, on: Bool, workspace: String? = nil, _ action: @escaping () -> Void) -> some View {
         let p = theme.chrome
         return Button(action: action) {
             HStack(spacing: 4) {
-                if on { Icon("check", 12, p.accent.color) }
+                if on { Icon("check", 12, p.accent.color) } else if let workspace { WorkspaceIcon(workspace, 16, p) }
                 Text(title).font(.web(phone ? 14 : 12.5, 500)).foregroundStyle((on ? p.accent : p.text).color).lineLimit(1)
             }
             .padding(.horizontal, 10)

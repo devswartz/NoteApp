@@ -36,7 +36,8 @@ a cut moves (no page: detaches; source gone: copies), a copy duplicates (no page
 makes new tasks from the payload (`Recreated`; title, due date and time, priority), as the web's `recreate`.
 
 **Editor session** (`EditorSession`): `task_place()` (the spot at the caret, with this box and, live, the page),
-`selected_task_ids()`, `selection_json()` (the `fragment_json`), `paste_fragment_json(json)` (a clip's
+`selected_task_ids()`, `selection_json()` (the `fragment_json`), `cut_around_tasks()` (after a cut `clip`: deletes
+the selected text around the task lines, which stay until pasted), `paste_fragment_json(json)` (a clip's
 `fragment_without_tasks`, paste it before the tasks), `insert_task_links(ids)` (the `taskLink` chip: inline atom,
 `ViewAtom` kind `taskLink`, label = task id; draw title + tick from the task), `task_to_checklist_item(id, checked)`
 (Make checklist item: the row goes to Trash through the usual delete), `checklist_item_to_subtask()` (Make subtask),
