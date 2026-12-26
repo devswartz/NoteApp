@@ -36,7 +36,7 @@ internal static class Dialogs
 
     /// <summary>A name form. <paramref name="submit"/> returns an error sentence to show (the form stays open) or null (it closes). <paramref name="check"/>
     /// (optional) is asked as you type: a sentence to show under the field (the button waits), or null when the name is fine.</summary>
-    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null, Func<string, string?>? check = null)
+    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null, Func<string, string?>? check = null, UIElement? below = null)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 10 };
@@ -46,6 +46,7 @@ internal static class Dialogs
         AutomationProperties.SetAutomationId(input, "prompt-input");
         AutomationProperties.SetName(input, label);
         panel.Children.Add(input);
+        if (below is not null) panel.Children.Add(below);   // more of the form under the name (the New workspace dialog's icon picker)
         var error = Ui.Text("", 12.5, B("Danger"));
         error.TextWrapping = TextWrapping.Wrap; error.TextTrimming = TextTrimming.None; error.Visibility = Visibility.Collapsed;
         panel.Children.Add(error);

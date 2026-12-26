@@ -32,7 +32,7 @@ fun WorkspaceChips(state: AppState, on: Set<String>, modifier: Modifier = Modifi
         WsChip(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.tasks_workspaces_all), on.isEmpty()) { onChange(emptySet()) }
         for (w in state.workspaces) {
             val active = w.id in on
-            WsChip(w.name, active) {
+            WsChip(w.name, active, w.id) {
                 val next = if (active) on - w.id else on + w.id
                 onChange(if (next.size == state.workspaces.size) emptySet() else next)
             }
@@ -41,7 +41,7 @@ fun WorkspaceChips(state: AppState, on: Set<String>, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun WsChip(label: String, active: Boolean, onClick: () -> Unit) {
+private fun WsChip(label: String, active: Boolean, workspaceId: String? = null, onClick: () -> Unit) {
     val p = pal()
     val shape = RoundedCornerShape(8.dp)
     Row(
@@ -55,6 +55,7 @@ private fun WsChip(label: String, active: Boolean, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (active) LIcon(Ic.check, 14.dp, p.accent)
+        if (workspaceId != null) com.notivelo.app.ui.WorkspaceIcon(workspaceId, 16.dp)
         WText(label, 13.5f, if (active) p.accent else p.text, weight = 500, lineHeight = 1f, maxLines = 1)
     }
 }

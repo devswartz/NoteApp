@@ -467,10 +467,7 @@ struct MenuLayer: View {
                     if collapsed { shell.collapsedWorkspaces.remove(ws.id) } else { shell.collapsedWorkspaces.insert(ws.id) }
                 } label: {
                     HStack(spacing: 8) {
-                        LetterTile(letter: ws.name,
-                                   fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
-                                                                      startPoint: .topLeading, endPoint: .bottomTrailing)),
-                                   size: 18, radius: 5, fontSize: 10)
+                        WorkspaceIcon(ws.id, 20, p)
                         Text(ws.name.uppercased()).font(.web(phone ? 13 : 12, 600)).tracking(0.35).foregroundStyle(p.textMuted.color).lineLimit(1)
                         Icon(collapsed ? "chevron-right" : "chevron-down", 12, p.textMuted.color)
                         Spacer(minLength: 0)

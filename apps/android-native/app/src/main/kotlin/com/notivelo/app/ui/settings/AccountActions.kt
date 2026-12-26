@@ -140,6 +140,13 @@ interface AccountActions {
     fun loadAdminStats() {}
     fun createWorkspace(name: String) {}
     fun renameWorkspace(workspaceId: String, name: String) {}
+    /** Workspace icon, colour and order (ui/workspace/WorkspaceIconPicker.kt, Settings > Workspaces). */
+    fun createWorkspaceWithLook(name: String, icon: String?, iconColor: String?) {}
+    fun setWorkspaceLook(workspaceId: String, icon: String?, iconColor: String?) {}
+    fun moveWorkspace(workspaceId: String, delta: Int) {}
+    fun refreshWorkspaceLooks() {}
+    /** `emoji:<emoji>` for one typed emoji, else none. */
+    fun workspaceEmojiIcon(text: String): String? = com.notivelo.app.data.WsLooks.emojiIcon(text)
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
 

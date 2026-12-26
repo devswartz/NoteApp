@@ -492,4 +492,16 @@
     <string name="windows_tasks_workspacesOfView">Workspaces: %1$s</string>
     <string name="workspace_removedNotice">You no longer have access to “%1$s”.</string>
     <string name="workspace_removedNoticeDropped">You no longer have access to “%1$s”. %2$s unsent changes there were discarded.</string>
+    <string name="workspaceIcon_colour" formatted="false">Colour</string>
+    <string name="workspaceIcon_emoji" formatted="false">Emoji…</string>
+    <string name="workspaceIcon_emojiError" formatted="false">One emoji, please</string>
+    <string name="workspaceIcon_emojiHintMac" formatted="false">Ctrl + ⌘ + Space opens the emoji picker</string>
+    <string name="workspaceIcon_emojiHintWindows" formatted="false">Win + . opens the emoji picker</string>
+    <string name="workspaceIcon_emojiPlaceholder" formatted="false">Type or paste an emoji</string>
+    <string name="workspaceIcon_help" formatted="false">Shown wherever this workspace is named, so it never looks like a notebook.</string>
+    <string name="workspaceIcon_helpLocked" formatted="false">Only owners and admins can change it.</string>
+    <string name="workspaceIcon_noColour" formatted="false">No colour</string>
+    <string name="workspaceIcon_title" formatted="false">Icon</string>
+    <string name="workspaces_moveDown" formatted="false">Move down</string>
+    <string name="workspaces_moveUp" formatted="false">Move up</string>
 </resources>

@@ -781,10 +781,12 @@ impl Core {
         self.end_session(true);
     }
 
-    /// The workspace list as last stored on this device, or none (local, instant).
+    /// The workspace list as last stored on this device, or none (local, instant). In the user's
+    /// own order (`set_workspace_order`), as `workspaces` is.
     pub fn cached_workspaces(&self) -> Option<Vec<Workspace>> {
         let store = self.store.as_ref().filter(|s| !s.account_in_doubt())?;
         let ws = store.workspaces().ok()??;
+        let ws = self.in_workspace_order(ws, |w| w.id.as_str());
         Some(ws.into_iter().map(workspace).collect())
     }
 
@@ -798,6 +800,7 @@ impl Core {
             },
             |s| s.workspaces().ok().flatten(),
         )?;
+        let ws = self.in_workspace_order(ws, |w| w.id.as_str());
         Ok(ws.into_iter().map(workspace).collect())
     }
 

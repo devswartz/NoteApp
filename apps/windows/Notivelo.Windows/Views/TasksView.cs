@@ -42,7 +42,7 @@ internal sealed partial class TasksView : ThemedControl
         sub.Margin = new Thickness(0, 4, 0, 20);
         root.Children.Add(sub);
         // the workspace filter (design §5): All, or pick several; shown with two workspaces or more
-        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, SetWorkspaces, B, "tasks-ws") is { } chips)
+        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, SetWorkspaces, B, "tasks-ws", _source.WorkspaceLooks) is { } chips)
         {
             chips.Margin = new Thickness(0, -6, 0, 18);
             root.Children.Add(chips);

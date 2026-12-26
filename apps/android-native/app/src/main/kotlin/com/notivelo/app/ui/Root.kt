@@ -78,7 +78,7 @@ fun NotiveloRoot(
     }
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val tablet = maxWidth >= TABLET_MIN_WIDTH.dp
-        CompositionLocalProvider(com.notivelo.app.ui.palette.LocalShellUi provides shellUi, com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.pages.LocalPagePicks provides remember(state.pages.selecting, state.pages.selectedPages) { com.notivelo.app.ui.pages.PagePicks(state.pages.selecting, state.pages.selectedPages) }, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
+        CompositionLocalProvider(LocalWorkspaceLooks provides state.workspaceLooks, com.notivelo.app.ui.palette.LocalShellUi provides shellUi, com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.pages.LocalPagePicks provides remember(state.pages.selecting, state.pages.selectedPages) { com.notivelo.app.ui.pages.PagePicks(state.pages.selecting, state.pages.selectedPages) }, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
         when (state.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize().background(p.bg))
             Phase.SignedOut -> CompositionLocalProvider(LocalPhone provides !tablet) {

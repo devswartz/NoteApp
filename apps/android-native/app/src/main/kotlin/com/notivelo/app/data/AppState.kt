@@ -105,6 +105,8 @@ data class AppState(
     val notebookWs: Map<String, String> = emptyMap(),
     /** Where new standalone tasks and notebooks land when nothing else decides. */
     val defaultWorkspaceId: String? = null,
+    /** Workspace id → its icon and colour, for the workspaces that have one (data/WorkspaceLooks.kt; the rest show the folder). */
+    val workspaceLooks: Map<String, WsLook> = emptyMap(),
     /** The workspace quick add put a task in last (it starts there next time when several are selected). */
     val lastQuickAddWs: String? = null,
     /** The task views' workspace chips (empty: all workspaces). */

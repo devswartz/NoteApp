@@ -12,7 +12,7 @@ namespace Notivelo.Windows.Views;
 /// workspace label on task rows and search hits.</summary>
 internal static class WorkspaceChips
 {
-    public static StackPanel? Row(IReadOnlyList<WorkspaceInfo> all, IReadOnlyList<string> on, Action<IReadOnlyList<string>> set, Func<string, Brush> b, string idPrefix)
+    public static StackPanel? Row(IReadOnlyList<WorkspaceInfo> all, IReadOnlyList<string> on, Action<IReadOnlyList<string>> set, Func<string, Brush> b, string idPrefix, IReadOnlyDictionary<string, Notivelo.Windows.Text.WsLook>? looks = null)
     {
         if (all.Count < 2) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -29,15 +29,16 @@ internal static class WorkspaceChips
                 var next = on.ToList();
                 if (!next.Remove(id)) next.Add(id);
                 set(next);
-            }, b, idPrefix + "-" + PopupMenu.Slug(w.Name)));
+            }, b, idPrefix + "-" + PopupMenu.Slug(w.Name), sel ? null : WorkspaceIcons.Tile(looks is not null && looks.TryGetValue(id, out var l) ? l : null, 16, b)));
         }
         return row;
     }
 
-    private static Button Chip(string text, bool on, Action click, Func<string, Brush> b, string id)
+    private static Button Chip(string text, bool on, Action click, Func<string, Brush> b, string id, UIElement? lead = null)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
         if (on) sp.Children.Add(new Icon("check", 12, b("Accent")) { VerticalAlignment = VerticalAlignment.Center });
+        else if (lead is not null) sp.Children.Add(lead);   // the workspace's icon; the check takes its place when the chip is on
         sp.Children.Add(Ui.Text(text, 12.5, on ? b("Accent") : b("Text"), 500));
         var btn = new Button
         {

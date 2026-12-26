@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -32,6 +33,24 @@ internal sealed partial class SettingsView
         Child = Ui.Text(name.Length > 0 ? name[..1].ToUpperInvariant() : "W", size * 0.45, fg, 700).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }),
     };
 
+    /// <summary>The looks were asked for since the Workspaces list was last opened from elsewhere.</summary>
+    private bool _looksAsked;
+
+    private async Task AskLooks()
+    {
+        string Shown() => string.Join("|", _source.Workspaces.Select(w => w.Id + "=" + (_source.WorkspaceLooks.TryGetValue(w.Id, out var l) ? l.Icon + "," + l.Color : "")));
+        var before = Shown();
+        await _source.RefreshWorkspaceLooks();
+        if (_section == "workspaces" && Shown() != before) Rebuild();
+    }
+
+    private async void MoveWorkspace(string id, int delta)
+    {
+        var err = await _source.MoveWorkspace(id, delta);
+        if (err is not null) Toast(err);
+        Rebuild();
+    }
+
     private FrameworkElement WorkspacesList()
     {
         var p = Page("Workspaces", "Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.");
@@ -42,10 +61,12 @@ internal sealed partial class SettingsView
         p.Children.Add(actions);
 
         var groups = _source.NotebookGroups;
+        var order = groups.Select(x => x.Id).ToList();
+        if (!_looksAsked) { _looksAsked = true; _ = AskLooks(); }   // the icons, colours and the account's order again, once per visit
         var list = new StackPanel();
         AutomationProperties.SetAutomationId(list, "workspaces-list");
         AutomationProperties.SetName(list, "Workspaces");
-        AutomationProperties.SetItemStatus(list, "workspaces=" + groups.Count + ";default=" + (_source.DefaultWorkspaceId ?? ""));
+        AutomationProperties.SetItemStatus(list, "workspaces=" + groups.Count + ";default=" + (_source.DefaultWorkspaceId ?? "") + ";order=" + string.Join(",", groups.Select(x => Slug(x.Name))));
         var first = true;
         foreach (var g in groups)
         {
@@ -58,7 +79,7 @@ internal sealed partial class SettingsView
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(Tile(B("AccentSolid"), B("TextOnAccent"), g.Name, 30).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+            row.Children.Add(WorkspaceIcons.Tile(_source, wsId, 30, B));
             var col = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
             col.Children.Add(Ui.Text(g.Name, 14, B("Text"), 600));
             col.Children.Add(Ui.Text(UnifiedRules.WorkspaceLine(g.Role, g.Notebooks.Count), 12.5, B("TextMuted")));
@@ -88,9 +109,18 @@ internal sealed partial class SettingsView
                     new("General", "settings", () => OpenWorkspace(wsId, "ws-general")),
                     new("Activity", "activity", () => OpenWorkspace(wsId, "ws-activity")),
                     new("Trash", "trash", () => { _source.FocusWorkspace(wsId); Host?.OpenTrash(); }),
+                };
+                // your own order of the workspaces (the web's row menu): only with more than one, and never past an end
+                var up = WorkspaceLookRules.CanMoveUp(order, wsId);
+                var down = WorkspaceLookRules.CanMoveDown(order, wsId);
+                if (up || down) items.Add(MenuEntry.Sep());
+                if (up) items.Add(new(L10n.WorkspacesMoveUp, "arrow-up", () => MoveWorkspace(wsId, -1), Id: "ws-move-up"));
+                if (down) items.Add(new(L10n.WorkspacesMoveDown, "arrow-down", () => MoveWorkspace(wsId, 1), Id: "ws-move-down"));
+                items.AddRange(new MenuEntry[]
+                {
                     MenuEntry.Sep(),
                     new("Leave workspace", "log-out", () => OpenWorkspace(wsId, "ws-general"), Danger: true),
-                };
+                });
                 PopupMenu.Show(_h(), items, more, endAlign: true, id: "menu-ws-more");
             };
             Grid.SetColumn(more, 3); row.Children.Add(more);
@@ -129,7 +159,7 @@ internal sealed partial class SettingsView
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(Tile(B("AccentSolid"), B("TextOnAccent"), info.Name, 44));
+        head.Children.Add(WorkspaceIcons.Tile(_source, info.Id, 44, B));
         var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
         title.Children.Add(Ui.Text(info.Name, 19, B("Text"), 700).With(t => AutomationProperties.SetAutomationId(t, "ws-detail-name")));
         title.Children.Add(Ui.Text(info.Role.Length > 0 ? char.ToUpperInvariant(info.Role[0]) + info.Role[1..] : "", 12.5, B("TextMuted")));

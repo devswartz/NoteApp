@@ -361,7 +361,7 @@ internal sealed class SidebarView : ThemedControl
                 if (items.Count > 0) items.Add(MenuEntry.Sep());
                 var wsId = g.Id;
                 var folded = AppSettings.FoldedWorkspaces(AccountKey).Contains(wsId);
-                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, DropTarget(wsId, close), () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
+                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, WorkspaceIcons.Tile(_source, wsId, 20, b), g.Name, folded, DropTarget(wsId, close), () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
                 if (folded) continue;
                 foreach (var n in g.Notebooks)
                 {
@@ -447,17 +447,13 @@ internal sealed class SidebarView : ThemedControl
     };
 
     /// <summary>A workspace's header in the notebook dropdown: its initial on a tile, the name in small caps and a fold chevron.</summary>
-    private static UIElement WorkspaceHeader(Func<string, Brush> b, string name, bool folded, Action<Button>? dropTarget, Action toggle)
+    private static UIElement WorkspaceHeader(Func<string, Brush> b, UIElement tile, string name, bool folded, Action<Button>? dropTarget, Action toggle)
     {
         var g = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 0, 10, 0) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.Children.Add(new Border
-        {
-            Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Background = Ui.Hex("#6366f1"), VerticalAlignment = VerticalAlignment.Center,
-            Child = Ui.Text(name.Length > 0 ? name[..1].ToUpperInvariant() : "W", 10.5, new SolidColorBrush(Colors.White), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
-        });
+        g.Children.Add(tile);
         var t = Ui.Text(name.ToUpperInvariant(), 11.5, b("TextMuted"), 600, tracking: 0.04);
         t.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(t, 1); g.Children.Add(t);

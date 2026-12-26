@@ -4,7 +4,7 @@
 //!
 //! **Online only**: nothing is queued; offline they throw `CoreError::Network`.
 //!
-//! The server has no workspace icon or colour and no tag merge: those aren't here.
+//! Workspace icon, colour and order are in `workspace_look.rs`. The server has no tag merge.
 
 use nv_api as api;
 use serde_json::json;
