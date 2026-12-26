@@ -469,7 +469,7 @@ internal sealed class SidebarView : ThemedControl
         return btn;
     }
 
-    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first. With none, the group is there only while a page is dragged, as a place to drop it
+    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages, first: one list on this device, with the pages of every workspace (one of another workspace opens there). With none, the group is there only while a page is dragged, as a place to drop it
     /// (the web's NotesPanel). Pinning is also in the page menu ("Add to favourites").</summary>
     private UIElement? FavouritesGroup()
     {
@@ -477,7 +477,9 @@ internal sealed class SidebarView : ThemedControl
         var all = new Dictionary<string, PageSummary>();
         void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
         foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
-        var ids = Left9Rules.LiveFavourites(Host.Favourites(), new HashSet<string>(all.Keys));
+        var pinned = Host.Favourites();
+        foreach (var id in pinned) if (!all.ContainsKey(id) && _source.PageElsewhere(id) is { } other) all[id] = other;
+        var ids = Left9Rules.LiveFavourites(pinned, new HashSet<string>(all.Keys));
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         var head = GroupHeading(L10n.SidebarFavourites, false);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-favourites");

@@ -65,20 +65,15 @@ class PagesController(
     override fun linkCopied() = state.update { it.copy(notice = "Link copied") }
 
     override fun toggleFavourite(pageId: String) {
-        val ws = state.value.workspaceId ?: return
-        val all = state.value.pages.favourites
-        val next = all + (ws to Favourites.toggle(all[ws].orEmpty(), pageId))
+        val next = Favourites.toggle(state.value.pages.favourites, pageId)
         store.favourites = Favourites.write(next)
         pages { it.copy(favourites = next) }
     }
 
     override fun moveFavourite(pageId: String, targetId: String, after: Boolean) {
-        val ws = state.value.workspaceId ?: return
-        val all = state.value.pages.favourites
-        val ids = all[ws].orEmpty()
-        val moved = Favourites.move(ids, pageId, targetId, after)
-        if (moved == ids) return
-        val next = all + (ws to moved)
+        val ids = state.value.pages.favourites
+        val next = Favourites.move(ids, pageId, targetId, after)
+        if (next == ids) return
         store.favourites = Favourites.write(next)
         pages { it.copy(favourites = next) }
     }

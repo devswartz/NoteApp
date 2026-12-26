@@ -162,8 +162,9 @@ public sealed partial class ShellView : UserControl
         _rail.ToggleSidebar += () => { _sidebarOpen = !_sidebarOpen; ApplySidebar(); _rail.SetSidebarOpen(_sidebarOpen); };
         _rail.CurrentTheme = () => _theme;
         _rail.ThemeSelected += m => SetTheme(m);
-        _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
-        _pagesPanel.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        // a favourite of another workspace opens there (FollowPage does nothing for a page of the workspace in hand)
+        _sidebar.PageSelected += id => { _source.FollowPage(id); _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        _pagesPanel.PageSelected += id => { _source.FollowPage(id); _pageId = id; _route = AppRoute.Notes; Refresh(); };
         // a click on a section (the web's sectionTarget): it is the open section; its last page opens through PageSelected
         Action<string> sectionOpened = id => { _openSection = id; _sectionPlace = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
         _sidebar.SectionOpened += sectionOpened;

@@ -1196,7 +1196,8 @@ final class SessionModel {
         if let last = prefetchedAt[ws], Date().timeIntervalSince(last) < 600 { return }
         prefetching = true
         let defaults = UserDefaults.standard
-        let favourites = (defaults.dictionary(forKey: "favouritePages") as? [String: [String]])?[ws] ?? []
+        // Every favourite on the device (one list per account, across workspaces); ids of other workspaces are not this run's.
+        let favourites = ((defaults.dictionary(forKey: "favouritePages") as? [String: [String]]) ?? [:]).values.flatMap { $0 }
         let first = (defaults.stringArray(forKey: "recentPages") ?? []) + favourites
         let core = self.core
         flushQueue.async { [weak self] in
