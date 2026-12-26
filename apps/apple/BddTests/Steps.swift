@@ -314,16 +314,22 @@ enum Steps {
             let app = try Driver.app(w)
             let named = NSPredicate(format: "label CONTAINS %@", a[0])
             let tick = Driver.element(app, "box:\(box)").descendants(matching: .checkBox).matching(named).firstMatch
+            let width = (a[0] as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 16)]).width
             if tick.waitForExistence(timeout: 3), !tick.frame.isEmpty {
-                let width = (a[0] as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 16)]).width
                 // The page may be shown zoomed: the tick is 24 wide at 100 % (`MacBoxView.drawnElements`), so its width on
                 // screen gives the scale (run 51939204082: the unscaled distance missed the title and the box took the caret).
                 let scale = tick.frame.width / 24
                 Driver.clickAt(tick, dx: (26 + max(width - 3, 1)) * scale, dy: tick.frame.height / 2)
                 return
             }
-            #endif
+            // The tick is not found as an element (run 51962396030: the click then went to the row's far right, 528 into the
+            // box, and the app noted a miss): the title's end from the box's own left. The text starts past the box view's
+            // gutter (20) and padding (11), the title 26 after that (`MacBoxView.titleHit`).
+            try Driver.clickInBox(w, box: box, line: line, of: count, atEnd: true, x: 20 + 11 + 26 + max(width - 3, 1))
+            return
+            #else
             try Driver.clickInBox(w, box: box, line: line, of: count, atEnd: true)
+            #endif
         },
         "task.caret_in_title": { w, a in
             try Driver.waitState(w, "the caret in the title of task \"\(a[0])\"") { s in
@@ -837,7 +843,7 @@ enum Driver {
 
     /// One click in a box on block line `line` of `count` (lines taken as equal height between equal paddings): at the right
     /// end of the line (just right of its last character), or at its left (a task line's checkbox).
-    static func clickInBox(_ w: BddWorld, box: String, line: Int, of count: Int, atEnd: Bool) throws {
+    static func clickInBox(_ w: BddWorld, box: String, line: Int, of count: Int, atEnd: Bool, x: CGFloat? = nil) throws {
         let app = try app(w)
         let el = element(app, "box:\(box)")
         try wait("the box \(box)") { el.exists }
@@ -851,7 +857,7 @@ enum Driver {
         #endif
         let lineHeight = (f.height - top - bottom) / CGFloat(max(count, 1))
         let y = top + lineHeight * (CGFloat(line) + 0.5)
-        clickAt(el, dx: atEnd ? f.width - 16 : left + 14, dy: y)
+        clickAt(el, dx: x ?? (atEnd ? f.width - 16 : left + 14), dy: y)
     }
 
     /// The open page's scroll view. `page-scroll` on the iPad; the Mac's canvas view carries that id but is not an
