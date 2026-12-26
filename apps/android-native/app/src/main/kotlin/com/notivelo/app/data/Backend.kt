@@ -49,6 +49,9 @@ const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
 /** What the app needs from the server, in the core's own record types. Blocking: call from `Dispatchers.IO`. */
 interface Backend {
+    /** A window's Back / Forward history (NavBack.kt): the core's where the core is loaded. */
+    fun placeHistory(): PlaceHistory = NoPlaceHistory
+
     /** The place kept per workspace (the core's ws_memory, pure: no server call): [json] with [place] kept for [workspaceId], or null when nothing changed. */
     fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? = null
 
@@ -726,6 +729,8 @@ sealed class BackendError(message: String) : Exception(message) {
 
 /** The Rust core (crates/nv-core) behind [Backend]: one store file in the app's private files. */
 class CoreBackend(private val storePath: String) : Backend {
+    override fun placeHistory(): PlaceHistory = CorePlaceHistory()
+
     override fun rememberPlace(json: String, user: String?, workspaceId: String, place: WsPlace, notebookId: String?, sectionId: String?): String? {
         val path = when (place) {
             is WsPlace.Page -> wsPagePath(workspaceId, place.id)

@@ -109,6 +109,12 @@ class AppViewModel(
     private var navReady = false
     private var navLoaded = false
 
+    /** Back and Forward (NavBack.kt): what this window has shown, in memory only. Declared before init, which may already record. */
+    private val placeHistory: PlaceHistory = backend.placeHistory()
+
+    /** Root has said which shell is on screen: until then a phone's first place would be recorded as a tablet's. */
+    private var layoutKnown = false
+
     // Sync state (see "Local-first sync" below): declared before init, which may already sync.
     private var syncing = false
     private var syncLoop: Job? = null
@@ -142,6 +148,10 @@ class AppViewModel(
                     backend.rememberPlace(store.wsMemory.orEmpty(), s.user?.id, shown.workspaceId, shown.place, shown.notebookId, shown.sectionId)?.let { store.wsMemory = it }
                 }
             }
+        }
+        // Back and Forward: each place shown is recorded; a changed tree can take places away (deleted, no longer shared).
+        viewModelScope.launch {
+            _state.map { HistoryKey(it.phase, NavPlaces.shown(it), it.tree, it.phoneLayout) }.distinctUntilChanged().collect { recordPlace() }
         }
         // Unlocking or relocking locked pages changes what the tasks show without a feed entry: refetch the workspace (m7-uniffi item 7).
         viewModelScope.launch {
@@ -287,7 +297,7 @@ class AppViewModel(
             store.navMemory = null
             media.forgetAll()
             resetNav()
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite)
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite, phoneLayout = _state.value.phoneLayout)
         }
     }
 
@@ -654,7 +664,7 @@ class AppViewModel(
         // Also after the account was deleted. The next person on this device must not find this account's pictures.
         media.forgetAll()
         resetNav()
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite,
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite, phoneLayout = _state.value.phoneLayout,
             error = "You were signed out. Sign in again.")
     }
 
@@ -690,6 +700,7 @@ class AppViewModel(
         val m = NavMemory.decode(store.navMemory)
         if (m == null || (userId != null && m.user != null && m.user != userId)) {
             navReady = true
+            recordPlace()
             return
         }
         navPending = m
@@ -703,6 +714,7 @@ class AppViewModel(
         _state.update { m.applyNotes(it) }
         navReady = true
         saveNav(NavMemory.of(_state.value))
+        recordPlace()
     }
 
     private fun saveNav(m: NavMemory) {
@@ -714,6 +726,68 @@ class AppViewModel(
         navPending = null
         navReady = false
         navLoaded = false
+        // Another account: its places are not this person's.
+        placeHistory.clear()
+    }
+
+    // Back and Forward (NavBack.kt)
+
+    /** What the recorder watches: the place, and the tree by identity (a new tree can take places away). */
+    private class HistoryKey(val phase: Phase, val place: com.notivelo.core.NavPlace?, val tree: Tree?, val phone: Boolean) {
+        override fun equals(other: Any?) = other is HistoryKey && phase == other.phase && place == other.place && tree === other.tree && phone == other.phone
+        override fun hashCode() = place.hashCode()
+    }
+
+    /** The place on screen goes into the history (once the place of the last launch is back), and the two buttons follow. */
+    private fun recordPlace() {
+        val s = _state.value
+        if (s.phase == Phase.SignedIn && navReady && layoutKnown) NavPlaces.shown(s)?.let(placeHistory::visit)
+        historyButtons()
+    }
+
+    private fun historyButtons() {
+        val s = _state.value
+        val on = s.phase == Phase.SignedIn && navReady && layoutKnown
+        val current = NavPlaces.shown(s)
+        val gone = if (on) NavPlaces.gone(s, placeHistory.places()) else emptyList()
+        val back = on && placeHistory.canGo(true, current, gone)
+        val forward = on && placeHistory.canGo(false, current, gone)
+        if (back != s.canGoBack || forward != s.canGoForward) _state.update { it.copy(canGoBack = back, canGoForward = forward) }
+    }
+
+    override fun goHistory(back: Boolean) {
+        val s = _state.value
+        if (s.phase != Phase.SignedIn || !navReady || !layoutKnown) return
+        val place = placeHistory.go(back, NavPlaces.shown(s), NavPlaces.gone(s, placeHistory.places())) ?: return
+        if (s.search != null) closeSearch()
+        _state.update { it.copy(taskDetailId = null, membersScreen = null) }
+        when (place.kind) {
+            com.notivelo.core.NavKind.PAGE -> openPage(place.id)
+            com.notivelo.core.NavKind.SECTION -> openSection(place.id)
+            com.notivelo.core.NavKind.NOTEBOOK -> when {
+                // The phone's list of notebooks.
+                place.id.isEmpty() -> _state.update { it.copy(tab = Tab.Notes, settings = null, phoneNotebookId = null, sectionId = null, pageId = null) }
+                s.phoneLayout -> openPhoneNotebook(place.id)
+                // The tablet's notebook overview (not the page the notebook opens to: that page is its own place).
+                else -> _state.update { it.copy(tab = Tab.Notes, settings = null, notebookId = place.id, sectionId = null, pageId = null, workspaceId = it.notebookWs[place.id] ?: it.workspaceId) }
+            }
+            com.notivelo.core.NavKind.TASKS, com.notivelo.core.NavKind.CALENDAR -> {
+                val list = TaskList.entries.firstOrNull { it.name == place.id } ?: s.taskList
+                // The same list keeps what it shows (a saved view, its filters); another list starts as that list does.
+                if (list == s.taskList) _state.update { it.copy(tab = Tab.Tasks, settings = null) } else selectTaskList(list)
+                if (s.tab != Tab.Tasks) refreshTasks()
+            }
+            com.notivelo.core.NavKind.SETTINGS -> openSettings()
+        }
+        historyButtons()
+    }
+
+    override fun setPhoneLayout(phone: Boolean) {
+        _state.update { if (it.phoneLayout == phone) it else it.copy(phoneLayout = phone) }
+        if (!layoutKnown) {
+            layoutKnown = true
+            recordPlace()
+        }
     }
 
     override fun openSection(id: String) {

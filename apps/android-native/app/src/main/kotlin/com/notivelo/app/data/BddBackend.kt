@@ -34,6 +34,8 @@ import kotlin.concurrent.thread
  * `bdd_session`). What a box shows when it is not being edited is read back from its session (`pageContent`).
  */
 class BddBackend(fixtureJson: String, private val files: (String) -> ByteArray?) : Backend {
+    override fun placeHistory(): PlaceHistory = CorePlaceHistory()
+
     private val data = JSONObject(fixtureJson)
     private val user: User
     private val workspace: Workspace

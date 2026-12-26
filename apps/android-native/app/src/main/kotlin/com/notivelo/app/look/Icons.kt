@@ -103,6 +103,7 @@ object Ic {
     val trash = R.drawable.ic_trash
     val repeat = R.drawable.ic_repeat
     val arrowLeft = R.drawable.ic_arrow_left
+    val arrowRight = R.drawable.ic_arrow_right
     val type = R.drawable.ic_type
     val heading1 = R.drawable.ic_heading_1
     val heading2 = R.drawable.ic_heading_2
