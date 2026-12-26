@@ -63,6 +63,14 @@ internal sealed partial class BoxTextView
         return from < 0 ? null : (from, to);
     }
 
+    /// <summary>Whether Ctrl+K is the link editor's here: text is selected, or the caret is in (or right after) a link (<see cref="LinkKeyRules"/>).</summary>
+    private bool LinkKeyWanted()
+    {
+        if (_r is not { } r) return true;
+        var from = SelFrom(r.View);
+        return LinkKeyRules.EditsLink(from != SelTo(r.View), (HrefAt(from - 1) ?? HrefAt(from)) is not null);
+    }
+
     /// <summary>Show the link editor under the selection (Ctrl+K): prefilled when the selection is in a link, the address first.</summary>
     public void ShowLinkEditor()
     {

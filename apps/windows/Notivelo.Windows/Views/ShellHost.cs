@@ -218,11 +218,13 @@ internal sealed partial class TreeActions
             new(L10n.PageMenuImportPdf, "file-up", () => PrintoutImport.ImportAsPage(_h, s.Id), Id: "menu-import-pdf"),
             new("Default template…", "file-cog", () => TemplateManager.Default(_h, s.Id, s.Name), Id: "menu-default-template"),
             new("Manage templates…", "layout-template", () => TemplateManager.Manage(_h, s.Id, s.Name), Id: "menu-manage-templates"),
-            new("New subsection", "folder-plus", () => NewSection(nb?.Id ?? NotebookOf(s.Id) ?? "", s.Id)),
             new("Rename", "pencil", () => RenameDialog(TreeKind.Section, s.Id, s.Name)),
             new("Duplicate", "copy", () => Duplicate(TreeKind.Section, s.Id)),
             new("Move to…", "folder-input", () => MoveDialog(TreeKind.Section, s.Id, s.Name)),
         };
+        // no "New subsection" on a third-level section: nothing nests under it (the web's canNest)
+        if (MoveRules.CanNest(SectionDepth(s.Id), 1))
+            items.Insert(5, new("New subsection", "folder-plus", () => NewSection(nb?.Id ?? NotebookOf(s.Id) ?? "", s.Id), Id: "menu-new-subsection"));
         items.Add(new("Print…", "printer", () => PrintSection(s), Id: "menu-section-print"));
         AddMoveSteps(items, TreeKind.Section, s.Id);
         items.Add(MenuEntry.Colours(s.ColorHex, c => Recolour(TreeKind.Section, s.Id, c)));
@@ -372,6 +374,15 @@ internal sealed partial class TreeActions
             foreach (var c in s.Children) foreach (var x in Walk(c, nb, s.Id)) yield return x;
         }
         foreach (var n in S.Notebooks) foreach (var s in n.Sections) foreach (var x in Walk(s, n.Id, null)) yield return x;
+    }
+
+    /// <summary>How deep a section sits: 1 at the top of its notebook (sectionDepth).</summary>
+    private int SectionDepth(string sectionId)
+    {
+        var all = Sections().ToList();
+        var depth = 1;
+        for (var parent = all.FirstOrDefault(x => x.S.Id == sectionId).ParentId; parent is not null && depth < 12; parent = all.FirstOrDefault(x => x.S.Id == parent).ParentId) depth++;
+        return depth;
     }
 
     private string? NotebookOf(string sectionId) => Sections().FirstOrDefault(x => x.S.Id == sectionId).NotebookId;
@@ -560,6 +571,7 @@ internal sealed partial class TreeActions
     {
         var err = await Run(S.Duplicate(kind, id), r => { if (kind == TreeKind.Page && r.Id is not null) _h.OpenPage(r.Id); });
         if (err is not null) _h.Toast(err, true);
+        else if (kind == TreeKind.Section) _h.Toast("Section duplicated");   // the web's toast
     }
 
     public void DeleteDialog(TreeKind kind, string id, string name)

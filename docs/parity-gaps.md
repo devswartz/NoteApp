@@ -46,7 +46,7 @@ How to read it:
 
 | # | Gap | Platforms | Evidence | Fix |
 |---|-----|-----------|----------|-----|
-| 19 | Deleting a page or section asks for confirmation. Web deletes at once and shows an Undo toast; only notebooks ask. | Windows, Android | `W/Views/ShellHost.cs:486-491`, `K/ui/pages/TreeDialogs.kt:298,323`; web `web:src/components/shell/notesRows.tsx:286-294,445-453` | S |
+| 19 | Deleting a page or section asks for confirmation. Web deletes at once and shows an Undo toast; only notebooks ask. | Windows, Android | `W/Views/ShellHost.cs:486-491`, `K/ui/pages/TreeDialogs.kt:298,323`; web `web:src/components/shell/notesRows.tsx:286-294,445-453`. Fixed in #532 (Windows) and #595 (Android: `PagesController.askDelete`, `TreeRules.deleteAsks`; a page or section goes to the Trash at once and the toast has Undo, a notebook and a page with open tasks still ask) | S |
 | 20 | No Undo after deleting a page, section or notebook. | Android | `K/ui/pages/PagesController.kt:152-166` (restore exists: `K/data/Backend.kt:952`); web `web:src/lib/trash.ts:35-40`. Fixed in #594: online with nothing waiting, the delete is sent at once (`Backend.deleteNow`) and the toast has Undo, which restores from the Trash (`PagesController.undoDelete`); a queued (offline) delete has no Undo, as on Apple | S |
 | 21 | Dragging a Favourites row onto the tree moves the real page. On web a Favourites row only reorders Favourites. | Windows, Mac | `W/Views/SidebarView.cs:738,204,255-266`; `A/Shared/Shell/Sidebar.swift:491,547`, `A/Shared/Shell/TreeDrop.swift:60-62`; web `web:src/components/shell/treeDnd.ts:101-109` | S |
 | 22 | Recent lists the last edited pages, not the last visited, and includes locked pages. | Windows, Android | `W/Data/CoreNotesSource.cs:208-228`, `K/ui/pages/Favourites.kt:29-34`; web `web:src/lib/sidebarState.ts:19,193-197` (8 pages; Apple keeps 5: `A/Shared/Shell/Shell.swift:249`) | M |
@@ -60,7 +60,7 @@ How to read it:
 
 | # | Gap | Platforms | Evidence | Fix |
 |---|-----|-----------|----------|-----|
-| 28 | Ctrl/Cmd+K with only a caret in a box opens the link editor (iPad: nothing). Web opens the palette unless text is selected or the caret is in a link. | Windows, Mac, iPad, Android | `W/Controls/BoxTextView.Input.cs:744`, `A/macOS/MacCommands.swift:159-165`, `A/iOS/BoxTextView.swift:1789-1803`, `K/edit/BoxTextView.kt:1830,2153-2163`; web `web:src/editor/NoteEditor.tsx:253-259` | S each |
+| 28 | Ctrl/Cmd+K with only a caret in a box opens the link editor (iPad: nothing). Web opens the palette unless text is selected or the caret is in a link. | Windows, Mac, iPad, Android | `W/Controls/BoxTextView.Input.cs:744`, `A/macOS/MacCommands.swift:159-165`, `A/iOS/BoxTextView.swift:1789-1803`, `K/edit/BoxTextView.kt:1830,2153-2163`; web `web:src/editor/NoteEditor.tsx:253-259`. Fixed in #578: with only a caret outside a link Ctrl/Cmd+K opens the search palette; with text selected or the caret in a link it still edits the link (`W/Text/LinkKeyRules.cs`, `A/Shared/Editor/LinkKey.swift`, `K/edit/LinkEditor.kt` `wantsKey`). Native also counts a caret right after a link as in it. Not changed: Cmd+K on the Mac while a task title is being typed still opens the link editor | S each |
 | 29 | Search has no instant or offline title matches; it waits for the server. | Android | `K/data/SearchModel.kt:52-68`; web `web:src/components/CommandPalette.tsx:168-197`. Fixed in #554: page titles (8) and task titles are matched on the device at once and without a connection, in the picked workspaces; the server's hits are merged in (each page and task once, open tasks first, 8 tasks), and an offline search no longer says "Could not search." | M |
 | 30 | Local title matches disappear when the server answers. | Windows | `W/Views/SearchPalette.cs:156-172`. Fixed in #555: the server's hits are merged into the title matches as on web (`W/Text/SearchMergeRules.cs`: title matches first, each page and task once, open tasks first, 8 tasks), and the highlighted row stays. With workspace chips picked, tasks come from the server alone (the task list carries no workspace ids) | S |
 | 31 | Cached pictures stay on disk after sign-out. | Mac, iPhone, iPad, Android | `A/Shared/Media/MediaCache.swift:167-186` (cleared only on account deletion, `A/Shared/SessionModel.swift:487`, not in `endSession` `:597-638`); `K/media/MediaCache.kt:93-107,163`; web clears: `web:src/lib/offlineCache.ts:64-77`. Fixed: Apple in #522 (`endSession` clears the cache); Android in #553 (`MediaHooks.forgetAll`, called at sign-out, when the server ends the session and after account deletion; it also deletes the downloads written for other apps to open) | S |
@@ -83,9 +83,9 @@ How to read it:
 | 43 | The phone notebook screen shows no page counts and ignores the sort order; Favourites cannot be reordered; no drag in the tablet pages panel. Fixed in #588: a section row on the phone's notebook and section screens shows its page count, and the section screen lists pages in the chosen sort order; a favourite is dragged before or after another one (long press; sidebar and phone drawer); in the tablet's pages panel a page is dragged to reorder (manual order, editors only), below the last row to the end, or onto a section or the Favourites heading of the sidebar. Still different: a page dropped on a favourite row (not the heading) is not pinned at that place, and one page is dragged at a time. | Android | `K/ui/phone/PhoneNotes.kt:176,206-223,230,246`, `K/ui/pages/SidebarGroups.kt:77`, `K/ui/tablet/PagesPanel.kt:152-153` | M |
 | 44 | No find-in-page. | iPhone, iPad | Mac only: `A/Shared/Shell/PageScreen.swift:709-722` | M |
 | 45 | Ctrl/Cmd+Enter in the palette does not complete the highlighted task. | Windows, Android | `W/Views/SearchPalette.cs:89,124`, `K/ui/Search.kt:173-181`; web `web:src/components/CommandPalette.tsx:223-228`. Fixed in #560: Ctrl+Enter (Cmd+Enter too on Android) on a task line completes or reopens it and leaves the palette open; Windows also shows the web's foot line and the "Task completed" Undo | S |
-| 46 | No Activity screen, so "G then V" does nothing. | Mac, iPad | `A/Shared/Shell/ShellKeys.swift:101` | M |
+| 46 | No Activity screen, so "G then V" does nothing. | Mac, iPad | `A/Shared/Shell/ShellKeys.swift:101`. Fixed in #569: G then V and the palette's "Go to Activity" open the open workspace's Activity (Settings > Workspaces) | M |
 | 47 | No print (Ctrl+P). | Android | `K/ui/palette/ShellKeys.kt:26-37`. Fixed in #568: Page options > Print was already there; Ctrl+P now prints the open page (also from an edited box) and is in the shortcuts list | M |
-| 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796` | S |
+| 48 | No plain-paste key (Cmd+Shift+V). | iPad (Mac unchecked) | `A/iOS/BoxTextView.swift:1779-1796`. Fixed in #567: Shift+Cmd+V in a text box pastes the clipboard text without formatting on the iPad (hardware keyboard) and the Mac | S |
 | 49 | Paste drops a picture when text is also on the clipboard. | iPhone, iPad | `A/iOS/BoxTextView.swift:1960-1976`; web `web:src/editor/NoteEditor.tsx:262-267` | S |
 | 50 | Server task hits that are not in the local list are dropped from search. | Mac, iPhone, iPad | `A/Shared/Shell/Search.swift:109-111`. Fixed in #565: a task only the server found is shown (each task once, the device's copy wins, open first, 8; `A/Shared/Shell/SearchTaskMerge.swift`), and opening or completing it adds it to the task list first (`A/Shared/SessionModel.swift` `searchedTask`) | S |
 | 51 | With a box selected, only Cmd+Z, Cmd+D and Delete work (web: Tab, Enter, arrows, Esc). | iPad (partly unchecked) | `A/iOS/PageCanvasView.swift:1766-1774`; web `web:src/editor/CanvasEditor.tsx:972-1003` | S |
@@ -96,16 +96,16 @@ How to read it:
 
 ## P4: cosmetic
 
-- "New subsection" is offered at the third level, where it cannot work: `W/Views/ShellHost.cs:206`, `A/Shared/Shell/Menus.swift:603`.
+- "New subsection" is offered at the third level, where it cannot work: `W/Views/ShellHost.cs:206`, `A/Shared/Shell/Menus.swift:603`. **Fixed: #599.**
 - Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75.
-- No "Section duplicated" toast: `W/Data/CoreNotesSource.cs:1127`, `K/ui/pages/PagesController.kt:171`.
-- Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
-- Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked.
-- Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`.
+- No "Section duplicated" toast: `W/Data/CoreNotesSource.cs:1127`, `K/ui/pages/PagesController.kt:171`. **Fixed: #601.**
+- Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`; **fixed: #603**, the Rename dialog needs a title); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
+- Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked. **Fixed: #604** (Cmd+6 toggles List/Calendar; Cmd+Shift+C is left to the task row).
+- Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`. **Fixed: #607** (no listed key was dead; the lists lacked keys that work: Android Settings now shows the overlay's full list, both list the task-list keys, Windows lists Ctrl+P and Ctrl+Shift+Z; Windows Settings still has no shortcuts section).
 - Wording: "N tasks copied" for "Pasted N copies" (all native). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
-- Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows.
+- Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows. **Fixed: #605.**
 - Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`).
-- `web:docs/USER_GUIDE.md:166-217` lists "Completed G D", which has no command on web.
+- `web:docs/USER_GUIDE.md:166-217` lists "Completed G D", which has no command on web. **Fixed: #606** (on main).
 
 ## Checked and the same
 

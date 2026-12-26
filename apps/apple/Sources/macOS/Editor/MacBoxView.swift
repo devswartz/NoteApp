@@ -2067,6 +2067,11 @@ final class MacBoxView: NSTextView, EditorTarget {
         case "9", "(": chord = shift ? "Mod+Shift+9" : nil
         default: break
         }
+        // ⇧⌘V pastes the clipboard's text without its formatting, as on the web (⌥⇧⌘V, Paste and Match Style, does too).
+        if key == "v", shift {
+            pasteAsPlainText(nil)
+            return true
+        }
         if let chord, sendKey(chord) { return true }
         // ⌘1 stays the box's even when the engine had nothing to turn into a task: never Go > Today from inside a box.
         if chord == "Mod+1" { return true }

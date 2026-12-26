@@ -21,8 +21,11 @@ class ShellKeysTest {
         assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true))
     }
 
-    @Test fun `ctrl K in an edited box is the link editor's`() {
-        assertNull(key(KeyEvent.KEYCODE_K, ctrl = true, editing = true))
+    @Test fun `ctrl K in an edited box is the link editor's only with a selection or in a link`() {
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_K, true, false, false, editing = true, linkKey = true))
+        assertEquals(ShellKey.Palette, ShellKeys.resolve(KeyEvent.KEYCODE_K, true, false, false, editing = true, linkKey = false))
+        assertEquals(ShellKey.Undo, ShellKeys.resolve(KeyEvent.KEYCODE_Z, true, false, false, editing = false, linkKey = false))
+        assertNull(ShellKeys.resolve(KeyEvent.KEYCODE_Z, true, false, false, editing = true, linkKey = false))
         assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true, editing = true))
     }
 
@@ -89,6 +92,8 @@ class ShellKeysTest {
 
     @Test fun `overlay filter keeps matching rows and drops empty groups`() {
         assertEquals("Navigation", ShortcutList.groups.first().first)
+        assertEquals("Task lists", ShortcutList.groups.last().first)
+        assertTrue(ShortcutList.groups.flatMap { it.second }.any { it.title == "Turn line into task" && it.keys == listOf("Ctrl", "Enter") })
         val bold = ShortcutList.filtered("BOLD")
         assertEquals(listOf("Text"), bold.map { it.first })
         assertEquals(listOf("Bold"), bold.single().second.map { it.title })

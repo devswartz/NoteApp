@@ -61,6 +61,15 @@ class LinkEditTest {
         assertEquals(LinkPrefill(2, 2, "", "", false), p)
     }
 
+    /** Parity gap #28: Ctrl+K edits a link only with a selection or in a link; a bare caret leaves the key to the palette. */
+    @Test fun ctrlKIsTheLinkEditorsOnlyWithASelectionOrInALink() {
+        assertFalse(LinkEdit.wantsKey(LinkEdit.prefill(frame(2))))
+        assertTrue(LinkEdit.wantsKey(LinkEdit.prefill(frame(7))))
+        assertTrue(LinkEdit.wantsKey(LinkEdit.prefill(frame(13))))
+        assertTrue(LinkEdit.wantsKey(LinkEdit.prefill(frame(14, 0))))
+        assertTrue(LinkEdit.wantsKey(LinkEdit.prefill(frame(6, 9))))
+    }
+
     @Test fun aSelectionKeepsItselfAndShowsItsLinkAndText() {
         val plain = LinkEdit.prefill(frame(14, 0))
         assertEquals(LinkPrefill(0, 14, "Read the docs ", "", false), plain)

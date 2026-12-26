@@ -619,7 +619,10 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "New page from template", icon: "layout-template", trailingChevron: true) { shell.openSheet(.newFromTemplate(id), session, "Templates") }
             MenuItem(palette: p, title: L10n.pageMenuImportPdf, icon: "file-up") { PrintoutImport.shared.importAsPage(sectionId: id, session, shell) }
             MenuItem(palette: p, title: "Default template…", icon: "file-cog") { shell.openSheet(.defaultTemplate(id), session, "Templates") }
-            MenuItem(palette: p, title: "New subsection", icon: "folder-plus") { shell.newSection(in: section?.notebookId ?? "", parent: section, session) }
+            // not on a third-level section: nothing nests under it (the web's canNest)
+            if let tree = session.shownTree, SectionRules.canAddSubsection(id, tree) {
+                MenuItem(palette: p, title: "New subsection", icon: "folder-plus") { shell.newSection(in: section?.notebookId ?? "", parent: section, session) }
+            }
             MenuItem(palette: p, title: "Rename", icon: "pencil") { shell.rename(.section, id, session) }
             MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.section, id, session) }
             MenuItem(palette: p, title: "Move to…", icon: "folder-input") { shell.move(.section, id, session) }
@@ -687,6 +690,14 @@ struct MenuLayer: View {
                 MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
                 MenuItem(palette: p, title: L10n.pageMenuImportPdf, icon: "file-up") { PrintoutImport.shared.importAsPage(sectionId: sectionId, session, shell) }
             }
+            #if os(iOS)
+            // iPad and iPhone: find in this page's boxes (the Mac has Edit > Find in Page…, the web the browser's find; Android's
+            // page menu has the same item in the same place).
+            MenuItem(palette: p, title: L10n.menuFindInPage, icon: "search", hint: phone ? nil : "⌘F") {
+                shell.menu = nil
+                PageFind.shared.show()
+            }
+            #endif
             if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             #if canImport(UIKit)
             // Native only: the web picks lines with Ctrl-click, which a tablet without a keyboard can't do (iPad, not the look states).

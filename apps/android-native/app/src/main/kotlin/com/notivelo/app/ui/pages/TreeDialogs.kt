@@ -98,7 +98,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
                 NodeKind.Page -> index.page(dialog.id)?.title.orEmpty()
                 else -> TreeRules.nameOf(index, dialog.kind, dialog.id).orEmpty()
             },
-            confirm = "Rename", kind = dialog.kind, state = state.pages, pages = pages,
+            confirm = "Rename", kind = dialog.kind, state = state.pages, pages = pages, rename = true,
         ) { pages.rename(dialog.kind, dialog.id, it) }
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages, state.tasks)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
@@ -126,10 +126,11 @@ private fun NameDialog(
     kind: NodeKind,
     state: PagesState,
     pages: PagesActions,
+    rename: Boolean = false,
     onConfirm: (String) -> Unit,
 ) {
     var name by rememberSaveable(title, initial) { mutableStateOf(initial) }
-    val ok = TreeRules.nameOk(kind, name) && !state.busy
+    val ok = (if (rename) TreeRules.renameOk(kind, name) else TreeRules.nameOk(kind, name)) && !state.busy
     SettingsDialog(
         title = title,
         description = null,
@@ -355,7 +356,7 @@ internal fun TreeMenuItems(
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
                     ColorRow(section?.color.orEmpty()) { pages.setColor(NodeKind.Section, menu.id, it) }
                     MenuDivider()
-                    MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
+                    MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.askDelete(NodeKind.Section, menu.id) }
                 }
             }
             NodeKind.Page -> {
@@ -388,7 +389,7 @@ internal fun TreeMenuItems(
                     MenuItem(if (selecting) PageSelectRules.MENU_STOP else PageSelectRules.MENU_START, Ic.listChecks, "menu-select-pages") { pages.togglePageSelect(menu.id) }
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                     MenuDivider()
-                    MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }
+                    MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.askDelete(NodeKind.Page, menu.id) }
                 }
             }
         }

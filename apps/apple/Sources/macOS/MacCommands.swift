@@ -37,6 +37,13 @@ struct MacCommands: Commands {
         return responder === (focus.box as AnyObject?)
     }
 
+    /// Cmd-K in the box with the keyboard edits a link: text is selected or the caret is in a link. A task title being
+    /// typed in keeps the link editor (the box's selection is not what has the keyboard then).
+    private var linkKeyEditsLink: Bool {
+        guard let box = focus.box as? MacBoxView, NSApp.keyWindow?.firstResponder === box else { return true }
+        return LinkKey.editsLink(hasSelection: box.hasSelection, caretInLink: box.caretInLink)
+    }
+
     /// Another text field has the keyboard: its own undo, formatting and Cmd-K stay its own.
     private var typingElsewhere: Bool {
         !boxHasKeyboard && NSApp.keyWindow?.firstResponder is NSText
@@ -155,9 +162,10 @@ struct MacCommands: Commands {
             }
             .disabled(!focus.active)
             Divider()
-            // As the web: Cmd-K is Link while a box is being edited, else it opens (or closes) the search.
+            // As the web: Cmd-K is Link while a box is being edited with text selected or the caret in a link (`LinkKey`),
+            // else it opens (or closes) the search.
             Button("Link…") {
-                if boxHasKeyboard {
+                if boxHasKeyboard, linkKeyEditsLink {
                     focus.openLinkEditor()
                 } else if !typingElsewhere || viewShell?.searchOpen == true {
                     viewShell.map { $0.searchOpen ? $0.closeSearch() : $0.openSearch() }
@@ -206,7 +214,7 @@ struct MacCommands: Commands {
             }
         }
 
-        // Go (menu.rs GO and shortcuts.ts: ⌘1 Today … ⌘5 All Tasks, ⌘8 Notes). Calendar is part of Tasks: ⇧⌘C shows the
+        // Go (menu.rs GO and shortcuts.ts: ⌘1 Today … ⌘5 All Tasks, ⌘8 Notes). Calendar is part of Tasks: ⌘6 (the web's and Windows' key) shows the
         // Tasks view as a calendar or a list (docs/rewrite/tasks-workspaces-calendar.md §5).
         CommandMenu("Go") {
             Group {
@@ -219,7 +227,7 @@ struct MacCommands: Commands {
                 Button("My Tasks") { bridge.showTasks(.my) }.keyboardShortcut("3", modifiers: .command)
                 Button(L10n.menuTeam) { bridge.showTasks(.team) }.keyboardShortcut("4", modifiers: .command)
                 Button("All Tasks") { bridge.showTasks(.all) }.keyboardShortcut("5", modifiers: .command)
-                Button(L10n.appleTasksPresentationCommand) { bridge.togglePresentation() }.keyboardShortcut("c", modifiers: [.command, .shift])
+                Button(L10n.appleTasksPresentationCommand) { bridge.togglePresentation() }.keyboardShortcut("6", modifiers: .command)
                 Divider()
                 Button("Next Region") { bridge.cycleRegion(back: false) }.keyboardShortcut(F6Regions.key, modifiers: [])
                 Button("Previous Region") { bridge.cycleRegion(back: true) }.keyboardShortcut(F6Regions.key, modifiers: .shift)
