@@ -70,7 +70,7 @@ interface TaskModelActions {
     fun moveToPage(ids: List<String>, pageId: String) {}
 
     /** "Make subtask of…": the tasks go into [parentId]'s notes (not the parent itself, nor what is already under it). */
-    fun makeSubtasks(ids: List<String>, parentId: String) {}
+    fun makeSubtasksOf(ids: List<String>, parentId: String) {}
 
     /** "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay; none to move: nothing). */
     fun moveToWorkspace(ids: List<String>, workspaceId: String) {}
@@ -353,7 +353,7 @@ class TaskModelController(
         change("${TaskModelRules.what(ids.size)} moved to ${title.ifEmpty { "Untitled" }}") { backend.moveTasks(ids, TaskPlace(pageId = pageId)) }
     }
 
-    override fun makeSubtasks(ids: List<String>, parentId: String) {
+    override fun makeSubtasksOf(ids: List<String>, parentId: String) {
         val tasks = state.value.tasks
         val own = TaskModelRules.forParent(ids, parentId, tasks)
         if (own.isEmpty()) return
