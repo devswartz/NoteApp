@@ -15,7 +15,7 @@ windows and android-native, are not covered here.)
 | `[self-hosted, macOS, notivelo-mac-build]` | Mac build runner | Rust core prebuild only (no job on main uses it today) |
 | `[self-hosted, Windows, X64, notivelo-win-release]` | the Windows runner PC only (a fixed label; the PC sleeps) | Windows release builds: installers and the Store package (desktop.yml) |
 | `[self-hosted, Windows, X64, notivelo-win]` | whichever Windows PC is not in use (the Homelab project moves the label) | other Windows jobs; none on `main` today |
-| `[self-hosted, Windows, X64, notivelo-win-ui]` | Windows host with an interactive, unlocked desktop | FlaUI UI tests and screenshots |
+| `[self-hosted, Windows, X64, notivelo-win-ui]` | Windows host with an interactive, unlocked desktop | FlaUI UI tests and screenshots. No runner has this label today: the jobs also need repository variable `NV_WIN_UI_RUNNER=true` and are skipped without it (see below) |
 
 **One label for the non-emulator Linux jobs: repository variable `NV_LINUX_LABEL`.** Every Linux job except the emulator
 ones (label `kvm`) asks for `[self-hosted, Linux, X64, <NV_LINUX_LABEL>]`, default `notivelo-linux` when the variable is
@@ -184,6 +184,10 @@ the Windows host is awake.
 - The actions install .NET 8, Node 22 and Rust 1.99.1.
 - notivelo-win-ui: the runner is started in the logged-in user session (not as a service), the desktop is unlocked, and
   the resolution is at least 1440×900 (1920×1080 preferred).
+- notivelo-win-ui is switched on with repository variable `NV_WIN_UI_RUNNER`: bdd.yml's `windows` job runs only while it
+  is `true`. Set it when a runner gets the label (`gh variable set NV_WIN_UI_RUNNER --body true`) and remove it with
+  the label (`gh variable delete NV_WIN_UI_RUNNER`). Unset, the job is skipped rather than queued for a runner that
+  does not exist (GitHub would cancel it after 24 hours, and a Store release would wait for it that long).
 - Windows UI jobs run on real PCs and the repository is public: they upload test result files only, never screenshots or
   anything from %TEMP% (bdd.yml, "Test results to upload"). To see a failure, look on the PC or reproduce it elsewhere.
 

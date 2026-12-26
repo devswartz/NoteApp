@@ -109,7 +109,8 @@ from one reusable workflow, `bdd.yml` (`workflow_dispatch` and `workflow_call`; 
 runners only). Only its `summary` job decides: a failed scenario, or a platform that produced no results, fails it; pending,
 known gap, n/a and flaky (passed on retry) do not. One exception: the Windows job runs only on a manual BDD dispatch and on
 a Microsoft Store release (`windows_in_release`; it takes over a real PC's screen, and the `notivelo-win-ui` label is added
-by hand for approved sessions). When it is skipped, the
+by hand for approved sessions), and only while repository variable `NV_WIN_UI_RUNNER` is `true` (set it while a runner
+carries that label, remove it with the label; unset, the job is skipped instead of waiting in the queue). When it is skipped, the
 summary reports Windows as skipped, not tested, and does not fail for it (`scripts/ci/bdd-summary.sh`; check it with
 `bash scripts/ci/bdd-summary-test.sh`). A Windows job that did run fails the summary as any other.
 
@@ -123,7 +124,8 @@ summary reports Windows as skipped, not tested, and does not fail for it (`scrip
   `start windows build` / `start apple build` add a `⚠️` warning; the builds, TestFlight upload, installers and the
   GitHub release go ahead. One exception: a Microsoft Store submission is only made when the Windows BDD passed (the
   installers are built without it). The Windows job runs in a release only when a Store submission is planned (it needs a
-  `notivelo-win-ui` runner; the installers then start after it); otherwise `bdd windows` is green with "skipped". A planned
+  `notivelo-win-ui` runner and `NV_WIN_UI_RUNNER=true`; the installers then start after it; without the variable the job is
+  skipped, the installers are built and the submission is not made); otherwise `bdd windows` is green with "skipped". A planned
   submission that the BDD blocks, or that fails, turns Release results red. `start windows build` reads the call's
   `windows_result` output, not just its success. The Apple build still starts after the Apple BDD (one Apple job at a time on the
   Mac), but `follow, publish, record` doesn't wait for it: it publishes once the Windows build is in, and a separate job,

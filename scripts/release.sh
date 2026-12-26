@@ -46,11 +46,18 @@ fi
 
 echo "Releasing ${sha:0:7} (targets=$targets, store=$store)"
 # A Store release with Windows changes submits to the Microsoft Store only after the Windows BDD passed, which runs in the
-# release on a runner labelled notivelo-win-ui (docs/RELEASING.md, "Store releases").
-if [ "$store" = true ] && ui=$(gh api "repos/{owner}/{repo}/actions/runners" --paginate \
-     -q '.runners[] | select(.status == "online" and any(.labels[]; .name == "notivelo-win-ui")) | .name' 2>/dev/null) && [ -z "$ui" ]; then
-  echo "WARNING: no online runner has the label notivelo-win-ui. If Windows changed, its installers and Microsoft Store" >&2
-  echo "  submission wait for the Windows BDD until one does (GitHub cancels the queued job after 24 hours)." >&2
+# release on a runner labelled notivelo-win-ui, and only while repo variable NV_WIN_UI_RUNNER is true (bdd.yml, job
+# `windows`; docs/RELEASING.md, "Store releases").
+if [ "$store" = true ]; then
+  if [ "$(gh variable get NV_WIN_UI_RUNNER 2>/dev/null || true)" != true ]; then
+    echo "WARNING: repo variable NV_WIN_UI_RUNNER is not 'true', so the Windows BDD is skipped. If Windows changed, its" >&2
+    echo "  installers are built but nothing is submitted to the Microsoft Store (Release results turns red for it)." >&2
+  elif ui=$(gh api "repos/{owner}/{repo}/actions/runners" --paginate \
+       -q '.runners[] | select(.status == "online" and any(.labels[]; .name == "notivelo-win-ui")) | .name' 2>/dev/null) && [ -z "$ui" ]; then
+    echo "WARNING: NV_WIN_UI_RUNNER is true but no online runner has the label notivelo-win-ui. If Windows changed, its" >&2
+    echo "  installers and Microsoft Store submission wait for the Windows BDD until one does (GitHub cancels the queued" >&2
+    echo "  job after 24 hours). Remove the variable to skip the Windows BDD instead." >&2
+  fi
 fi
 before=$(gh run list --workflow release.yml --limit 1 --json databaseId -q '.[0].databaseId // 0')
 gh workflow run release.yml --ref main -f sha="$sha" -f targets="$targets" -f store="$store"
