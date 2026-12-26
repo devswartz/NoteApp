@@ -285,7 +285,7 @@ extension SessionModel {
                 switch r.kind {
                 case .moved: text = "\(what) moved"
                 case .detached: text = "\(what) taken off \(n == 1 ? "its page" : "their pages")"
-                case .duplicated: text = "\(what) copied"
+                case .duplicated: text = "Pasted \(n == 1 ? "1 copy" : "\(n) copies")"   // the web's words (taskPlacement.ts)
                 case .linked: text = ""
                 }
                 if r.result.queued { text += " · will sync when online" }
@@ -334,6 +334,18 @@ extension SessionModel {
         taskChange(list.count == 1 ? "Promoted to a task of its own" : "\(list.count) subtasks promoted", shell: shell) { core in
             if let to { return try core.moveTasks(taskIds: list, to: to) }
             return try core.detachTasks(taskIds: list)
+        }
+    }
+
+    /// The bulk bar's "Move to workspace": the tasks go to another workspace, off any page (a subtask picked with its
+    /// parent goes with it; tasks already there stay). None to move: nothing is sent or said, as on the web.
+    func moveTasks(_ ids: [String], toWorkspace workspaceId: String, shell: Shell) {
+        let picked = tasks.filter { ids.contains($0.id) }.map { (id: $0.id, workspace: $0.workspaceId, parent: $0.parentId) }
+        let move = TaskScopeRules.toWorkspace(picked, workspaceId)
+        guard !move.isEmpty else { return }
+        let name = workspaces.first(where: { $0.id == workspaceId })?.name ?? ""
+        taskChange(TaskScopeRules.movedSaid(move.count, to: name), shell: shell) {
+            try $0.moveTasksToWorkspace(taskIds: move, workspaceId: workspaceId)
         }
     }
 

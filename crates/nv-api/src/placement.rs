@@ -10,8 +10,9 @@ use std::collections::HashMap;
 
 use crate::{encode_component, ApiError, Client, Task};
 
-/// Where tasks go (`to` of move, attach, duplicate and batch): a page (a box, and a spot in it)
-/// or a task's notes (they become its subtasks). Give `page_id` or `parent_task_id`, not both.
+/// Where tasks go (`to` of move, attach, duplicate and batch): a page (a box, and a spot in it),
+/// a task's notes (they become its subtasks), or a workspace (off any page, as tasks of their
+/// own). Give one of `page_id`, `parent_task_id` and `workspace_id`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaceTo {
@@ -30,13 +31,24 @@ pub struct PlaceTo {
     /// Into this task's notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_task_id: Option<String>,
+    /// Off any page, as tasks of their own in this workspace (the bulk bar's Workspace menu).
+    /// It has no position: no `box_id`, `index` or `after_task_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<String>,
 }
 
 impl PlaceTo {
-    /// Whether it says where (a page or a parent task, as the server requires).
+    /// Whether it says where (one of a page, a parent task and a workspace, as the server
+    /// requires).
     pub fn is_valid(&self) -> bool {
-        self.page_id.is_some() != self.parent_task_id.is_some()
-            && !(self.parent_task_id.is_some() && self.box_id.is_some())
+        let given = [&self.page_id, &self.parent_task_id, &self.workspace_id]
+            .iter()
+            .filter(|x| x.is_some())
+            .count();
+        given == 1
+            && !(self.page_id.is_none() && self.box_id.is_some())
+            && !(self.workspace_id.is_some()
+                && (self.index.is_some() || self.after_task_id.is_some()))
     }
 }
 

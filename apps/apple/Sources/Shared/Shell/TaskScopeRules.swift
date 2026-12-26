@@ -55,6 +55,22 @@ enum TaskScopeRules {
         return scopeGone ? nil : Set(workspaceIds)
     }
 
+    /// The bulk bar's "Move to workspace" list (the web's BulkActions.tsx): the workspaces the user may change tasks in, and
+    /// only when there is more than one.
+    static func moveWorkspaces(_ all: [(id: String, name: String, role: String)]) -> [(id: String, name: String)] {
+        let mine = all.filter { $0.role != "viewer" }.map { (id: $0.id, name: $0.name) }
+        return mine.count > 1 ? mine : []
+    }
+
+    /// The picked tasks a move to `workspaceId` takes (the web's moveToWorkspace): not a subtask picked with its parent (it
+    /// goes with it), not a task already there.
+    static func toWorkspace(_ picked: [(id: String, workspace: String, parent: String?)], _ workspaceId: String) -> [String] {
+        let ids = Set(picked.map(\.id))
+        return picked.filter { t in t.workspace != workspaceId && !(t.parent.map { ids.contains($0) } ?? false) }.map(\.id)
+    }
+
+    static func movedSaid(_ n: Int, to workspace: String) -> String { "Moved \(n) \(n == 1 ? "task" : "tasks") to \(workspace)" }
+
     /// How many tasks a bulk change left alone, by why (view only, no such team, no such tag, anything else).
     static func skipCounts(_ reasons: [String]) -> (viewOnly: Int, team: Int, tag: Int, other: Int) {
         let viewOnly = reasons.filter { $0 == "viewOnly" }.count

@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 /// Drag in the sidebar tree (the Mac): a page onto the top or bottom half of another page goes before or after it (also in
-/// another section), a page onto a section goes to its end, a section onto a section's top or bottom quarter goes before or
+/// another section), a page onto a section goes to its end, a section onto a section's top or bottom 30% goes before or
 /// after it and onto its middle nests inside it, a section onto the notebook name moves it to that notebook's top level, and a
 /// page onto FAVOURITES (or a favourite) pins it there. Core: `queueMovePage`, `queueMoveSection` (M7: work offline, sent when they can be). The payload is "page:<id>" or "section:<id>". The iPad and iPhone also keep the
 /// "Move to…" dialog (a touch drag would take the long press that opens a row's menu).

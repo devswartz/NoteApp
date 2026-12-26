@@ -543,6 +543,8 @@ interface Backend {
     /** The server has the task model's calls (`tasks2` in `/api/health`); false until known (and offline before it was known). */
     fun taskModelSupported(): Boolean = false
     fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** The select bar's "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay). */
+    fun moveTasksToWorkspace(ids: List<String>, workspaceId: String): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
@@ -814,6 +816,7 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun taskModelSupported(): Boolean = try { core?.taskModelSupported() == true } catch (e: Exception) { false }
     override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
+    override fun moveTasksToWorkspace(ids: List<String>, workspaceId: String) = call { current().moveTasksToWorkspace(ids, workspaceId) }
     override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
     override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
     override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }

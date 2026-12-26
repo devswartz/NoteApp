@@ -54,6 +54,7 @@ impl TaskPlace {
             index: self.index,
             after_task_id: self.after_task_id.clone(),
             parent_task_id: self.parent_task_id.clone(),
+            workspace_id: None,
         }
     }
 }
@@ -75,7 +76,8 @@ pub enum TaskBulkAction {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TaskWas {
     pub task_id: String,
-    /// Its fields to put back (a TaskPatch as JSON), for `Patches`.
+    /// Its fields to put back (a TaskPatch as JSON), for `Patches`. For `Places`, of a task
+    /// without a line that went to another workspace: `{"workspaceId": …}`, the one it was in.
     pub patch_json: String,
     /// Where it was, for `Places` (none: it had no line).
     pub place: Option<TaskPlace>,
@@ -338,6 +340,14 @@ pub(crate) fn apply_placement_locally(store: &Store, op: &TaskOp, user_id: &str)
             t.parent_id = Some(p.clone());
             t.page_id = parent.as_ref().and_then(|x| x.page_id.clone());
             t.box_id = parent.and_then(|x| x.box_id);
+        } else if let Some(w) = &to.workspace_id {
+            // Off any page, in that workspace (a subtask moved with its parent stays its subtask).
+            if !t.parent_id.as_ref().is_some_and(|p| ids.contains(p)) {
+                t.parent_id = None;
+            }
+            t.page_id = None;
+            t.box_id = None;
+            t.workspace_id = w.clone();
         } else {
             // A subtask moved with its parent keeps it; one moved alone becomes top-level.
             if !t.parent_id.as_ref().is_some_and(|p| ids.contains(p)) {
@@ -349,8 +359,23 @@ pub(crate) fn apply_placement_locally(store: &Store, op: &TaskOp, user_id: &str)
     };
     match op {
         TaskOp::Move { ids, to, .. } => {
-            for id in ids {
-                edit(id, &|t| place(t, to, ids));
+            // To another workspace: the subtasks that were not named go with their parents.
+            let mut all = ids.clone();
+            if to.workspace_id.is_some() {
+                for id in ids {
+                    let Some(t) = store.task(id).ok().flatten() else {
+                        continue;
+                    };
+                    let list = store.tasks(&t.workspace_id).ok().flatten();
+                    for sub in list.unwrap_or_default() {
+                        if sub.parent_id.as_deref() == Some(id) && !all.contains(&sub.id) {
+                            all.push(sub.id);
+                        }
+                    }
+                }
+            }
+            for id in &all {
+                edit(id, &|t| place(t, to, &all));
             }
         }
         TaskOp::Detach { ids } => {
@@ -490,6 +515,15 @@ fn subtasks_of(store: &Store, id: &str) -> Vec<nv_api::Task> {
 /// The stored task, if any.
 fn stored(core: &Core, id: &str) -> Option<nv_api::Task> {
     core.store.as_ref()?.task(id).ok().flatten()
+}
+
+/// The workspace a `Places` undo names for a task that had no line (`TaskWas::patch_json`).
+fn was_in_workspace(patch_json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(patch_json).ok()?;
+    v["workspaceId"]
+        .as_str()
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
 }
 
 fn place_of(t: &nv_api::Task) -> Option<TaskPlace> {
@@ -913,6 +947,77 @@ impl Core {
         })
     }
 
+    /// The bulk bar's Workspace menu (the web's `moveToWorkspace`): the tasks go to another
+    /// workspace, off any page, with their notes and subtasks. A subtask named with its parent
+    /// goes with it; tasks already in that workspace stay as they are (none to move: nothing is
+    /// sent, and the Undo is `Nothing`). The Undo puts each task back on its page, under its
+    /// parent, or in the workspace it was in. Queued offline.
+    pub fn move_tasks_to_workspace(
+        &self,
+        task_ids: Vec<String>,
+        workspace_id: String,
+    ) -> Result<TaskChangeResult, CoreError> {
+        self.need_tasks2()?;
+        if workspace_id.is_empty() {
+            return Err(CoreError::Server {
+                status: 400,
+                message: "Say which workspace the tasks go to".into(),
+                code: None,
+            });
+        }
+        let ids: Vec<String> = task_ids
+            .iter()
+            .filter(|id| match stored(self, id) {
+                Some(t) => {
+                    t.workspace_id != workspace_id
+                        && !t.parent_id.as_ref().is_some_and(|p| task_ids.contains(p))
+                }
+                None => true,
+            })
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return Ok(TaskChangeResult {
+                tasks: vec![],
+                changes: vec![],
+                queued: false,
+                undo: TaskUndo::Nothing,
+            });
+        }
+        let undo = TaskUndo::Places {
+            tasks: ids
+                .iter()
+                .filter_map(|id| stored(self, id))
+                .map(|t| {
+                    let place = place_of(&t);
+                    TaskWas {
+                        patch_json: match place {
+                            Some(_) => String::new(),
+                            None => json!({ "workspaceId": t.workspace_id }).to_string(),
+                        },
+                        place,
+                        task_id: t.id,
+                    }
+                })
+                .collect(),
+        };
+        let (sent, queued) = self.placement_write(TaskOp::Move {
+            ids: ids.clone(),
+            to: PlaceTo {
+                workspace_id: Some(workspace_id),
+                ..Default::default()
+            },
+            attach: false,
+        })?;
+        lock(&self.tasks.model.cut).take();
+        Ok(TaskChangeResult {
+            tasks: self.now_tasks(&sent, &ids),
+            changes: vec![],
+            queued,
+            undo,
+        })
+    }
+
     /// "Break free from page": the lines leave their pages, their notes go onto the tasks.
     /// Queued offline.
     pub fn detach_tasks(&self, task_ids: Vec<String>) -> Result<TaskChangeResult, CoreError> {
@@ -1131,7 +1236,12 @@ impl Core {
                         Some(p) => {
                             self.move_tasks(vec![w.task_id], p)?;
                         }
-                        None => detach.push(w.task_id),
+                        None => match was_in_workspace(&w.patch_json) {
+                            Some(ws) => {
+                                self.move_tasks_to_workspace(vec![w.task_id], ws)?;
+                            }
+                            None => detach.push(w.task_id),
+                        },
                     }
                 }
                 if !detach.is_empty() {
@@ -1501,6 +1611,68 @@ mod tests {
             (None, None),
             "detached alone: top-level"
         );
+    }
+
+    #[test]
+    fn a_queued_move_to_a_workspace_takes_the_subtasks_and_leaves_no_copy_behind() {
+        let s = store_with(&[
+            task_json("a", None, Some("p1")),
+            task_json("b", Some("a"), Some("p1")),
+            task_json("c", Some("x"), Some("p1")),
+            task_json("d", None, None),
+        ]);
+        s.put_tasks("w2", &[]).unwrap();
+        let to = PlaceTo {
+            workspace_id: Some("w2".into()),
+            ..Default::default()
+        };
+        assert!(to.is_valid());
+        apply_placement_locally(
+            &s,
+            &TaskOp::Move {
+                ids: vec!["a".into(), "c".into()],
+                to,
+                attach: false,
+            },
+            "u1",
+        );
+        let a = s.task("a").unwrap().unwrap();
+        assert_eq!(
+            (a.workspace_id.as_str(), a.page_id, a.parent_id),
+            ("w2", None, None)
+        );
+        let b = s.task("b").unwrap().unwrap();
+        assert_eq!(
+            (b.workspace_id.as_str(), b.page_id, b.parent_id.as_deref()),
+            ("w2", None, Some("a")),
+            "not named: it goes with its parent"
+        );
+        let c = s.task("c").unwrap().unwrap();
+        assert_eq!(
+            (c.workspace_id.as_str(), c.parent_id),
+            ("w2", None),
+            "moved alone: a task of its own"
+        );
+        let ids = |ws: &str| -> Vec<String> {
+            let list = s.tasks(ws).unwrap().unwrap();
+            list.into_iter().map(|t| t.id).collect()
+        };
+        assert_eq!(ids("w1"), ["d"], "no copy stays in the old workspace");
+        assert_eq!(ids("w2"), ["a", "c", "b"]);
+        // A workspace has no position, and is not given with a page or a parent.
+        let bad = |f: &dyn Fn(&mut PlaceTo)| {
+            let mut p = PlaceTo {
+                workspace_id: Some("w2".into()),
+                ..Default::default()
+            };
+            f(&mut p);
+            !p.is_valid()
+        };
+        assert!(bad(&|p| p.index = Some(0)));
+        assert!(bad(&|p| p.after_task_id = Some("a".into())));
+        assert!(bad(&|p| p.box_id = Some("bx".into())));
+        assert!(bad(&|p| p.page_id = Some("p1".into())));
+        assert!(bad(&|p| p.parent_task_id = Some("a".into())));
     }
 
     #[test]

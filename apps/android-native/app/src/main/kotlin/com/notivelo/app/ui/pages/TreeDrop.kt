@@ -17,13 +17,13 @@ sealed interface TreeMove {
  * a page row does not take a section (treeDnd.ts `accepts`: a page takes only pages). Moves the server would refuse (into itself, past three levels) and moves that change nothing give null.
  */
 object TreeDrop {
-    /** Sections take three bands (top quarter, middle, bottom quarter); pages two halves. */
+    /** Sections take three bands (top 30%, middle, bottom 30%, as the web's treeDnd.ts); pages two halves. */
     fun zone(kind: NodeKind, y: Float, top: Float, bottom: Float): DropZone {
         val h = (bottom - top).coerceAtLeast(1f)
         val f = ((y - top) / h).coerceIn(0f, 1f)
         return if (kind == NodeKind.Section) when {
-            f < 0.25f -> DropZone.Before
-            f > 0.75f -> DropZone.After
+            f < 0.3f -> DropZone.Before
+            f > 0.7f -> DropZone.After
             else -> DropZone.Into
         } else if (f < 0.5f) DropZone.Before else DropZone.After
     }

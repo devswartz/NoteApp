@@ -212,6 +212,22 @@ impl Fake {
                 }
                 ok(json!({ "action": body["action"], "tasks": tasks, "skipped": skipped }))
             }
+            // To a workspace, off any page (server/data/tasks/placement.ts `resolveDest`).
+            ("POST", ["tasks", "move"]) => {
+                let ids: Vec<String> = serde_json::from_value(body["ids"].clone()).unwrap();
+                let Some(ws) = body["to"]["workspaceId"].as_str() else {
+                    return err(400, "Give one of pageId, parentTaskId or workspaceId");
+                };
+                let mut tasks = Vec::new();
+                for t in db.tasks.iter_mut() {
+                    if ids.iter().any(|id| t["id"] == id.as_str()) {
+                        t["workspaceId"] = json!(ws);
+                        t["pageId"] = Value::Null;
+                        tasks.push(t.clone());
+                    }
+                }
+                ok(json!({ "tasks": tasks, "changes": [] }))
+            }
             _ => err(404, "Not found"),
         }
     }
@@ -747,4 +763,60 @@ fn the_events_socket_starts_and_stops() {
     core.clone().start_server_events();
     core.sign_out();
     assert!(!core.server_events_running());
+}
+
+#[test]
+fn tasks_move_to_another_workspace_and_back() {
+    let fake = Fake::new(vec!["tasks2"]);
+    let dir = TempDir::new("to-workspace");
+    let core = core(&fake, &dir);
+    let ids = |ws: &str| -> Vec<String> {
+        let list = core.cached_tasks(ws.into()).unwrap();
+        list.into_iter().map(|t| t.id).collect()
+    };
+
+    // b is in Work already: only a is sent.
+    let r = core
+        .move_tasks_to_workspace(vec!["a".into(), "b".into()], "w2".into())
+        .unwrap();
+    assert_eq!(
+        last_body(&fake.take(), "POST", "/tasks/move"),
+        json!({ "ids": ["a"], "to": { "workspaceId": "w2" } })
+    );
+    assert!(!r.queued);
+    assert_eq!(
+        r.tasks
+            .iter()
+            .map(|t| (t.id.as_str(), t.workspace_id.as_str()))
+            .collect::<Vec<_>>(),
+        [("a", "w2")]
+    );
+    assert!(ids("w1").is_empty(), "it left its old workspace");
+    assert_eq!(ids("w2"), ["b", "a"]);
+
+    // Undo: back to the workspace it was in (it had no line to go back to).
+    core.undo_tasks(r.undo).unwrap();
+    assert_eq!(
+        last_body(&fake.take(), "POST", "/tasks/move"),
+        json!({ "ids": ["a"], "to": { "workspaceId": "w1" } })
+    );
+    assert_eq!(ids("w1"), ["a"]);
+    assert_eq!(ids("w2"), ["b"]);
+
+    // Nothing to move: no request, nothing to undo.
+    let r = core
+        .move_tasks_to_workspace(vec!["b".into()], "w2".into())
+        .unwrap();
+    assert!(r.tasks.is_empty());
+    assert_eq!(r.undo, TaskUndo::Nothing);
+    assert!(!fake.paths().iter().any(|p| p == "POST /tasks/move"));
+
+    // Offline: kept, and shown in the other workspace at once.
+    fake.db().offline = true;
+    let r = core
+        .move_tasks_to_workspace(vec!["a".into()], "w2".into())
+        .unwrap();
+    assert!(r.queued);
+    assert!(ids("w1").is_empty());
+    assert_eq!(ids("w2"), ["b", "a"]);
 }

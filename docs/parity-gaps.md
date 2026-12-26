@@ -97,14 +97,14 @@ How to read it:
 ## P4: cosmetic
 
 - "New subsection" is offered at the third level, where it cannot work: `W/Views/ShellHost.cs:206`, `A/Shared/Shell/Menus.swift:603`. **Fixed: #599.**
-- Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75.
+- Drop bands differ: web 0.3/0.7, Windows 0.28/0.72, Mac and Android 0.25/0.75. **Fixed: #600.**
 - No "Section duplicated" toast: `W/Data/CoreNotesSource.cs:1127`, `K/ui/pages/PagesController.kt:171`. **Fixed: #601.**
 - Android saves an empty page title (`K/ui/pages/TreeEdits.kt:204`; **fixed: #603**, the Rename dialog needs a title); Windows renames in a dialog, not in place (`W/Views/ShellHost.cs:477-478`).
 - Mac: List/Calendar is Cmd+Shift+C, not Cmd+6 (`A/macOS/MacCommands.swift:222`). The same keys copy a task link on a task row; which one wins is unchecked. **Fixed: #604** (Cmd+6 toggles List/Calendar; Cmd+Shift+C is left to the task row).
 - Shortcut lists do not match what the keys do: `K/ui/settings/ShortcutsSection.kt:24-48`, `W/Data/ShellPolish.cs:135-196`. **Fixed: #607** (no listed key was dead; the lists lacked keys that work: Android Settings now shows the overlay's full list, both list the task-list keys, Windows lists Ctrl+P and Ctrl+Shift+Z; Windows Settings still has no shortcuts section).
-- Wording: "N tasks copied" for "Pasted N copies" (all native). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
+- Wording: "N tasks copied" for "Pasted N copies" (all native; **fixed: #602**). Android's "N tasks deleted" is "N tasks moved to Trash" since #551.
 - Search: Windows shows 5 recents, not 6 (`W/Views/SearchPalette.cs:191`); workspace chips are not remembered on Windows or Apple; locked pages are missing from recents and title hits on Apple and Windows. **Fixed: #605.**
-- Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`).
+- Apple leaves recent pages, favourites and tree state in its settings at sign-out (`A/Shared/SessionModel.swift:613`); Android keeps favourites (`K/data/SessionStore.kt:92-94`). Web keeps them too (`noteapp.sidebar` is not cleared at sign-out), so this matches web; open question for Devon whether every platform should clear them.
 - `web:docs/USER_GUIDE.md:166-217` lists "Completed G D", which has no command on web. **Fixed: #606** (on main).
 
 ## Checked and the same

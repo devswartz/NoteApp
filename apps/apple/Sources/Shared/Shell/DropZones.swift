@@ -5,7 +5,7 @@ enum DropPlace: Equatable {
     case before, inside, after
 }
 
-/// How a row splits a drop (treeDnd.ts): a section row has before / inside / after (top quarter, middle, bottom quarter), a
+/// How a row splits a drop (treeDnd.ts): a section row has before / inside / after (top 30%, middle, bottom 30%), a
 /// page row before / after (top and bottom half). Other targets take the whole drop as "inside".
 enum DropZones {
     case whole, sectionRow, pageRow
@@ -15,7 +15,7 @@ enum DropZones {
         switch self {
         case .whole: return .inside
         case .pageRow: return y < height / 2 ? .before : .after
-        case .sectionRow: return y < height * 0.25 ? .before : (y > height * 0.75 ? .after : .inside)
+        case .sectionRow: return y < height * 0.3 ? .before : (y > height * 0.7 ? .after : .inside)   // the web's bands
         }
     }
 
