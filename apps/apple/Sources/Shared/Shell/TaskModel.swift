@@ -322,18 +322,16 @@ extension SessionModel {
         }
     }
 
-    /// Promote subtasks to tasks of their own, right after their parents' lines.
+    /// Promote subtasks to tasks of their own, right after their parents' lines. Every picked subtask goes, whichever
+    /// task it is under (the core groups them by parent: the web's `promoteTasks`), with one Undo for all.
     func promoteTasks(_ ids: [String], shell: Shell) {
-        let subs = tasks.filter { ids.contains($0.id) && $0.parentId != nil }
-        guard let first = subs.first, let parent = tasks.first(where: { $0.id == first.parentId }) else {
+        let list = tasks.filter { ids.contains($0.id) && $0.parentId != nil }.map(\.id)
+        guard !list.isEmpty else {
             shell.say("Only subtasks can be promoted")
             return
         }
-        let to = parent.pageId.map { TaskPlace(pageId: $0, boxId: parent.boxId, afterTaskId: parent.id) }
-        let list = subs.filter { $0.parentId == parent.id }.map(\.id)
-        taskChange(list.count == 1 ? "Promoted to a task of its own" : "\(list.count) subtasks promoted", shell: shell) { core in
-            if let to { return try core.moveTasks(taskIds: list, to: to) }
-            return try core.detachTasks(taskIds: list)
+        taskChange(list.count == 1 ? "Promoted to a task of its own" : "\(list.count) subtasks promoted", shell: shell) {
+            try $0.promoteTasks(taskIds: list)
         }
     }
 

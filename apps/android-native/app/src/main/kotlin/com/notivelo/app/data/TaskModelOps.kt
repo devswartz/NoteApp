@@ -326,18 +326,13 @@ class TaskModelController(
     }
 
     override fun promote(ids: List<String>) {
-        val tasks = state.value.tasks
-        val subs = tasks.filter { it.id in ids && it.parentId != null }
-        val parent = subs.firstOrNull()?.let { s -> tasks.firstOrNull { it.id == s.parentId } }
-        if (parent == null) {
+        // Every picked subtask goes, each after its own parent's line (the core groups them by parent: the web's promoteTasks).
+        val list = state.value.tasks.filter { it.id in ids && it.parentId != null }.map { it.id }
+        if (list.isEmpty()) {
             say("Only subtasks can be promoted", null, null, null)
             return
         }
-        val list = subs.filter { it.parentId == parent.id }.map { it.id }
-        val to = parent.pageId?.let { TaskPlace(pageId = it, boxId = parent.boxId, afterTaskId = parent.id) }
-        change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") {
-            if (to != null) backend.moveTasks(list, to) else backend.detachTasks(list)
-        }
+        change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") { backend.promoteTasks(list) }
     }
 
     override fun makeSubtasks(ids: List<String>, parentId: String?) {

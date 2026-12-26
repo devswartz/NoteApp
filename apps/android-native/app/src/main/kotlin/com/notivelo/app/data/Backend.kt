@@ -564,6 +564,8 @@ interface Backend {
     /** The select bar's "Move to workspace": the tasks go to another workspace, off any page (tasks already there stay). */
     fun moveTasksToWorkspace(ids: List<String>, workspaceId: String): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    /** Subtasks become tasks of their own, each after its parent's line (off any page when the parent has none); one Undo for all. */
+    fun promoteTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
     fun undoTasks(undo: com.notivelo.core.TaskUndo): Unit = throw BackendError.Other(NO_TASK_MODEL)
@@ -838,6 +840,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
     override fun moveTasksToWorkspace(ids: List<String>, workspaceId: String) = call { current().moveTasksToWorkspace(ids, workspaceId) }
     override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
+    override fun promoteTasks(ids: List<String>) = call { current().promoteTasks(ids) }
     override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
     override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }
     override fun undoTasks(undo: com.notivelo.core.TaskUndo) = call { current().undoTasks(undo) }
