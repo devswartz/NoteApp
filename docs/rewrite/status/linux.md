@@ -1,7 +1,7 @@
 # Linux (Uno) status
 
 Branch: `rewrite/linux-uno` (worker branch `casa/603e2060-linux-phase-2-uno-linux`). Seams: `rewrite/linux-uno-seams` (merged at 6d7c8c9e).
-Workflow: `.github/workflows/linux.yml` (GitHub-hosted ubuntu runners). Nothing is built or run locally.
+Workflow: `.github/workflows/linux.yml` (self-hosted `notivelo-linux` runners, jobs in throwaway containers). Nothing is built or run locally.
 
 **State (2026-12-16):** the full shared app runs on Linux. CI builds it, starts it under Xvfb in the offline sample, shows the shell
 (ribbon, rail, sidebar, page list), the start page with two editable text boxes, takes typed text into a box and opens another page.

@@ -6,6 +6,10 @@ public, ×10 = ~114,600 more once private). Free = 2,000, Pro = 3,000. That imag
 self-hosted Mac. This page is what changed on `rewrite/native` (test branch `ci/apple-core-test`), what still
 needs Devon or the homelab, and where every job could run.
 
+> **Status:** since 2026-12-15 (docs/ci/self-hosted-rewrite.md) no job on `rewrite/native` uses a hosted runner by default, and
+> `windows.yml` / `windows-core.yml` run only by `workflow_dispatch` / `workflow_call`. Sections 2 onwards are the
+> 2026-12-14 analysis and are history.
+
 ## 1. Prebuilt Apple core
 
 The Rust core for Apple (the `NotiveloCore` Swift package: `nv_coreFFI.xcframework` + uniffi bindings, from
