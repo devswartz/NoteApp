@@ -38,7 +38,15 @@ enum Steps {
         },
         "nav.page_list_has": { w, a in
             let app = try Driver.app(w)
-            try Driver.wait("a page \"\(a[0])\" in the page list") { Driver.pageRow(app, a[0]).exists }
+            do {
+                try Driver.wait("a page \"\(a[0])\" in the page list") { Driver.pageRow(app, a[0]).exists }
+            } catch {
+                // What the list shows instead, and what the app noted lately (a drop: where the pages went).
+                let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-' OR identifier BEGINSWITH 'sidebar-page:'")
+                let shown = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.prefix(20).map { "\($0.identifier)=\($0.label)" }
+                let trace = (try? Driver.state(w))?["trace"] ?? ""
+                throw BddStepFailure(description: "\(error) (rows: \(shown.joined(separator: ", ")); trace: \(trace))")
+            }
         },
         "nav.page_list_lacks": { w, a in
             let app = try Driver.app(w)
@@ -317,7 +325,13 @@ enum Steps {
         "task.caret_in_title": { w, a in
             try Driver.waitState(w, "the caret in the title of task \"\(a[0])\"") { s in
                 guard let t = Driver.tasks(s).first(where: { $0.title == a[0] }) else { return false }
+                #if os(macOS)
+                // The title's own field has the keyboard (`titleFocus`): `caretTask` is also the task of the line the box's
+                // caret is on, which says nothing about where typing goes (run 51932363094).
+                return s["caretTask"] == t.id && s["titleFocus"] == t.id
+                #else
                 return s["caretTask"] == t.id
+                #endif
             }
         },
         "task.scroll_into_view": { w, a in try Driver.scrollIntoView(w, task: a[0]) },
@@ -446,13 +460,24 @@ enum Steps {
             // the page), and pushes the section rows down: its heading (26), its hint line (about 23) and the gap under the
             // group (12). The drop point is worked out before the drag begins, so it is aimed where the row will be then
             // (run 51788947488: aimed at the row's place before the drag, the drop missed the section). A row is 30 high.
+            //
+            // How far the rows move is not known here (run 51932363094: aimed 61 lower, the pages went to another section), so
+            // the drop is tried a little lower each time, in steps smaller than half a row: a drop that is still too high
+            // lands on the row above, the section the pages are already in, which refuses it and changes nothing. The drop
+            // was taken when the dragged row has left the page list.
             let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Favourites' OR value ==[c] 'Favourites'")).firstMatch
-            let shift: CGFloat = pinned.exists ? 0 : 61
-            let to = section.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: shift))
-            // Slowly, and held over the section before letting go: a drag session needs the pointer to move after the press
-            // before it starts, and the section row a moment under the pointer before it takes the drop (its middle: "inside").
-            from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .click(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+            let shifts: [CGFloat] = pinned.exists ? [0] : [20, 32, 44, 56, 68]
+            let dragged = from.identifier
+            for shift in shifts {
+                guard let row = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.first(where: { $0.isSelected }) else { break }
+                let to = section.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: shift))
+                // Slowly, and held over the section before letting go: a drag session needs the pointer to move after the press
+                // before it starts, and the section row a moment under the pointer before it takes the drop.
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .click(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+                if (try? Driver.wait("the dragged pages to leave the page list", timeout: 3) { !Driver.element(app, dragged).exists }) != nil { return }
+            }
+            throw BddStepFailure(description: "the drop on the section \"\(a[0])\" was not taken (tried \(shifts.map { Int($0) }) pt below the row)")
             #else
             throw BddStepFailure(description: "pending: multi-page drag is not driven on iPad")
             #endif

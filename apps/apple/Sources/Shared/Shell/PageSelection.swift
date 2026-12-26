@@ -122,6 +122,7 @@ extension Shell {
         if Bdd.on {
             // No server in BDD mode: the move is made in the sample tree, with the same order and the same message.
             BddStore.shared.move(pages: moving.map(\.id), to: sectionId, at: at)
+            BddTrace.note("pagesTo:\(sectionId)")
             expanded.insert(sectionId)
             endPageSelection()
             say(moving.count == 1 ? "Page moved" : "\(moving.count) pages moved")

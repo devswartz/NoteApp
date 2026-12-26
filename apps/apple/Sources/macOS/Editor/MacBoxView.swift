@@ -448,6 +448,9 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// A task's title field is being edited (it has the keyboard, not the box).
     private var titleHasKeyboard: Bool { editor?.session.state().focusTaskId != nil && titleField?.currentEditor() != nil }
 
+    /// The task title field is the one being typed in (BDD readout, `titleFocus`).
+    var titleFieldHasKeyboard: Bool { titleField?.currentEditor() != nil }
+
     /// An engine command from the ribbon or a menu, sent like any edit.
     @discardableResult
     func command(_ name: String, _ argsJSON: String) -> Bool {
