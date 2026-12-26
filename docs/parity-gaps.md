@@ -2,7 +2,7 @@
 
 Audit of 2026-12-24. Web is `main` (v1.5.121); native is `rewrite/native`. The rule: web and native behave the same.
 
-Covered: page, section and notebook operations, tasks, sidebar drag and drop, favourites, copy and paste, search, keyboard shortcuts, locked pages, workspaces and sign-out. Not covered: ink, and Back/Forward on web and Android.
+Covered: page, section and notebook operations, tasks, sidebar drag and drop, favourites, copy and paste, search, keyboard shortcuts, locked pages, workspaces and sign-out. Not covered: ink, and Back/Forward on web (Android: row 56).
 
 How to read it:
 
@@ -93,6 +93,7 @@ How to read it:
 | 53 | Invites cannot add Teams or notebooks. | Core | `core/sharing.rs:302-316`; web `web:src/components/MembersPanel.tsx:118` | M |
 | 54 | Workspace order, icon and colour are missing. | Core | `docs/rewrite/PARITY.md:316-317`; web `web:server/routes/workspaces.ts:82-92`. Fixed in #573: the core reads and stores each workspace's icon and colour and the user's own order, lists workspaces in that order, sets icon and colour (owners and admins), creates a workspace with them and saves a new order (`core/nv-core/src/workspace_look.rs`, `core/nv-api/src/workspace_look.rs`). Every app draws the web's icon tile (preset or one emoji, tinted with the colour) in Settings > Workspaces, the notebook list's workspace headings, the workspace chips and Move notebook, has the icon and colour picker in the workspace's General settings and in New workspace, and Move up / Move down in the row's menu (`W/Views/WorkspaceIcons.cs`, `W/Text/WorkspaceLookRules.cs`, `W/Data/CoreNotesSource.Looks.cs`; `A/Shared/Shell/WorkspaceLook.swift`, `A/Shared/Shell/WorkspaceIconRules.swift`; `K/ui/WorkspaceIcon.kt`, `K/ui/workspace/WorkspaceIconPicker.kt`, `K/data/WorkspaceLooks.kt`). Still different: no drag to reorder (not cheap in these lists; Move up / Move down only); a change made on another device shows at the next launch or when Settings > Workspaces opens, not live; Android's task-row workspace tag, pick-workspaces dialog and quick-add menu, and the iPhone's Workspaces menu, name the workspace without its icon | M |
 | 55 | No touch way to indent or outdent a task title on phones (web phones have none either). | iPhone, Android | `A/iOS/FloatingToolbar.swift:112-144`, `K/edit/RibbonEdit.kt:334-335` | S |
+| 56 | No Back / Forward buttons (Mac, iPhone, iPad and Windows have them since 2026-12-24). | Android | `K/ui/tablet/Ribbons.kt`, `K/ui/phone/PhoneShell.kt`. Fixed in #630: Back and Forward sit left of the ribbon and of the collapsed strip on tablets and in the top bar on phones, on the shared core history (`K/data/NavBack.kt`, `K/ui/HistoryButtons.kt`); the system Back keeps its meaning. | S |
 
 ## P4: cosmetic
 
