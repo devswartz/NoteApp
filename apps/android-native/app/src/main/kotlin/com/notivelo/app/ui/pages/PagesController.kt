@@ -231,7 +231,10 @@ class PagesController(
     override fun duplicate(kind: NodeKind, id: String) {
         when (kind) {
             NodeKind.Page -> write("Could not duplicate the page.", { backend.copyPage(id, null) }) { openPage(it) }
-            NodeKind.Section -> write("Could not duplicate the section.", { backend.copySection(id, null) }) { openSection(it) }
+            NodeKind.Section -> write("Could not duplicate the section.", { backend.copySection(id, null) }) {
+                openSection(it)
+                state.update { s -> s.copy(notice = "Section duplicated") }   // the web's toast
+            }
             NodeKind.Notebook -> {}
         }
     }
