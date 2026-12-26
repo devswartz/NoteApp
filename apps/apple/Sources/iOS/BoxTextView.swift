@@ -2003,6 +2003,17 @@ final class BoxTextView: UIView, UITextInput {
         let board = UIPasteboard.general
         let html = board.data(forPasteboardType: "public.html").flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let plain = board.string ?? ""
+        // A picture or a file with plain text beside it (Safari's Copy on a picture puts its address there; a file's name):
+        // the picture is pasted, as on the web and the Mac. Rich text keeps winning over a rendered picture of itself.
+        let media = board.itemProviders.filter(PlatformMedia.isPictureOrFile)
+        let rich = board.contains(pasteboardTypes: ["public.rtf", "com.apple.flat-rtfd"])
+        if PasteChoice.takesMedia(hasMedia: !media.isEmpty, html: html, hasRichText: rich) {
+            PlatformMedia.load(media) { [weak self] items in
+                guard let self else { return }
+                MediaHub.shared.upload(items, into: self)
+            }
+            return
+        }
         guard !html.isEmpty || !plain.isEmpty else {
             // No text: a picture or a file is uploaded and inserted.
             let providers = board.itemProviders.filter(PlatformMedia.wants)
