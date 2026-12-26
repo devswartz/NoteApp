@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use nv_model::yrs::{ReadTxn, StateVector, Transact};
 use nv_model::{DocKind, Page, TaskLine};
 
+mod access_requests;
 mod account;
 mod admin_stats;
 #[cfg(target_os = "android")]
@@ -61,6 +62,7 @@ mod versions;
 mod workspace_admin;
 mod workspace_look;
 mod ws_memory;
+pub use access_requests::*;
 pub use account::*;
 pub use admin_stats::*;
 pub use box_clipboard::{box_clip_is_cut, box_clip_set_cut, box_clip_task_ids};

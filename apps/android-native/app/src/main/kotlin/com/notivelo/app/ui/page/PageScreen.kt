@@ -221,7 +221,7 @@ fun PageScreen(
           CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None), LocalCanType provides canType, LocalPageFind provides findMarks, LocalTaskMenuState provides state) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
-                view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
+                view?.status == PageStatus.NoAccess -> com.notivelo.app.ui.share.NoAccessMessage(state, actions, meta.id, "You no longer have access to this page.", page)
                 phone -> PhoneCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, view?.editing?.boxId, view?.info != null && !state.preview, inkNow, view?.rev ?: 0, picker)
                 else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }

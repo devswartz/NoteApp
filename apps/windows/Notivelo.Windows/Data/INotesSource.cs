@@ -625,6 +625,16 @@ public interface INotesSource
     /// then refreshes the trees. Notebook menu "Move to workspace…" and a drop on a workspace group in the notebook dropdown.</summary>
     Task<PageToolResult<NotebookMovePlan>> MoveNotebookToWorkspace(string notebookId, string workspaceId, bool dryRun) => Task.FromResult(PageToolResult<NotebookMovePlan>.Fail("Not available."));
     Task<string?> TakeOverNotebook(string notebookId) => Task.FromResult<string?>("This needs a newer server.");
+    // ---- request access to a notebook (the web's v1.5.40; Data/AccessRequests.cs) ----
+    /// <summary>My pending requests, both ways; not Supported on a server without the feature (and in the sample).</summary>
+    Task<PageToolResult<AccessRequestsInfo>> LoadAccessRequests() => Task.FromResult(new PageToolResult<AccessRequestsInfo>(AccessRequestsInfo.None));
+    /// <summary>One request, for who asked or who can decide it; Code "missing" when there is none to see.</summary>
+    Task<PageToolResult<AccessRequestInfo>> LoadAccessRequest(string id) => Task.FromResult(PageToolResult<AccessRequestInfo>.Fail("Not available."));
+    /// <summary>Ask for a notebook by its id, or by a page in it; <paramref name="askRole"/> is an index of AccessRequestRules.AskRoles.</summary>
+    Task<PageToolResult<AccessRequestInfo>> RequestAccess(string? notebookId, string? pageId, int askRole, string message) => Task.FromResult(PageToolResult<AccessRequestInfo>.Fail("Not available."));
+    /// <summary>Approve with a role (an index of AccessRequestRules.DecideRoles), or decline (null).</summary>
+    Task<PageToolResult<AccessRequestInfo>> DecideAccessRequest(string id, int? role) => Task.FromResult(PageToolResult<AccessRequestInfo>.Fail("Not available."));
+    Task<string?> WithdrawAccessRequest(string id) => Task.FromResult<string?>("Not available.");
     /// <summary>The id was made on this device and the server doesn't know it yet (a notebook made offline can't be shared until the sync remaps it).</summary>
     bool IsLocalId(string id) => false;
     /// <summary>The workspace a notebook belongs to.</summary>

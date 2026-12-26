@@ -285,6 +285,21 @@ class AccountController(
     override fun clearLockedError() = lockedCalls.clearError()
     override fun setBiometricUnlock(on: Boolean) = lockedCalls.setBiometric(on)
 
+    // Request access to a notebook
+
+    private val accessCalls = AccessRequestCalls(this)
+    override fun checkAccessRequests() = accessCalls.check()
+    override fun openRequestAccess(pageId: String) = accessCalls.openAsk(pageId)
+    override fun closeRequestAccess() = accessCalls.closeAsk()
+    override fun setRequestAccessRole(index: Int) = accessCalls.setAskRole(index)
+    override fun setRequestAccessMessage(text: String) = accessCalls.setAskMessage(text)
+    override fun sendRequestAccess() = accessCalls.send()
+    override fun withdrawAccessRequest(id: String) = accessCalls.withdraw(id)
+    override fun openAccessRequest(id: String) = accessCalls.open(id)
+    override fun closeAccessRequest() = accessCalls.close()
+    override fun setAccessRequestRole(index: Int) = accessCalls.setRole(index)
+    override fun decideAccessRequest(approve: Boolean) = accessCalls.decide(approve)
+
     // Inbox
 
     private val inboxCalls = InboxCalls(this, onSignedOut, store, onOpenLink, calls = { catchUpCalls })
