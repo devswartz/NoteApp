@@ -40,8 +40,11 @@ export type Recurrence =
 
 /** GET /auth/account/deletion-preview: what deleting the signed-in account would do to workspaces. */
 export interface AccountDeletionPreview {
-  /** Owned, with no other owner or admin to hand over to: deleted for everyone. */
-  deletedWorkspaces: { id: string; name: string }[];
+  /**
+   * Owned, with no other owner or admin to hand over to: deleted. `hasOthers`: other people are in it, so it is
+   * deleted for everyone; false when it is the account's alone (absent from older servers).
+   */
+  deletedWorkspaces: { id: string; name: string; hasOthers?: boolean }[];
   /** Owned, no other owner: the longest-standing admin becomes owner. */
   transferredWorkspaces: { id: string; name: string; newOwnerName: string }[];
   /** Owned together with another owner: that owner carries on. */
@@ -53,9 +56,15 @@ export interface AccountDeletionPreview {
   /**
    * Only when the identity core is the authority for memberships (docs/design/core-org-authority.md): owned workspaces
    * others still use, which must be handed over (another owner) before the account can be deleted (409
-   * core_owned_workspaces). Absent otherwise.
+   * core_owned_workspaces). Absent otherwise. With deleteConfirm `shared`: always present; the team workspaces the
+   * core refuses the deletion for (the user is their organisation's only owner and others are in it).
    */
   blockedWorkspaces?: { id: string; name: string }[];
+  /**
+   * shared only: team workspaces of a core organisation the user is alone in. They are not deleted with the account:
+   * the core closes the organisation when the account is deleted.
+   */
+  closingWorkspaces?: { id: string; name: string }[];
   /**
    * How DELETE /auth/account is confirmed (docs/design/account-deletion-reauth.md): `password` (the password in the
    * body, as always) or `reauth` (a recent sign-in at Notivelo ID: accounts created there, and everyone in

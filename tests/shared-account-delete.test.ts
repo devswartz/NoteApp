@@ -198,3 +198,81 @@ test('nothing happens in Notivelo until the core says the account is deleted: a 
   await until(() => core.lifecycle.confirms.some((c) => c.id === d.id && c.status === 200));
   assert.equal((await cookieCall(b, 'GET', '/me')).status, 401);
 });
+
+test('shared preview = the erasure: every kind of owned workspace is listed as what the core erasure does with it', async () => {
+  const { deletionPreview, deleteAccountWith } = await import('../server/accounts.ts');
+  const { withAccountScope } = await import('../server/data/db.ts');
+  const me = await app.signUp('Olga');
+  const mate = await app.signUp('Mate');
+  const adm = await app.signUp('Adm');
+  const co = await app.signUp('Co');
+  const at = () => new Date().toISOString();
+  const ws = (name: string, others: [string, string][] = [], kind?: 'team' | 'personal') => {
+    const id = crypto.randomUUID();
+    db.prepare('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)').run(id, name, me.user.id, at());
+    const add = db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)');
+    add.run(id, me.user.id, 'owner', at());
+    for (const [userId, role] of others) add.run(id, userId, role, at());
+    if (kind) map(id, name, kind);
+    return id;
+  };
+  const map = (id: string, name: string, kind: 'team' | 'personal') => {
+    db.prepare('DELETE FROM org_workspaces WHERE workspace_id = ?').run(id);
+    db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, mapped_by) VALUES (?, ?, ?, ?, ?, 'kept')").run(crypto.randomUUID(), id, name, at(), kind);
+  };
+  // Not mapped to the core: the local rules.
+  db.prepare('DELETE FROM org_workspaces WHERE workspace_id = ?').run(me.wsId);
+  const uAlone = me.wsId;
+  const uMembers = ws('Unmapped members', [[mate.user.id, 'member']]);
+  const uAdmin = ws('Unmapped admin', [[adm.user.id, 'admin']]);
+  // Mapped to a team org.
+  const tAlone = ws('Team alone', [], 'team');
+  const tMembers = ws('Team members', [[mate.user.id, 'member']], 'team');
+  const tAdmin = ws('Team admin', [[adm.user.id, 'admin']], 'team');
+  const tCoOwner = ws('Team co-owner', [[co.user.id, 'owner']], 'team');
+  // Mapped to a personal org.
+  const pAlone = ws('Personal alone', [], 'personal');
+  const pShared = ws('Personal shared', [[mate.user.id, 'member']], 'personal');
+
+  const ids = (l: { id: string }[] | undefined) => (l ?? []).map((w) => w.id).sort();
+  const p = await deletionPreview(me.user.id, { coreErasure: true });
+  assert.deepEqual(ids(p.blockedWorkspaces), [tMembers, tAdmin].sort(), 'refused: only owner of a team org others use, admin or not');
+  assert.deepEqual(ids(p.closingWorkspaces), [tAlone], 'a team org of one closes; it is not deleted here');
+  assert.deepEqual(ids(p.deletedWorkspaces), [uAlone, uMembers, pAlone].sort());
+  assert.deepEqual(
+    Object.fromEntries(p.deletedWorkspaces.map((w) => [w.id, w.hasOthers])),
+    { [uAlone]: false, [uMembers]: true, [pAlone]: false },
+    'for everyone only when others are in it',
+  );
+  assert.deepEqual(p.transferredWorkspaces.map((w) => [w.id, w.newOwnerName]), [[uAdmin, 'Adm']]);
+  assert.deepEqual(ids(p.sharedOwnership), [tCoOwner, pShared].sort());
+
+  // Without the option (password and reauth accounts): the local plan, as before, plus hasOthers.
+  const local = await deletionPreview(me.user.id);
+  assert.equal(local.closingWorkspaces, undefined);
+  assert.deepEqual(ids(local.deletedWorkspaces), [uAlone, uMembers, tAlone, tMembers, pAlone, pShared].sort());
+  assert.deepEqual(ids(local.transferredWorkspaces), [uAdmin, tAdmin].sort());
+  assert.equal(local.deletedWorkspaces.find((w) => w.id === uMembers)!.hasOthers, true);
+  assert.equal(local.deletedWorkspaces.find((w) => w.id === uAlone)!.hasOthers, false);
+
+  // The erasure itself does what the shared preview said.
+  assert.ok(await withAccountScope(me.user.id, (d) => deleteAccountWith(d, me.user.id, { coreErasure: true })));
+  const exists = (id: string) => !!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(id);
+  const role = (id: string, userId: string) => (db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(id, userId) as { role: string } | undefined)?.role;
+  for (const w of p.deletedWorkspaces) assert.equal(exists(w.id), false, `deleted: ${w.name}`);
+  for (const w of [...p.blockedWorkspaces!, ...p.closingWorkspaces!, ...p.sharedOwnership, ...p.transferredWorkspaces]) assert.equal(exists(w.id), true, `stays: ${w.name}`);
+  assert.equal(role(uAdmin, adm.user.id), 'owner'); // unmapped: handed over locally
+  assert.equal(role(tAdmin, adm.user.id), 'admin'); // mapped: never a local handover
+  assert.equal(role(tMembers, mate.user.id), 'member');
+  assert.equal(userExists(me.user.id), false);
+});
+
+test('the route gives an account on the shared login the erasure lists (blockedWorkspaces always present)', async () => {
+  const acct = newCoreAccount('lists');
+  const b = await webLogin(acct.email);
+  const p = (await cookieCall(b, 'GET', '/auth/account/deletion-preview')).data;
+  assert.equal(p.deleteConfirm, 'shared');
+  assert.ok(Array.isArray(p.blockedWorkspaces));
+  assert.ok(Array.isArray(p.closingWorkspaces));
+  for (const w of p.deletedWorkspaces) assert.equal(typeof w.hasOthers, 'boolean');
+});

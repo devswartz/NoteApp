@@ -69,6 +69,10 @@ export function DeleteAccountCard() {
   const shared = preview?.deleteConfirm === 'shared' && !!preview.sharedDeleteUrl;
   const confirmed = reauth && !!preview?.reauthValidUntil && returned && Date.parse(preview.reauthValidUntil) > Date.now();
 
+  // Deleted for everyone (others are in it; also what an older server's list means) or only the account's own.
+  const deletedShared = preview?.deletedWorkspaces.filter((w) => w.hasOthers !== false) ?? [];
+  const deletedAlone = preview?.deletedWorkspaces.filter((w) => w.hasOthers === false) ?? [];
+
   const close = () => {
     if (busy) return;
     setOpen(false);
@@ -135,17 +139,30 @@ export function DeleteAccountCard() {
             </div>
             <div>
               <strong>{t('account.delete.sharedOwnerLabel')}</strong> {t('account.delete.sharedOwnerText')}
+              {!!preview?.blockedWorkspaces?.length && (
+                <span data-testid="delete-shared-refused"> {t('account.delete.sharedOwnerNames', { names: names(preview.blockedWorkspaces) })}</span>
+              )}
             </div>
           </>
         )}
         {preview && (
           <>
-            {!!preview.blockedWorkspaces?.length && (
+            {!shared && !!preview.blockedWorkspaces?.length && (
               <div data-testid="blocked-ws-list">{t('account.deleteBlocked', { names: names(preview.blockedWorkspaces) })}</div>
             )}
-            {preview.deletedWorkspaces.length > 0 && (
+            {deletedShared.length > 0 && (
               <div data-testid="delete-ws-list">
-                <strong>{t('account.delete.wsDeletedLabel')}</strong> {t('account.delete.wsDeletedText', { names: names(preview.deletedWorkspaces) })}
+                <strong>{t('account.delete.wsDeletedLabel')}</strong> {t('account.delete.wsDeletedText', { names: names(deletedShared) })}
+              </div>
+            )}
+            {deletedAlone.length > 0 && (
+              <div data-testid="delete-ws-alone-list">
+                <strong>{t('account.delete.wsDeletedAloneLabel')}</strong> {t('account.delete.wsDeletedAloneText', { names: names(deletedAlone) })}
+              </div>
+            )}
+            {!!preview.closingWorkspaces?.length && (
+              <div data-testid="closing-ws-list">
+                <strong>{t('account.delete.wsClosingLabel')}</strong> {t('account.delete.wsClosingText', { names: names(preview.closingWorkspaces) })}
               </div>
             )}
             {preview.transferredWorkspaces.length > 0 && (

@@ -399,8 +399,9 @@ async function updateProfile(exec: Db, req: Request) {
 authRoutes.get(
   '/auth/account/deletion-preview',
   h(async (req) => {
-    const preview = await deletionPreview(req.user.id);
     const deleteConfirm = await deleteConfirmMethod(req.user.id);
+    // shared: the lists follow the core erasure's rule, not the local one (server/accounts.ts coreErasurePlan).
+    const preview = await deletionPreview(req.user.id, { coreErasure: deleteConfirm === 'shared' });
     if (deleteConfirm === 'password') return { ...preview, deleteConfirm } satisfies AccountDeletionPreview;
     if (deleteConfirm === 'shared') return { ...preview, deleteConfirm, sharedDeleteUrl: sharedDeleteUrl()! } satisfies AccountDeletionPreview;
     return {
