@@ -80,12 +80,16 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
      VALUES ('own-private-task', ?, 'Only Alice', '', 'open', 4, ?, 1, ?, ?)`,
   ).run(A, alice.user.id, new Date().toISOString(), new Date().toISOString());
 
-  // B: alice owns, carol member, dave viewer, nobody to hand over to -> deleted with its files.
+  // B: alice owns, dave is a viewer (joined first), carol a member, no admin -> carol becomes owner, nothing is deleted.
   const B = (await app.call('POST', '/workspaces', alice.token, { name: 'B plain members' })).data.id as string;
-  await add(B, alice.token, carol, 'member');
   await add(B, alice.token, dave, 'viewer');
+  await add(B, alice.token, carol, 'member');
   const bNb = await notebook(alice.token, B, 'shared', 'B shared');
   const bFile = await upload(alice.token, B, bNb.page, 'b file');
+  // E: alice alone -> deleted with its files.
+  const E = (await app.call('POST', '/workspaces', alice.token, { name: 'E alone' })).data.id as string;
+  const eNb = await notebook(alice.token, E, 'shared', 'E shared');
+  const eFile = await upload(alice.token, E, eNb.page, 'e file');
 
   // C: bob owns, alice is a member with a shared page of her own and an assigned task.
   const C = bob.wsId;
@@ -130,9 +134,11 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
   // Preview.
   const preview = await app.call('GET', '/auth/account/deletion-preview', alice.token);
   assert.equal(preview.status, 200);
-  assert.deepEqual(preview.data.deletedWorkspaces.map((w: { id: string }) => w.id).sort(), [B].sort());
-  assert.deepEqual(preview.data.transferredWorkspaces.map((w: { id: string }) => w.id), [A]);
-  assert.equal(preview.data.transferredWorkspaces[0].newOwnerName, 'Bob');
+  assert.deepEqual(preview.data.deletedWorkspaces, [{ id: E, name: 'E alone', hasOthers: false }]);
+  assert.deepEqual(
+    Object.fromEntries(preview.data.transferredWorkspaces.map((w: { id: string; newOwnerName: string }) => [w.id, w.newOwnerName])),
+    { [A]: 'Bob', [B]: 'Carol' },
+  );
   assert.deepEqual(preview.data.sharedOwnership.map((w: { id: string }) => w.id), [D]);
   assert.deepEqual(preview.data.leftWorkspaces.map((w: { id: string }) => w.id), [C]);
   assert.equal(preview.data.privateNotebooks, 2);
@@ -201,13 +207,20 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
   assert.equal(fs.existsSync(privFile.file), false);
   assert.equal(await count('SELECT COUNT(*) AS n FROM notebook_shares WHERE notebook_id = ?', aPriv.nb), 0);
 
-  // B: deleted with its content and file bytes.
-  assert.equal(await count('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', B), 0);
-  assert.equal(await count('SELECT COUNT(*) AS n FROM notebooks WHERE workspace_id = ?', B), 0);
-  assert.equal(await count('SELECT COUNT(*) AS n FROM files WHERE id = ?', bFile.id), 0);
-  assert.equal(fs.existsSync(bFile.file), false);
-  assert.equal(await count('SELECT COUNT(*) AS n FROM pages_fts WHERE page_id = ?', bNb.page), 0);
-  assert.equal(((await app.call('GET', '/workspaces', carol.token)).data as { id: string }[]).some((w) => w.id === B), false);
+  // B: stays with its content and files; carol (the member) owns it now, dave is still a viewer.
+  assert.equal(await count('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', B), 1);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM files WHERE id = ?', bFile.id), 1);
+  assert.equal(fs.existsSync(bFile.file), true);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM pages WHERE id = ?', bNb.page), 1);
+  const bMembers = await members(carol.token, B);
+  assert.deepEqual(bMembers.map((m) => [m.id, m.role]).sort(), [[carol.user.id, 'owner'], [dave.user.id, 'viewer']].sort());
+
+  // E: deleted with its content and file bytes.
+  assert.equal(await count('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', E), 0);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM notebooks WHERE workspace_id = ?', E), 0);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM files WHERE id = ?', eFile.id), 0);
+  assert.equal(fs.existsSync(eFile.file), false);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM pages_fts WHERE page_id = ?', eNb.page), 0);
 
   // C: alice is removed; her shared notebook and page stay; her private one and its file are gone.
   assert.equal((await members(bob.token, C)).some((m) => m.id === alice.user.id), false);
