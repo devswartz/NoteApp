@@ -52,8 +52,15 @@ export interface AccountDeletionPreview {
   sharedOwnership: { id: string; name: string }[];
   /** Workspaces owned by someone else (as admin, member or viewer): you are removed from them. */
   leftWorkspaces: { id: string; name: string }[];
-  /** Private notebooks you created, deleted with everything in them. */
+  /** Private notebooks you created that nobody else can open: deleted with everything in them. */
   privateNotebooks: number;
+  /**
+   * Private notebooks you created that other people can open (shared with them or with a group they are in): they
+   * stay for those people. Absent on older servers, which deleted them (they were counted in `privateNotebooks`).
+   */
+  keptNotebooks?: number;
+  /** Pages shared on their own with someone, inside the notebooks counted in `privateNotebooks`: deleted with them. */
+  sharedPagesDeleted?: number;
   /**
    * Only when the identity core is the authority for memberships (docs/design/core-org-authority.md): owned workspaces
    * others still use, which must be handed over (another owner) before the account can be deleted (409

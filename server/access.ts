@@ -56,16 +56,19 @@ export function requireRole(workspaceId: string, userId: string, min: Role): Rol
 export type GrantRole = 'view' | 'edit' | 'manage';
 export const GRANT_RANK: Record<GrantRole, number> = { view: 1, edit: 2, manage: 3 };
 
-/** SQL: ids of the teams in workspace `ws` that @userId is in, directly or through one of their subteams. */
-export const MY_GROUPS_SQL = (ws: string) =>
+/**
+ * SQL: ids of the teams in workspace `ws` that @userId is in, directly or through one of their subteams. `user`: the
+ * SQL expression for the person, when it is not the @userId parameter (a column of an outer query).
+ */
+export const MY_GROUPS_SQL = (ws: string, user = '@userId') =>
   `(SELECT tg.id FROM teams tg WHERE tg.workspace_id = ${ws} AND EXISTS (SELECT 1 FROM team_members tgm JOIN teams tgs ON tgs.id = tgm.team_id
-     WHERE tgm.user_id = @userId AND (tgs.id = tg.id OR tgs.parent_id = tg.id)))`;
+     WHERE tgm.user_id = ${user} AND (tgs.id = tg.id OR tgs.parent_id = tg.id)))`;
 
-/** SQL: grant row `g` applies to @userId, for a notebook in workspace `ws`. */
-const GRANT_MATCHES = (g: string, ws: string) =>
-  `((${g}.principal_kind = 'user' AND ${g}.principal_id = @userId)
+/** SQL: grant row `g` applies to the person `user` (@userId unless given), for a notebook in workspace `ws`. */
+const GRANT_MATCHES = (g: string, ws: string, user = '@userId') =>
+  `((${g}.principal_kind = 'user' AND ${g}.principal_id = ${user})
     OR (${g}.principal_kind = 'workspace' AND ${g}.principal_id = ${ws})
-    OR (${g}.principal_kind = 'team' AND ${g}.principal_id IN ${MY_GROUPS_SQL(ws)}))`;
+    OR (${g}.principal_kind = 'team' AND ${g}.principal_id IN ${MY_GROUPS_SQL(ws, user)}))`;
 
 /**
  * SQL expression: @userId's best grant on notebook `n` as a rank (1 view, 2 edit, 3 manage), NULL for none. Not capped
@@ -80,7 +83,14 @@ export const NOTEBOOK_GRANT_RANK = `(SELECT MAX(CASE WHEN nbg.principal_kind = '
 /**
  * SQL predicate: notebook `n` is open to user `@userId` through a grant (workspace membership is checked separately).
  */
-export const NOTEBOOK_VISIBLE_ANY = `EXISTS (SELECT 1 FROM notebook_grants nbv WHERE nbv.notebook_id = n.id AND ${GRANT_MATCHES('nbv', 'n.workspace_id')})`;
+export const NOTEBOOK_VISIBLE_ANY = notebookVisibleTo('@userId');
+/**
+ * The same predicate for the person the SQL expression `user` names (a column of an outer query), so "who else can
+ * open notebook `n`" is asked with the one rule above (account deletion: server/data/accounts/repo.ts).
+ */
+export function notebookVisibleTo(user: string): string {
+  return `EXISTS (SELECT 1 FROM notebook_grants nbv WHERE nbv.notebook_id = n.id AND ${GRANT_MATCHES('nbv', 'n.workspace_id', user)})`;
+}
 /** The same, for notebooks that are not in Trash (everything outside the Trash view itself). */
 export const NOTEBOOK_VISIBLE = `(n.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE_ANY})`;
 
