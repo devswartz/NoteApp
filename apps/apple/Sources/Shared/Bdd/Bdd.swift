@@ -231,6 +231,14 @@ final class BddStore {
 
 // MARK: The model readout (`bdd-page-state`, docs/testing/bdd.md section 6)
 
+/// BDD only: where the open page drew what XCUITest has no element for, so a step can aim its click (`titleEnds=` in the
+/// page state). Set by the page's canvas; nil where a platform has real elements to aim by.
+enum BddGeometry {
+    /// `<taskId>~<boxId>~<dx>~<dy>|…`: just inside the end of each drawn task title's text, in points from the top-left corner
+    /// of the element `box:<boxId>`.
+    static var titleEnds: (() -> String)?
+}
+
 /// BDD only: what the page's undo path did lately (`trace=` in the page state a failed step prints).
 enum BddTrace {
     private(set) static var text = ""
@@ -396,7 +404,7 @@ final class BddProbe {
         #endif
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
-            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);titleFocus=\(titleFocus);trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));canUndo=\(PageHistory.shared.canUndo);"
+            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);titleFocus=\(titleFocus);titleEnds=\(BddGeometry.titleEnds?() ?? "");trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));canUndo=\(PageHistory.shared.canUndo);"
             + "taskList=\(taskList);lines=\(lines.joined(separator: "|"))"
     }
 }

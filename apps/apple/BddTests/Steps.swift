@@ -308,6 +308,22 @@ enum Steps {
         "task.click_title_end": { w, a in
             let (box, line, count) = try Driver.line(w, task: a[0])
             #if os(macOS)
+            // The app says where the title's text ends (`titleEnds` in the readout, `MacBoxView.bddTitleEnds`): the row is one
+            // picture, and XCUITest did not find its tick to aim by (runs 51962396030 and 51973157702: the click went to the
+            // row's far right, or reached no box at all).
+            var end: (box: String, dx: CGFloat, dy: CGFloat)?
+            _ = try? Driver.waitState(w, "where the title of task \"\(a[0])\" ends", timeout: 3) { s in
+                guard let t = Driver.tasks(s).first(where: { $0.title == a[0] }) else { return false }
+                end = Driver.titleEnd(s, task: t.id)
+                return end != nil
+            }
+            if let end {
+                let el = Driver.element(try Driver.app(w), "box:\(end.box)")
+                if el.waitForExistence(timeout: 3) {
+                    Driver.clickAt(el, dx: end.dx, dy: end.dy)
+                    return
+                }
+            }
             // Just inside the end of the title's own text, as on the other platforms (run 51788947488: the click went to the
             // row's far right, which is the task's line and not its title, so the words typed never reached the title). The
             // title starts 26 right of the tick's left edge (`MacBoxView.titleHit`) in the system font at 16.
@@ -817,6 +833,17 @@ enum Driver {
             guard parts.count >= 3 else { return nil }
             return (parts[0], parts[1], parts[2] == "1")
         }
+    }
+
+    /// Where a task title's text ends, from the readout's `titleEnds` (`<taskId>~<boxId>~<dx>~<dy>|…`): the box element and
+    /// the point in it, from its top-left corner.
+    static func titleEnd(_ s: [String: String], task id: String) -> (box: String, dx: CGFloat, dy: CGFloat)? {
+        for entry in (s["titleEnds"] ?? "").split(separator: "|") {
+            let parts = entry.split(separator: "~", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 4, parts[0] == id, let dx = Double(parts[2]), let dy = Double(parts[3]) else { continue }
+            return (parts[1], CGFloat(dx), CGFloat(dy))
+        }
+        return nil
     }
 
     /// The box and the 0-based block line holding this text, and how many lines the box has.
