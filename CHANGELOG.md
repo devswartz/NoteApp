@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.125
+
+A web-only release; the desktop and App Store apps are unchanged.
+
+### Changed
+- Deleting an account that uses the shared Notivelo account: Settings → Delete account now sends you to the shared account page, because the account is one and the same in every app that uses it. Deleting it there deletes the whole account, not only your notes here. You have 30 days to cancel, with the link in the email you get; after that Notivelo erases what it holds for you. Accounts with only a Notivelo password are deleted as before (#640).
+
 ## v1.5.124
 
 A web-only release; the desktop and App Store apps are unchanged.
