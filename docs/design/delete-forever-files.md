@@ -117,6 +117,10 @@ No `files` record is left for a removed file, so the backup job, which keeps wha
 it. The uploader's storage usage (`file_usage`) drops with the row, through the existing trigger. A file uploaded less
 than an hour ago is pinned (existing rule): its object goes at the first sweep after the pin.
 
+Removal is from live storage, not from backups. A file deleted from the bucket stays restorable from backups for
+about 132 days when the backup job runs every night, and longer after failed nights or a hold. Nothing here, in the
+app or in its texts, may promise immediate removal from backups.
+
 ### The sweep: check, object, row
 
 The sweep used to delete the `file_blobs` row first and the object second, putting the row back on failure: a crash
@@ -212,6 +216,9 @@ Settings (in `docs/DEPLOY_CONTRACT.md`), read at each deletion, so a restart wit
   names or user data. An Empty Trash or one run of the daily job is one deletion. The deletion is not stopped. 20 is
   the floor below which the backup side does not alert, so every deletion the backup could miss is at least a warning
   here.
+  The backup job has its own stop: when 20 or more files and over 25 % of the files it knows vanish in one run, it
+  holds until a person releases it. A large Empty Trash in a small installation can trip that hold; our warning line
+  is then the explanation.
 - `PURGE_FILES_SEARCH_MS`: default `30000`. The longest one search may take before the files are kept instead.
 
 ## 7. Cost and locks
