@@ -143,7 +143,7 @@ test('AUTH_MODE oidc: a sign-up link (/login?mode=register) goes straight to the
   const seen = await catchCoreLogin(page);
   await openLogin(page, `?mode=register&email=${encodeURIComponent('new.person@e2e.test')}`);
   const box = page.getByTestId('login-core-register');
-  await expect(box).toContainText('You’ll create it on the next page and come back here signed in.');
+  await expect(box).toContainText('You’ll create your account on the next page and come back here signed in.');
   await expect(box).not.toContainText('choose');
   await box.getByRole('button', { name: `Create your ${NAME}` }).click();
   await expect.poll(() => seen.length).toBe(1);
