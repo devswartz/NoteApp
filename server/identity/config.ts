@@ -328,6 +328,15 @@ export function coreAccountDeleteUrl(env: NodeJS.ProcessEnv = process.env, publi
  */
 export const coreSignup = (env: NodeJS.ProcessEnv = process.env): 'invite' | 'open' => (env.CORE_SIGNUP?.trim().toLowerCase() === 'invite' ? 'invite' : 'open');
 
+/**
+ * `CORE_PROMPT_CREATE=auto|off` (default `auto`): the off switch for `prompt=create`. `auto` follows the core's
+ * discovery (and CORE_SIGNUP); `off` never sends it, whatever discovery lists, so "Create account" uses the explaining
+ * page and the normal sign-in again. For a core that lists the value but refuses it (a rolled-back core): a restart
+ * with the setting is enough, no release. `/auth/config` stops sending `signupDirect`, which the native apps follow.
+ */
+export const corePromptCreate = (env: NodeJS.ProcessEnv = process.env): 'auto' | 'off' =>
+  ['off', 'false', '0', 'no'].includes(env.CORE_PROMPT_CREATE?.trim().toLowerCase() ?? '') ? 'off' : 'auto';
+
 /** Production refuses to start in oidc/both mode without the settings (docs/DEPLOY_CONTRACT.md style check). */
 export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): string | null {
   // A broken secret (unreadable or empty file, or two different values) is an error in every mode: it would

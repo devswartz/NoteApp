@@ -17,8 +17,8 @@ import { getUser } from '../auth.ts';
 import { HttpError, h } from '../http.ts';
 import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
-import { localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
-import { CoreError, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
+import { coreSignup, localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
+import { CoreError, getDiscovery, promptCreateRefused, promptCreateUsable, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
 import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, replaceSession, revokeCore, secureCookies, sessionByCookie, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
 import { coreWritesActive } from './authority.ts';
 import { coreWrite } from './coreWrites.ts';
@@ -78,13 +78,24 @@ async function beginLogin(req: Request, res: Response) {
   // `reauth=1`: a fresh authentication for account deletion (server/identity/accountDelete.ts): max_age=0 and
   // prompt=login make the core ask again and put a new auth_time in the ID token. Remembered as a "reauth:" prefix.
   const reauth = !silent && req.query.reauth === '1';
+  // `signup=1`: "Create account" on the sign-in page. The standard `prompt=create` opens the core on its sign-up page
+  // inside this same authorization, so the new person comes back signed in like any sign-in (same state, nonce, PKCE,
+  // browser cookie and return check). Only sent when CORE_SIGNUP is open (discovery lists the value even while the
+  // core's sign-up is closed, so it never decides that) and the core's discovery lists it, CORE_PROMPT_CREATE isn't
+  // off and the core hasn't just refused it; otherwise this is the normal sign-in, whose page offers "Create an
+  // account". Someone the core already knows in this browser just comes back signed in: a sign-in like any other.
+  // Remembered as a "signup:" prefix, for a core that refuses the value after all (completeLogin), which then starts
+  // this route once more with `signup_retry=1`: the normal sign-in, remembered as "retried:" so it can't happen twice.
+  // Never with acr_values (none of our sign-ins send it): a new account couldn't finish a second factor.
+  const retried = !silent && !reauth && req.query.signup_retry === '1';
+  const signup = !silent && !reauth && !retried && req.query.signup === '1' && coreSignup() === 'open' && promptCreateUsable(d);
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
       browser_hash: sha(browser),
       verifier,
       nonce,
-      return_to: `${silent ? 'silent:' : reauth ? 'reauth:' : ''}${safeReturn(req.query.return)}`,
+      return_to: `${silent ? 'silent:' : reauth ? 'reauth:' : signup ? 'signup:' : retried ? 'retried:' : ''}${safeReturn(req.query.return)}`,
       created_at: ts.toISOString(),
       expires_at: new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
     }),
@@ -108,9 +119,11 @@ async function beginLogin(req: Request, res: Response) {
       ? { prompt: 'none' }
       : reauth
         ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'login consent' : 'login', max_age: '0' }
-        : scope.split(/\s+/).includes('offline_access')
-          ? { prompt: 'consent' }
-          : {}),
+        : signup
+          ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'create consent' : 'create' }
+          : scope.split(/\s+/).includes('offline_access')
+            ? { prompt: 'consent' }
+            : {}),
     ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
   });
   // RFC 8707: both resources in the authorisation request; the code exchange takes the app API (completeLogin).
@@ -141,7 +154,19 @@ async function completeLogin(req: Request, res: Response) {
   }
   const silent = row.return_to.startsWith('silent:');
   const reauth = row.return_to.startsWith('reauth:');
-  const returnTo = safeReturn(silent ? row.return_to.slice('silent:'.length) : reauth ? row.return_to.slice('reauth:'.length) : row.return_to);
+  const signup = row.return_to.startsWith('signup:');
+  const retried = row.return_to.startsWith('retried:');
+  const returnTo = safeReturn(
+    silent
+      ? row.return_to.slice('silent:'.length)
+      : reauth
+        ? row.return_to.slice('reauth:'.length)
+        : signup
+          ? row.return_to.slice('signup:'.length)
+          : retried
+            ? row.return_to.slice('retried:'.length)
+            : row.return_to,
+  );
   /** A silent re-authorisation that needs the user: start the normal sign-in for the same page. */
   const interactive = () => {
     res.setHeader('Set-Cookie', clear);
@@ -151,6 +176,15 @@ async function completeLogin(req: Request, res: Response) {
   if (typeof q.error === 'string') {
     if (silent) return interactive(); // login_required, consent_required, interaction_required, …
     res.setHeader('Set-Cookie', clear);
+    // A core that lists `prompt=create` but refuses it (rolled back) redirects back with invalid_request. Matched on
+    // that and on our own login state saying this request carried `create` (state and browser checked above, and the
+    // issuer when the core names one), never on the description. Stop sending `create`, and start the normal sign-in
+    // once for the same page: that one is remembered as "retried:", so a second failure is the usual error below.
+    if (signup && q.error === 'invalid_request' && (q.iss === undefined || q.iss === s.issuer)) {
+      promptCreateRefused();
+      res.setHeader('Cache-Control', 'no-store');
+      return void res.redirect(302, `/api/auth/oidc/login?signup_retry=1&return=${encodeURIComponent(returnTo)}`);
+    }
     return loginError(res, q.error === 'access_denied' ? 'access_denied' : 'login_failed');
   }
   // RFC 9207: when the core sends iss, it must be the issuer we started with (mix-up defence).
