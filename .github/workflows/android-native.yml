@@ -128,6 +128,10 @@ jobs:
           if [ -d apps/android-native/app/src/test/snapshots/images ] && PY="$(bash scripts/ci/py-pillow.sh)"; then
             "$PY" apps/android-native/scripts/collect-shots.py apps/android-native/app/src/test/snapshots/images shots
             "$PY" docs/rewrite/look/side-by-side.py docs/rewrite/look/reference shots side-by-side
+          elif [ -d apps/android-native/app/src/test/snapshots/images ]; then
+            # No Pillow on this runner: keep the Delete account shots as Paparazzi wrote them (android-shots-raw).
+            mkdir -p shots-raw
+            cp apps/android-native/app/src/test/snapshots/images/*_DeleteAccountShots_*.png shots-raw/ || true
           fi
 
       - name: Upload the debug APK
@@ -144,6 +148,16 @@ jobs:
           path: shots
           if-no-files-found: ignore
           retention-days: 5
+      # Only there when the step above had no Pillow; never fails the job.
+      - name: Upload the raw Delete account shots (no Pillow on the runner)
+        if: ${{ always() && hashFiles('shots-raw/*.png') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-shots-raw
+          path: shots-raw
+          if-no-files-found: warn
+          retention-days: 3
       - name: Upload the side-by-sides
         if: always()
         uses: actions/upload-artifact@v4

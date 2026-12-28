@@ -105,7 +105,7 @@ private fun DataCard(state: AppState, actions: ShellActions) {
 }
 
 @Composable
-private fun DeleteAccountCard(state: AppState, actions: ShellActions) {
+internal fun DeleteAccountCard(state: AppState, actions: ShellActions) {
     val p = pal()
     val k = bodyScale()
     val del = state.account.deletion
@@ -162,7 +162,7 @@ private fun Consequence(head: String, rest: String) {
 }
 
 @Composable
-private fun DeleteAccountDialog(state: AppState, actions: ShellActions) {
+internal fun DeleteAccountDialog(state: AppState, actions: ShellActions) {
     val del = state.account.deletion
     val p = pal()
     val k = bodyScale()
@@ -238,6 +238,9 @@ private fun DeleteAccountDialog(state: AppState, actions: ShellActions) {
     }
 }
 
+/** True in the look shots (Paparazzi): [SettingsDialog] draws its card in place, without the dialog window. */
+internal val LocalDialogInPlace = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** The web's `Dialog` (size sm): a 400 dp card on the scrim with a title, a muted line, the body and a right-aligned footer. */
 @Composable
 internal fun SettingsDialog(
@@ -253,7 +256,7 @@ internal fun SettingsDialog(
     val k = bodyScale()
     val shape = RoundedCornerShape(12.dp)
     val enterFocus = androidx.compose.runtime.remember { FocusRequester() }
-    Dialog(onDismissRequest = onClose) {
+    val card: @Composable () -> Unit = {
         Column(
             Modifier.widthIn(max = 400.dp).fillMaxWidth().background(p.bgElevated, shape).border(1.dp, p.border, shape)
                 .then(
@@ -280,4 +283,6 @@ internal fun SettingsDialog(
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { footer() }
         }
     }
+    // The look shots draw the card in place: a dialog window is not in a Paparazzi snapshot.
+    if (LocalDialogInPlace.current) card() else Dialog(onDismissRequest = onClose) { card() }
 }
