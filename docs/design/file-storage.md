@@ -57,7 +57,7 @@ owner-change trigger moves their bytes with them.
 
 ## Deletion and erasure
 
-Deleting rows (a file, a page, a workspace, a template, an account, org retention) only lowers `refs`. The sweep
+Deleting rows (a file, a page deleted forever with its files, a workspace, a template, an account, org retention) only lowers `refs`. The sweep
 (`sweepBlobs`) then deletes every object with `refs <= 0` from the store and drops its `file_blobs` row. It runs right
 after each such deletion (`sweepSoon`), hourly (to catch anything a crash interrupted), and at start-up. It also removes
 staging uploads older than a day.
@@ -66,7 +66,13 @@ Races: a writer **pins** the blob (`pinned_until` = now + 1 h) before it stores 
 sweep take a per-hash lock. So the sweep can't delete an object between a writer's put and its `files` insert. Nothing
 clears the pin early, so **a file deleted within an hour of its upload is erased from the store at the first sweep after
 its pin expires**: at most about 2 hours after the deletion (the hourly sweep). After that, nothing of it is left in
-the bucket. Older files go immediately. A failed delete puts the row back and the next sweep retries.
+the bucket. Older files go immediately.
+
+Per blob the sweep works in this order, inside the per-hash lock: check again that the row has `refs <= 0` and no pin,
+delete the object, then delete the row. A failed object delete leaves the row, and the next sweep retries; a crash
+between the two steps repeats a harmless delete. The row is the only record of an object waiting to be removed, so it
+never goes first. A template copy, which adds a `files` row for existing content without an upload, first checks that
+the content still has a reference (docs/design/delete-forever-files.md, section 3).
 
 ## Uploads
 

@@ -16,6 +16,8 @@ import { closeRoom, extractPage } from '../../collab.ts';
 import { getTask, keepPrivateWhenDetaching, rowToTask, type TaskRow } from '../tasks/core.ts';
 import { mayActOnTrashedTask, purgeTask, restoreTask, taskTrashRoot } from '../tasks/trash.ts';
 import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
+import { NO_FILES, deleteUnreferenced, expiryDeletesFiles, logFilePurge, purgeCandidates, purgeDeletesFiles, type FilePurge } from '../files/purge.ts';
+import { sweepSoon } from '../../storage/files.ts';
 import type { TrashItem, TrashKind } from '../../../shared/types.ts';
 
 /** How long trashed items are kept before the daily job removes them for good. */
@@ -370,17 +372,54 @@ export function* restoreItem(kind: TrashKind, id: string, userId: string, opts: 
 
 /**
  * Remove a trash entry for good: the item and everything in it, with its versions, comments, shares and Yjs docs (they
- * cascade). Its files become private to the uploader and its tasks standalone, as deleting always did: that is the
- * point where that happens now.
+ * cascade). Its tasks become standalone, as deleting always did. Its files go too, unless something else still uses
+ * them (server/data/files/purge.ts, docs/design/delete-forever-files.md); a file that stays becomes private to the
+ * uploader. With PURGE_DELETES_FILES=0 every file stays, as before.
  */
 export function* purgeItem(kind: TrashKind, id: string, userId: string | null): Q<void> {
   const root = userId ? yield* mustActOn(kind, id, userId) : yield* rootOf(kind, id);
   if (!root) return;
-  yield* purgeRoot(root);
+  const done = yield* purgeRoot(root, purgeDeletesFiles() ? 'now' : 'keep');
+  filesDone('delete-forever', done.files, { kind: root.kind, pages: done.pages.length });
 }
 
-function* purgeRoot(root: Root): Q<void> {
-  if (root.kind === 'task') return yield* purgeTask(root.id, null);
+/**
+ * What a purge does with the files of the pages it deletes:
+ *   keep:  nothing (the kill switch, and the daily job unless its own setting is on);
+ *   now:   decides and deletes the file rows in the same transaction as the pages ("Delete forever");
+ *   later: only collects the candidates; the caller decides once for all its entries (purgeFilesOf).
+ */
+type FilesMode = 'keep' | 'now' | 'later';
+
+interface Purged {
+  pages: string[];
+  /** Files that may go, read before the delete (mode 'later' only: 'now' has decided them already). */
+  candidates: string[];
+  files: FilePurge;
+}
+
+/** Log line (counts only) and, when file rows went, the storage sweep that removes the objects: after the commit. */
+function filesDone(trigger: 'delete-forever' | 'empty-trash' | 'trash-expiry', files: FilePurge, extra: { kind?: string; entries?: number; pages: number }): void {
+  logFilePurge(trigger, files, extra);
+  // The rows' transaction has committed here. Should a caller ever wrap the purge in a larger transaction, the sweep
+  // (own connection, takes only what the database says is unused) would see the old state and the hourly sweep
+  // would take the rest: late, never wrong.
+  if (files.removed) void sweepSoon();
+}
+
+/** Mode 'later': one decision for everything a run deleted, after the last entry went. */
+function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
+  const candidates = [...new Set(done.flatMap((d) => d.candidates))];
+  if (!candidates.length) return NO_FILES;
+  return yield* deleteUnreferenced(candidates, new Set(done.flatMap((d) => d.pages)), now());
+}
+
+function* purgeRoot(root: Root, filesMode: FilesMode): Q<Purged> {
+  if (root.kind === 'task') {
+    // A task deleted on its own: unchanged, its files stay (they belong to a page or to nobody).
+    yield* purgeTask(root.id, null);
+    return { pages: [], candidates: [], files: NO_FILES };
+  }
   const pageIds = ((yield* all('SELECT id FROM pages WHERE trash_id = ?', [root.id])) as { id: string }[]).map((r) => r.id);
   // A section or page trashed on its own earlier, inside a notebook trashed later, goes with the notebook (it cascades).
   const inside =
@@ -390,6 +429,9 @@ function* purgeRoot(root: Root): Q<void> {
         ? yield* column<string>(`SELECT id FROM pages WHERE section_id IN (${placeholders((yield* sectionSubtreeAll(root.id)).length)})`, [...(yield* sectionSubtreeAll(root.id))])
         : pageIds;
   const allPages = [...new Set([...pageIds, ...inside])];
+  // Read before anything is deleted: afterwards the pages' content, which names the files, is gone.
+  const candidates = filesMode === 'keep' ? [] : yield* purgeCandidates(allPages, root.id);
+  let files = NO_FILES;
   // Tasks that went to Trash with these pages go with them for good (their history too). Tasks trashed on their own keep
   // their own entry (restoring one then gives a standalone task); live tasks (on pages trashed before tasks went with
   // their page) become standalone, as deleting always did.
@@ -399,6 +441,8 @@ function* purgeRoot(root: Root): Q<void> {
   const standalone = allPages.length ? ((yield* all(`SELECT id FROM tasks WHERE page_id IN (${placeholders(allPages.length)}) AND deleted_at IS NULL`, [...allPages])) as { id: string }[]).map((r) => r.id) : [];
   yield* detachPagesTasks(allPages, function* () {
     yield* run(`DELETE FROM ${TABLE[root.kind]} WHERE id = ?`, [root.id]);
+    // Same transaction as the delete: a crash leaves either both or neither.
+    if (filesMode === 'now') files = yield* deleteUnreferenced(candidates, new Set(allPages), now());
   });
   for (const tid of standalone) {
     const r = (yield* first('SELECT * FROM tasks WHERE id = ?', [tid])) as TaskRow | undefined;
@@ -406,6 +450,7 @@ function* purgeRoot(root: Root): Q<void> {
   }
   accessChanged();
   publish({ type: 'tree', workspaceId: root.workspaceId });
+  return { pages: allPages, candidates: filesMode === 'later' ? candidates : [], files };
 }
 
 /** A section and everything nested under it, trashed or not. */
@@ -456,14 +501,20 @@ export function* emptyTrash(workspaceId: string, userId: string): Q<number> {
   const role = yield* roleIn(workspaceId, userId);
   if (!role || !atLeast(role, 'admin')) throw new HttpError(403, 'Only workspace owners and admins can empty the Trash');
   const items = yield* listTrash(workspaceId, userId);
+  const done: Purged[] = [];
   for (const it of items) {
     const root = yield* rootOf(it.kind, it.id);
-    if (root) yield* purgeRoot(root); // an earlier one may have taken it with it
+    if (root) done.push(yield* purgeRoot(root, purgeDeletesFiles() ? 'later' : 'keep')); // an earlier one may have taken it with it
   }
+  // One search for the whole Trash, not one per entry.
+  filesDone('empty-trash', yield* purgeFilesOf(done), { entries: items.length, pages: done.reduce((n, d) => n + d.pages.length, 0) });
   return items.length;
 }
 
-/** The daily job: delete forever whatever has been in Trash longer than TRASH_DAYS. `at` is injectable for tests. */
+/**
+ * The daily job: delete forever whatever has been in Trash longer than TRASH_DAYS. `at` is injectable for tests.
+ * It removes files only with TRASH_EXPIRY_DELETES_FILES=1 (default off: files stay, as before).
+ */
 export function* purgeExpired(at = new Date()): Q<number> {
   const cutoff = new Date(at.getTime() - TRASH_DAYS * DAY_MS).toISOString();
   const expired: Root[] = [];
@@ -479,10 +530,13 @@ export function* purgeExpired(at = new Date()): Q<number> {
   const order = { notebook: 0, section: 1, page: 2, task: 3 } as const;
   expired.sort((a, b) => order[a.kind] - order[b.kind]);
   let n = 0;
+  const done: Purged[] = [];
+  const filesMode: FilesMode = expiryDeletesFiles() ? 'later' : 'keep';
   for (const root of expired) {
     if (!(yield* rootOf(root.kind, root.id))) continue; // already taken by one above
-    yield* purgeRoot(root);
+    done.push(yield* purgeRoot(root, filesMode));
     n++;
   }
+  filesDone('trash-expiry', yield* purgeFilesOf(done), { entries: n, pages: done.reduce((c, d) => c + d.pages.length, 0) });
   return n;
 }

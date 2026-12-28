@@ -186,6 +186,12 @@ function* copyFile(src: FileRow, dest: { workspaceId: string; pageId: string | n
   // A stored object is shared: the new row just references it too (the trigger counts it). Pre-042 files are copied on disk.
   const to = src.sha256 ? '' : path.join(FILES_DIR, id + src.ext);
   if (!src.sha256) fs.copyFileSync(path.join(FILES_DIR, src.id + src.ext), to);
+  // The source row was read a moment ago; if it was deleted since, the storage sweep may be removing the object right
+  // now (it works on blobs with refs 0). So take the blob's row first, and only while something references it: on
+  // Postgres this update waits for a deletion in flight and then holds the row until this transaction ends, which
+  // keeps the sweep's check waiting. No match: the file is gone, don't create a row without an object.
+  if (src.sha256 && !(yield* run('UPDATE file_blobs SET pinned_until = pinned_until WHERE sha256 = ? AND refs > 0', [src.sha256])))
+    throw new HttpError(409, 'A file on this page was just deleted. Try again.');
   yield* run('INSERT INTO files (id, workspace_id, page_id, template_id, name, ext, mime, size, created_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
     id,
     dest.workspaceId,
