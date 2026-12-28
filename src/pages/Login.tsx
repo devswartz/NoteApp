@@ -18,7 +18,9 @@ type Mode = 'login' | 'register' | 'forgot';
 /** /login?error=… after a Universal Core sign-in that didn't work (server/identity/routes.ts). */
 const CORE_ERRORS: Record<string, string> = {
   login_expired: 'That sign-in took too long or was opened in another browser. Try again.',
-  access_denied: 'Sign-in was cancelled.',
+  // The person went back from the sign-in or sign-up page themselves: no message. The server no longer sends this
+  // code here; an old link with it shows the plain start screen too.
+  access_denied: '',
   account_not_linked: 'We couldn’t match that sign-in to an account. Check that your email address is verified, then try again.',
   account_link_conflict: 'This email address is already linked to a different sign-in. Contact support.',
   login_failed: 'Sign-in didn’t work. Try again in a moment.',

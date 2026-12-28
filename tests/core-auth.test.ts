@@ -788,6 +788,54 @@ test('sign-up entry: plain create without a refresh token, the off switch, and a
   }
 });
 
+test('going back from the core (access_denied) shows no error: start screen for sign-in and sign-up, same page for a step-up', async () => {
+  const { resetCoreCache } = await import('../server/identity/core.ts');
+  const acct = core.addAccount({ email: `back-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const at = (u: string) => u.startsWith(`${PUBLIC}/login`) || u.startsWith(`${PUBLIC}/notes`) || u.startsWith(`${PUBLIC}/settings`);
+  const start = (b: ReturnType<typeof browserFor>, q: string, ret = '/notes') =>
+    b.navigate(`${PUBLIC}/api/auth/oidc/login?${q}return=${encodeURIComponent(ret)}&login_hint=${encodeURIComponent(acct.email)}`, at);
+  // Signed in first, for the step-up below.
+  const signedIn = await webLogin(acct.email);
+  core.signup.promptCreate = true;
+  core.signup.cancel = true;
+  resetCoreCache();
+  try {
+    // Sign in, then back: the plain start screen, no error code, nobody signed in.
+    core.signup.seen.length = 0;
+    const b1 = browserFor();
+    assert.equal((await start(b1, '')).url, `${PUBLIC}/login`);
+    assert.equal((await cookieCall(b1, 'GET', '/me')).status, 401);
+    assert.deepEqual(core.signup.seen, ['consent']);
+
+    // Create account, then back: the same, and no second try (that is only for a core refusing `create`).
+    core.signup.seen.length = 0;
+    const b2 = browserFor();
+    assert.equal((await start(b2, 'signup=1&')).url, `${PUBLIC}/login`);
+    assert.equal((await cookieCall(b2, 'GET', '/me')).status, 401);
+    assert.deepEqual(core.signup.seen, ['create consent'], 'sign-up asked once, not retried');
+    const next = await fetch(`${app.origin}/api/auth/oidc/login?signup=1`, { redirect: 'manual' });
+    assert.equal(new URL(next.headers.get('location')!).searchParams.get('prompt'), 'create consent', '`create` stays in use');
+
+    // The step-up for deleting the account, then back: the page it started from, still signed in, nothing confirmed.
+    const back = await start(signedIn.b, 'reauth=1&', '/settings?delete=1');
+    assert.equal(back.url, `${PUBLIC}/settings?delete=1`);
+    assert.equal((await cookieCall(signedIn.b, 'GET', '/me')).status, 200);
+
+    // The answer can't be replayed, and one naming another issuer is the usual error.
+    core.signup.iss = 'https://evil.example';
+    assert.equal((await start(browserFor(), '')).url, `${PUBLIC}/login?error=login_failed`);
+    core.signup.iss = '';
+    const res = await fetch(`${app.origin}/api/auth/oidc/callback?error=access_denied&state=made-up`, { redirect: 'manual' });
+    assert.equal(res.headers.get('location'), '/login?error=login_expired');
+  } finally {
+    core.signup.promptCreate = false;
+    core.signup.cancel = false;
+    core.signup.iss = '';
+    core.signup.seen.length = 0;
+    resetCoreCache();
+  }
+});
+
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {
   const pw = await app.signUp('Rolf');
   const acct = core.addAccount({ email: `rb-${crypto.randomUUID().slice(0, 8)}@church.example` });

@@ -113,7 +113,7 @@ export async function startMockCore(opts: MockCoreOptions) {
   const mcpResource = opts.mcpResource ?? `${opts.appOrigin}/mcp`;
   const firstParty = new Set([webClientId, nativeClientId]);
   /** `prompt=create` support (off by default), and the prompt of every authorization that asked for it. */
-  const signup = { promptCreate: false, refuse: false as boolean | 'all', iss: '', seen: [] as string[] };
+  const signup = { promptCreate: false, refuse: false as boolean | 'all', cancel: false, iss: '', seen: [] as string[] };
 
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const kid = crypto.randomBytes(8).toString('hex');
@@ -270,6 +270,15 @@ export async function startMockCore(opts: MockCoreOptions) {
     // `signup.refuse`: a rolled-back core that still lists the value: the request comes back as invalid_request
     // (with `iss`, as oidc-provider sends it; `signup.iss` puts another one there). 'all': every authorization is
     // answered like that, whatever its prompt.
+    // `signup.cancel`: the person goes back from the core's page ("Back to the app"): access_denied with state and iss.
+    if (signup.cancel && ctx.path === '/auth') {
+      signup.seen.push(ctx.query.prompt ?? '');
+      const back = new URL(ctx.query.redirect_uri);
+      back.searchParams.set('error', 'access_denied');
+      back.searchParams.set('iss', signup.iss || issuer);
+      back.searchParams.set('state', ctx.query.state ?? '');
+      return void ctx.redirect(back.toString());
+    }
     if (signup.refuse === 'all' && ctx.path === '/auth') {
       signup.seen.push(ctx.query.prompt ?? '');
       const back = new URL(ctx.query.redirect_uri);
