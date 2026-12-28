@@ -158,6 +158,42 @@ test('viewers only: the workspace stays without an owner, nobody is promoted, on
   }
 });
 
+test('the planned new owner is gone by the handover: nothing is deleted and nobody is left without an owner; the next try works', async () => {
+  // Postgres runs two deletions side by side; SQLite doesn't, so a trigger plays the other one here: when this
+  // deletion removes the person's private notebook (before the handover), the planned new owner's membership goes.
+  const s = await scenario('Rita', [{ name: 'Heir', role: 'member', joined: '2023-01-01T00:00:00.000Z' }]);
+  const heir = s.people.Heir.user.id;
+  const priv = (await app.call('POST', `/workspaces/${s.ws}/notebooks`, s.u.token, { name: 'Mine', visibility: 'private' })).data.id as string;
+  assert.ok(priv);
+  db.exec(`CREATE TRIGGER heir_leaves AFTER DELETE ON notebooks BEGIN DELETE FROM workspace_members WHERE workspace_id = '${s.ws}' AND user_id = '${heir}'; END`);
+  let logged = '';
+  try {
+    logged = await stderrDuring(async () => {
+      const r = await app.call('DELETE', '/auth/account', s.u.token, { password: PW });
+      assert.equal(r.status, 409);
+      assert.equal(r.data.code, 'delete_plan_changed');
+    });
+  } finally {
+    db.exec('DROP TRIGGER heir_leaves');
+  }
+  // Every attempt was rolled back whole: the account, its private notebook, the workspace and both roles are as before.
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', s.u.user.id), 1, 'the account is still there');
+  assert.equal(n('SELECT COUNT(*) AS n FROM notebooks WHERE id = ?', priv), 1, 'nothing was deleted');
+  assert.equal(pagesIn(s.ws), s.pages);
+  assert.equal(role(s.ws, s.u.user.id), 'owner');
+  assert.equal(role(s.ws, heir), 'member');
+  assert.equal((await app.call('GET', '/workspaces', s.u.token)).status, 200, 'still signed in');
+  const lines = logged.split('\n').filter((l) => l.includes('account deletion gave up'));
+  assert.equal(lines.length, 1, logged);
+  assert.ok(lines[0].includes('"attempts":3'), 'planned afresh before giving up');
+
+  // Without the other deletion in the way, the same request goes through and the member takes over.
+  await del(s.u);
+  assert.ok(exists(s.ws));
+  assert.equal(role(s.ws, heir), 'owner');
+  assert.equal(owners(s.ws), 1);
+});
+
 test('alone: every workspace the person owns is deleted with the account, and the preview says so', async () => {
   const s = await scenario('Solo', []);
   const p = await preview(s.u);

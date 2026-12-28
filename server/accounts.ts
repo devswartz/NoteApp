@@ -100,7 +100,11 @@ async function coreErasurePlan(exec: Db, userId: string, plan: repo.OwnedPlan[])
   const personal = new Set(await repo.personalMappedWorkspaceIds(exec, ids));
   const out: ErasureOwned[] = [];
   for (const p of plan) {
-    const facts = { otherOwner: p.outcome === 'keep' && !p.ownerless, mapped: mapped.has(p.id), personal: personal.has(p.id), others: p.outcome !== 'delete' };
+    // `others` is read off the plan: planOwned says 'delete' only when nobody else is in the workspace, and every other
+    // outcome means someone is. A new outcome in OwnedPlan must be sorted into one of the two here (the check below
+    // stops the build until it is).
+    const outcome: 'keep' | 'promote' | 'delete' = p.outcome;
+    const facts = { otherOwner: outcome === 'keep' && !p.ownerless, mapped: mapped.has(p.id), personal: personal.has(p.id), others: outcome !== 'delete' };
     if (facts.otherOwner || !facts.mapped) out.push({ ...p, ...facts });
     else out.push({ id: p.id, name: p.name, outcome: !facts.personal || facts.others ? 'keep' : 'delete', ...facts });
   }
@@ -237,6 +241,11 @@ export async function deleteAccountWith(db: Db, userId: string, opts: DeleteAcco
   return deleteAccountIn(db, userId, opts);
 }
 
+/** The planned new owner was no longer a member at the handover (they left or deleted their own account meanwhile). */
+class HeirGone extends Error {}
+/** How often a deletion is planned afresh when the plan stopped being true under it, before it gives up. */
+const PLAN_ATTEMPTS = 3;
+
 async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOptions = {}): Promise<false | AccountDeletionCounts> {
   const email = await repo.userEmail(db, userId);
   if (email === undefined || userId === DELETED_USER_ID) return false;
@@ -253,7 +262,13 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   const coreWrites = coreWritesActive();
   let ownerless: string[] = [];
 
-  await inTx(db, async (tx) => {
+  const attempt = () => inTx(db, async (tx) => {
+    // A fresh start for every attempt: the one before was rolled back.
+    Object.assign(counts, { workspaces_deleted: 0, notebooks_deleted: 0, pages_deleted: 0, tasks_deleted: 0, files_deleted: 0 });
+    for (const s of [memberWorkspaces, treeWorkspaces, newOwners]) s.clear();
+    for (const a of [goneTasks, pageIds, filePaths]) a.length = 0;
+    unassigned = [];
+    deletedWorkspaceMembers = [];
     await repo.ensureTombstone(tx, DELETED_USER_ID);
     let plan = await repo.planOwned(tx, userId);
     // Mapped workspaces: never a local handover; deleted only when nobody else is in them (coreErasurePlan).
@@ -329,7 +344,10 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     // 6. Ownership handover.
     for (const p of plan) {
       if (p.outcome !== 'promote') continue;
-      await repo.makeOwner(tx, p.id, p.newOwnerId!);
+      // Postgres runs deletions side by side: the person picked above may have left, or deleted their own account,
+      // since the plan was read. Then no row changes here, and going on would leave the workspace without an owner
+      // (or with nobody in it). Roll everything back and plan again from what is true now.
+      if ((await repo.makeOwner(tx, p.id, p.newOwnerId!)) !== 1) throw new HeirGone();
       newOwners.add(p.newOwnerId!);
     }
 
@@ -346,6 +364,18 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     await repo.deleteUser(tx, userId);
     if (opts.inTransaction) await opts.inTransaction(tx);
   });
+  for (let n = 1; ; n++) {
+    try {
+      await attempt();
+      break;
+    } catch (err) {
+      if (!(err instanceof HeirGone)) throw err;
+      // Inside a caller's transaction nothing can be rolled back here: the caller's whole transaction fails instead.
+      if (n < PLAN_ATTEMPTS && !db.isTransaction) continue;
+      log.warn('account deletion gave up: the workspace handover kept changing', { attempts: n });
+      throw new HttpError(409, 'Your workspaces changed while your account was being deleted. Nothing was deleted. Try again.', 'delete_plan_changed');
+    }
+  }
 
   // After commit: bytes, sockets, access caches, events. Nothing here can fail the deletion.
   for (const p of filePaths) {
