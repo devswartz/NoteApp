@@ -12,16 +12,23 @@
 //               - native (core access token): the token's `auth_time`, or a fresh core ID token in the body
 //                 (`reauthIdToken`) for the same `sub`.
 //             It must be at most DELETE_REAUTH_MAX_AGE_S seconds old (default 300).
+//   shared    an account on the shared login (linked to a core account), once CORE_ACCOUNT_DELETE_APP is set
+//             (docs/design/shared-account-delete.md): Notivelo does not delete it. The person deletes the whole
+//             account on the core's page (`sharedDeleteUrl`), and Notivelo erases its part when the core says so
+//             (server/identity/accountErasure.ts). DELETE /auth/account answers 409 delete_at_core.
 import type { Request } from 'express';
 import { withAccountScope } from '../data/db.ts';
 import * as repo from '../data/identity/repo.ts';
 import { HttpError } from '../http.ts';
 import { PUBLIC_URL } from '../config.ts';
-import { localEnabled, oidcEnabled, oidcSettings, type OidcSettings } from './config.ts';
+import { coreAccountDeleteUrl, localEnabled, oidcEnabled, oidcSettings, type OidcSettings } from './config.ts';
 import { verifyCoreJwt } from './core.ts';
 import { sessionClaims, sessionFromCookieHeader } from './sessions.ts';
 
-export type DeleteConfirm = 'password' | 'reauth';
+export type DeleteConfirm = 'password' | 'reauth' | 'shared';
+
+/** The machine-readable code of "delete the whole account at the core" (409). */
+export const DELETE_AT_CORE = 'delete_at_core';
 
 /** The machine-readable code of "confirm with the core first" (403). */
 export const DELETE_REAUTH_REQUIRED = 'delete_reauth_required';
@@ -41,8 +48,10 @@ export const REAUTH_LOGIN_PATH = '/api/auth/oidc/login?reauth=1';
  */
 export async function deleteConfirmMethod(userId: string): Promise<DeleteConfirm> {
   if (!oidcEnabled()) return 'password';
-  if (!localEnabled()) return 'reauth';
   const u = await withAccountScope(userId, (db) => repo.coreLinkOf(db, userId));
+  // On the shared login: the whole account is deleted at the core, whatever password it may also have here.
+  if (u?.external_sub && coreAccountDeleteUrl()) return 'shared';
+  if (!localEnabled()) return 'reauth';
   // Created by a core sign-in: linked in the same insert as the account (server/identity/users.ts resolveCoreUser).
   // Or never verified before it was linked: the link replaced its password with an unusable one.
   return u?.external_sub && u.external_linked_at && (u.external_linked_at === u.created_at || u.external_linked_at === u.email_verified_at) ? 'reauth' : 'password';
@@ -110,4 +119,19 @@ export async function requireRecentReauth(req: Request): Promise<void> {
   throw new HttpError(403, message, DELETE_REAUTH_REQUIRED, {
     extra: { deleteConfirm: 'reauth', reauthMaxAgeS: max, reauthUrl: REAUTH_LOGIN_PATH, ...(sentPassword ? { passwordNotUsed: true } : {}) },
   });
+}
+
+/** The core's "delete your account" page for accounts on the shared login, or null when that is off. */
+export const sharedDeleteUrl = () => (oidcEnabled() ? coreAccountDeleteUrl() : null);
+
+/** Throws 409 delete_at_core: this account is deleted as a whole at the core, never here. */
+export function refuseSharedDelete(): never {
+  const s = oidcSettings();
+  const provider = s?.providerName ?? 'Notivelo ID';
+  throw new HttpError(
+    409,
+    `This account is your ${provider}. Deleting it deletes the whole account, in every app that uses it, and is done on your ${provider} page. In the web app at ${appHost()}: Settings → Delete account.`,
+    DELETE_AT_CORE,
+    { extra: { deleteConfirm: 'shared', sharedDeleteUrl: sharedDeleteUrl() } },
+  );
 }

@@ -2,6 +2,7 @@
 // the confirmation per account (password | reauth); reauth needs a recent core authentication bound to the request
 // (web session auth_time, core access token auth_time, or a fresh core ID token), never a client flag. Against the
 // mock core (tests/fixtures/mockCore.ts), in AUTH_MODE both and oidc. Password accounts keep the password.
+// With CORE_ACCOUNT_DELETE_APP=off: by default an account on the shared login is deleted at the core instead.
 import { before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -23,6 +24,8 @@ before(async () => {
     OIDC_CLIENT_SECRET: core.webClientSecret,
     OIDC_NATIVE_CLIENT_ID: core.nativeClientId,
     OIDC_PROVIDER_NAME: 'Notivelo ID',
+    // The confirmations Notivelo does itself; the shared deletion at the core is tests/shared-account-delete.test.ts.
+    CORE_ACCOUNT_DELETE_APP: 'off',
   });
   app = await startTestApp();
   db = (await import('../server/db.ts')).db;
