@@ -20,15 +20,26 @@ import UIKit
 ///                                     drawer, or the task list shown as a calendar
 ///   -NVSnapshot <file.png>            Mac: write the window, drawn at 2x, to that PNG after -NVSnapshotDelay seconds (default 14),
 ///                                     then quit (the CI screen is smaller than a store window, and not Retina)
+///
+/// -NVSnapshot is also how CI takes the Mac look pictures (corpus mode, `-previewSignedIn YES -lookState …`): the app draws its
+/// own windows into the file, so nothing else on the Mac's screen can ever be in a picture. CI never captures the screen.
+/// It works only in a Debug build showing made-up data (the corpus preview or the loopback demo server). Anywhere else
+/// (a Release build, a real signed-in session) the app refuses at launch and exits with status 2.
 enum ShotArgs {
     private static var defaults: UserDefaults { .standard }
 
     /// Called first thing at launch, before anything reads `previewSignedIn`: sample data is corpus mode.
     static func apply() {
-        guard defaults.bool(forKey: "NVSampleData") else { return }
-        var args = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        args["previewSignedIn"] = "YES"
-        defaults.setVolatileDomain(args, forName: UserDefaults.argumentDomain)
+        if defaults.bool(forKey: "NVSampleData") {
+            var args = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            args["previewSignedIn"] = "YES"
+            defaults.setVolatileDomain(args, forName: UserDefaults.argumentDomain)
+        }
+        // A picture was asked for where one is not allowed: say so and stop, before a real session is read or shown.
+        if snapshotAsked, !snapshotAllowed {
+            FileHandle.standardError.write(Data("NVSnapshot: refused (Debug builds with sample data only)\n".utf8))
+            exit(2)
+        }
     }
 
     /// "WxH" (also "W×H", "W,H") in points; nil when absent or not two positive numbers.
@@ -73,7 +84,20 @@ enum ShotArgs {
 
     static var show: String? { storeShots ? defaults.string(forKey: "NVShow") : nil }
 
-    static var snapshotPath: String? { storeShots ? defaults.string(forKey: "NVSnapshot") : nil }
+    /// -NVSnapshot was given on the command line (whether or not it is allowed here).
+    static var snapshotAsked: Bool { !(defaults.string(forKey: "NVSnapshot") ?? "").isEmpty }
+
+    /// A picture of the window may be written: a Debug build whose data are made up (the corpus preview, which has no
+    /// account and no network, or the store run's loopback demo server). Never a real signed-in session, never Release.
+    static var snapshotAllowed: Bool {
+        #if DEBUG
+        return storeShots || defaults.bool(forKey: "previewSignedIn")
+        #else
+        return false
+        #endif
+    }
+
+    static var snapshotPath: String? { snapshotAsked && snapshotAllowed ? defaults.string(forKey: "NVSnapshot") : nil }
 
     static var snapshotDelay: Double {
         let d = defaults.double(forKey: "NVSnapshotDelay")
