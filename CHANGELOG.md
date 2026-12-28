@@ -2,6 +2,16 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.126
+
+### Changed
+- Privacy Policy and Terms of Use: new texts, dated 28 December 2026. They describe what Notivelo keeps and for how long, where it is stored, backups, the shared Notivelo account and how deleting it works, and a minimum age of 16. Both open without signing in, at /privacy and /terms (#656).
+- When you change the email address of your shared Notivelo account, Notivelo now uses the new address too: at your next sign-in, or sooner. A password-reset link works only for the address it was sent to (#644).
+
+### Fixed
+- Going back from the shared sign-in or sign-up page no longer shows an error (#654).
+- Checks only: the Mac picture tests never capture the Mac's screen (#649).
+
 ## v1.5.125
 
 A web-only release; the desktop and App Store apps are unchanged.
