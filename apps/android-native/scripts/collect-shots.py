@@ -20,6 +20,7 @@ VIEWPORTS = {
 # Shots of features with no web reference yet, collected into their own folder (the side-by-sides show them alone).
 EXTRA = {
     "CatchUpShots": "catch-up",
+    "DeleteAccountShots": "delete-account",
 }
 # `sidebar` reference width in CSS px (rail 64 + sidebar 217 + 1) and the viewports' heights in CSS px
 # (Paparazzi caps a snapshot at 1000 px high, so crop in proportion).
