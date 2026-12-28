@@ -203,7 +203,21 @@ open in a browser does not keep its files".
 | "Delete forever" on a task trashed on its own | no (unchanged; not part of the approval) |
 | Deleting a workspace, erasing an account, org retention | unchanged: they have their own code and do not go through the Trash purge. They do go through the same storage sweep, whose order changed (§3) |
 
-Settings (in `docs/DEPLOY_CONTRACT.md`), read at each deletion, so a restart with the new value is enough:
+Settings (in `docs/DEPLOY_CONTRACT.md`), read at each deletion, so a restart with the new value is enough.
+
+How the two on/off settings are read, so that a value nobody planned for can never switch deletion **on**:
+
+| Value | Meaning |
+|---|---|
+| unset, or empty | the default (`PURGE_DELETES_FILES` on, `TRASH_EXPIRY_DELETES_FILES` off) |
+| `1`, `true`, `on`, `yes` | on |
+| `0`, `false`, `off`, `no` | off |
+| anything else (`disabled`, `never`, `none`, `n`, a typo) | **off**, and one warning `trash: setting not understood, treated as off` with the setting's name |
+
+Spaces around the value, upper or lower case and one pair of surrounding quotes (`"0"`, as some env files pass them on)
+do not matter. The server writes one line at start, `trash: file deletion settings`, with the values in force
+(`deleteForeverRemovesFiles`, `trashExpiryRemovesFiles`, `warnAt`, `searchMs`): check it after changing a setting.
+
 
 - `PURGE_DELETES_FILES`: kill switch. Default on. `0` restores the behaviour before this change: rows and objects
   stay, nothing is marked.

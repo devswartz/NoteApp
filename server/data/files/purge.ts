@@ -17,10 +17,30 @@ import { log } from '../../log.ts';
 
 // ── Settings (docs/DEPLOY_CONTRACT.md), read at each deletion ──
 
+const ON = new Set(['1', 'true', 'on', 'yes']);
+const OFF = new Set(['0', 'false', 'off', 'no']);
+const warnedSettings = new Set<string>();
+/** A setting's value without spaces around it, without one pair of surrounding quotes, in lower case. */
+const settingValue = (name: string) =>
+  (process.env[name] ?? '')
+    .trim()
+    .replace(/^(["'])([\s\S]*)\1$/, '$2')
+    .trim()
+    .toLowerCase();
+/**
+ * Unset or empty: the documented default. `1`, `true`, `on`, `yes`: on. EVERYTHING else is off, so a value nobody
+ * planned for (`disabled`, `never`, `none`, a typo) never switches file deletion on; such a value is logged as a
+ * warning, once per value.
+ */
 const flag = (name: string, dflt: boolean) => {
-  const v = (process.env[name] ?? '').trim().toLowerCase();
+  const v = settingValue(name);
   if (!v) return dflt;
-  return !(v === '0' || v === 'false' || v === 'off' || v === 'no');
+  if (ON.has(v)) return true;
+  if (!OFF.has(v) && !warnedSettings.has(`${name}=${v}`)) {
+    warnedSettings.add(`${name}=${v}`);
+    log.warn('trash: setting not understood, treated as off', { setting: name, value: v.slice(0, 20) });
+  }
+  return false;
 };
 /** Kill switch: `PURGE_DELETES_FILES=0` keeps every file row and object, as before this feature. Default on. */
 export const purgeDeletesFiles = () => flag('PURGE_DELETES_FILES', true);
@@ -253,6 +273,15 @@ export const searchBudgetMs = () => {
   const n = Number.parseInt(process.env.PURGE_FILES_SEARCH_MS ?? '', 10);
   return Number.isFinite(n) && n > 0 ? n : 30_000;
 };
+
+/** One line at server start with the values in force, so a mistyped setting shows up before anything is deleted. */
+export const logFileDeletionSettings = () =>
+  log.info('trash: file deletion settings', {
+    deleteForeverRemovesFiles: purgeDeletesFiles(),
+    trashExpiryRemovesFiles: expiryDeletesFiles(),
+    warnAt: purgeFilesWarnAt(),
+    searchMs: searchBudgetMs(),
+  });
 
 class SearchTimeout extends Error {}
 

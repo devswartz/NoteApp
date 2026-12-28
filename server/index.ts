@@ -13,6 +13,7 @@ import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification
 import { startReminderScheduler } from './reminders/scheduler.ts';
 import { TRASH_DAYS } from './trash.ts';
 import { purgeExpired } from './data/trash/repo.ts';
+import { logFileDeletionSettings } from './data/files/purge.ts';
 import { withSystemScope } from './data/db.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
@@ -113,6 +114,7 @@ const stopInbox = startInboxWorker();
 // Every mode: core account.deleted tasks (erase, confirm, retries) and the 15-minute GET /v1/deletions safety net.
 const stopErasure = startAccountErasureWorker();
 const stopRetention = startClosedOrgRetention(); // core only: content of closed orgs deleted 30 days after closed_at (Q10)
+logFileDeletionSettings(); // the values in force for removing files with deleted pages, once per start
 // The bound port, not PORT: with PORT=0 (tests) the OS picks a free one and this line names it.
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${(server.address() as AddressInfo).port} (data: ${DATA_DIR}; database: ${dbDescription()})`));
 

@@ -821,6 +821,98 @@ test('a task that names the file keeps it; when the task went to the Trash with 
   await assertGone(b.file, 'its task was deleted with the page');
 });
 
+// A value nobody planned for must never switch deletion ON: only 1/true/on/yes do, the rest is off.
+test('settings: unset or empty is the default, 1/true/on/yes is on, everything else is off (with a warning when unknown)', async () => {
+  const set = (name: string, v: string | undefined) => (v === undefined ? delete process.env[name] : (process.env[name] = v));
+  const ON = ['1', 'true', 'TRUE', 'on', 'On', 'yes', ' yes ', '"1"', "'true'", '" on "'];
+  const OFF = ['0', 'false', 'off', 'no', 'NO', ' 0 ', '"0"', "'0'", '"false"', "'off'"];
+  const UNKNOWN = ['disabled', 'never', 'none', 'n', 'y', 'enabled', '2', '-1', '"disabled"', '"0', '0"', '1 # on', 'null', 'undefined', 'nein'];
+  try {
+    // PURGE_DELETES_FILES: default on.
+    for (const v of [undefined, '', '   ', '""', "''", '" "']) {
+      set('PURGE_DELETES_FILES', v);
+      assert.equal(purge.purgeDeletesFiles(), true, `PURGE_DELETES_FILES=${String(v)} is the default (on)`);
+    }
+    for (const v of ON) {
+      set('PURGE_DELETES_FILES', v);
+      assert.equal(purge.purgeDeletesFiles(), true, `PURGE_DELETES_FILES=${v} is on`);
+    }
+    for (const v of [...OFF, ...UNKNOWN]) {
+      set('PURGE_DELETES_FILES', v);
+      assert.equal(purge.purgeDeletesFiles(), false, `PURGE_DELETES_FILES=${v} keeps the files`);
+    }
+    // TRASH_EXPIRY_DELETES_FILES: default off (with the kill switch at its default).
+    set('PURGE_DELETES_FILES', undefined);
+    for (const v of [undefined, '', '   ', '""', "''", '" "']) {
+      set('TRASH_EXPIRY_DELETES_FILES', v);
+      assert.equal(purge.expiryDeletesFiles(), false, `TRASH_EXPIRY_DELETES_FILES=${String(v)} is the default (off)`);
+    }
+    for (const v of ON) {
+      set('TRASH_EXPIRY_DELETES_FILES', v);
+      assert.equal(purge.expiryDeletesFiles(), true, `TRASH_EXPIRY_DELETES_FILES=${v} is on`);
+    }
+    for (const v of [...OFF, ...UNKNOWN]) {
+      set('TRASH_EXPIRY_DELETES_FILES', v);
+      assert.equal(purge.expiryDeletesFiles(), false, `TRASH_EXPIRY_DELETES_FILES=${v} keeps the files`);
+    }
+    // The kill switch wins over the expiry setting, whatever spelling switched it off.
+    set('TRASH_EXPIRY_DELETES_FILES', '1');
+    for (const v of ['0', '"0"', 'disabled', 'none']) {
+      set('PURGE_DELETES_FILES', v);
+      assert.equal(purge.expiryDeletesFiles(), false, `PURGE_DELETES_FILES=${v} wins over TRASH_EXPIRY_DELETES_FILES=1`);
+    }
+
+    // Known values are silent; an unknown one warns once, however often it is read.
+    set('PURGE_DELETES_FILES', undefined);
+    set('TRASH_EXPIRY_DELETES_FILES', '"0"');
+    const quiet = await logged(async () => void purge.expiryDeletesFiles());
+    assert.ok(!quiet.includes('setting not understood'), 'a quoted 0 is understood');
+    set('TRASH_EXPIRY_DELETES_FILES', 'Sometimes');
+    const warn = await logged(async () => {
+      purge.expiryDeletesFiles();
+      purge.expiryDeletesFiles();
+    });
+    assert.equal(warn.split('trash: setting not understood, treated as off').length - 1, 1, 'one warning');
+    assert.match(warn, /WARN trash: setting not understood, treated as off .*"setting":"TRASH_EXPIRY_DELETES_FILES","value":"sometimes"/);
+
+    // The line written at server start names the values in force.
+    set('TRASH_EXPIRY_DELETES_FILES', 'never');
+    set('PURGE_FILES_WARN', '7');
+    const start = await logged(async () => void purge.logFileDeletionSettings());
+    assert.match(start, /trash: file deletion settings .*"deleteForeverRemovesFiles":true,"trashExpiryRemovesFiles":false,"warnAt":7,"searchMs":30000/);
+  } finally {
+    for (const k of SETTINGS) delete process.env[k];
+  }
+});
+
+// What the values DO, not only how they are read: the spellings that used to count as "on".
+test('settings in effect: a quoted "0" or `disabled` keeps the files, and TRASH_EXPIRY_DELETES_FILES=disabled/never/none/"0" does not purge them', async () => {
+  const s = await space();
+  const { purgeExpired } = await import('../server/trash.ts');
+  try {
+    for (const v of ['"0"', 'disabled', 'n', 'none']) {
+      process.env.PURGE_DELETES_FILES = v;
+      const a = await pageWithFile(s);
+      await deleteForever(s, a.page);
+      await assertKept(a.file, `PURGE_DELETES_FILES=${v}`);
+      const b = await pageWithFile(s);
+      await toTrash(s, b.page);
+      assert.equal((await app.call('DELETE', `/workspaces/${s.ws}/trash`, s.u.token)).status, 200);
+      await assertKept(b.file, `Empty Trash with PURGE_DELETES_FILES=${v}`);
+    }
+    delete process.env.PURGE_DELETES_FILES;
+    for (const v of ['disabled', 'never', 'none', '"0"']) {
+      process.env.TRASH_EXPIRY_DELETES_FILES = v;
+      const c = await pageWithFile(s);
+      await toTrash(s, c.page);
+      assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 1);
+      await assertKept(c.file, `TRASH_EXPIRY_DELETES_FILES=${v}`);
+    }
+  } finally {
+    for (const k of SETTINGS) delete process.env[k];
+  }
+});
+
 test('the log: counts only, a warning from PURGE_FILES_WARN files on (default 20)', async () => {
   const s = await space();
   assert.equal(purge.purgeFilesWarnAt(), 20);
