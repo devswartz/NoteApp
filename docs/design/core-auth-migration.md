@@ -315,6 +315,8 @@ CORE_WEBHOOK_SECRET=
 # CORE_PASSWORD_RESET_URL=https://id-preprod.example.com/recover
 # AUTH_MODE=oidc only: open (default) | invite; whether the core lets strangers sign up (§6).
 # CORE_SIGNUP=open
+# AUTH_MODE=oidc only: auto (default: follow the core's discovery) | off; off never sends prompt=create (§6).
+# CORE_PROMPT_CREATE=auto
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -524,7 +526,23 @@ the user picks "Create an account" on the core's login page and comes back signe
   `/auth/config` never waits for the core: it answers from the cached discovery (`promptCreateKnown`,
   `server/identity/core.ts`) and re-reads it in the background, so right after a start the button uses the explaining
   page until the first read is in. `silent=1` and `reauth=1` win over `signup=1`. local and both are unchanged.
-  The native apps follow the same rule from the core's discovery (`rewrite/native`).
+  The native apps follow the server: they send `prompt=create` only while `/auth/config` says `signupDirect` (and the
+  core's discovery lists the value), so the switch below reaches them too (`rewrite/native`).
+  * What is sent: `prompt=create consent` when the scopes include `offline_access` (web and apps by default: the core
+    drops the refresh token for a bare `create`), plain `create` otherwise; never with `none`.
+  * Discovery lists `create` even while the core's sign-up is closed, so it never decides whether "Create account" is
+    offered: `CORE_SIGNUP` does.
+  * Someone the core already knows in that browser comes back signed in without seeing the sign-up page: the callback
+    treats it as any sign-in.
+  * Discovery is cached for 5 minutes (`DISCOVERY_TTL_MS`; the last answer stays in use while the core can't be read).
+  * A core that lists `create` but refuses it (rolled back) answers `invalid_request`. When that comes back to
+    `/auth/callback` for a request that carried `create`, the server stops sending it for 5 minutes, re-reads
+    discovery, and sends the person to `/login?mode=register&signup=explain&return=…`: "Create your account" with the
+    step to choose on the core's sign-in page, then the page they wanted. If the core shows its own error page instead
+    of redirecting, only the short cache and the switch help.
+* **`CORE_PROMPT_CREATE=auto|off`** (default `auto`): the off switch. `off` (also `false`, `0`, `no`) never sends
+  `prompt=create`, whatever discovery lists; `/auth/config` drops `signupDirect`, so web and apps use the explaining
+  page and the normal sign-in. Takes a restart with the setting, not a release.
 * **`CORE_SIGNUP=open|invite`** (default `open`, as the core opens sign-up; set `invite` while it is invite-only).
   `/auth/config` carries `signup` only in AUTH_MODE=oidc. Config only: the core advertises no sign-up policy (discovery's
   `prompt_values_supported` only says whether `prompt=create` is understood, not whether sign-up is closed), so the server

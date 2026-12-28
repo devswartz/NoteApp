@@ -124,6 +124,22 @@ test('AUTH_MODE oidc: after "Create account" the new person returns to the page 
   expect(u.searchParams.get('return')).toBe('/tasks?view=today');
 });
 
+test('AUTH_MODE oidc: back from a core that refused its sign-up page, the explaining page starts the normal sign-in for the same page', async ({ page }) => {
+  // The server sends people here (completeLogin); this tab may still hold a config that says "direct".
+  await fakeConfig(page, OIDC_DIRECT);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, '?mode=register&signup=explain&return=%2Ftasks%3Fview%3Dtoday');
+  const box = page.getByTestId('login-core-register');
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(box).toContainText('choose “Create an account”');
+  await expect(page).not.toHaveURL(/signup=|return=/);
+  await box.getByRole('button', { name: `Create your ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.has('signup')).toBe(false);
+  expect(u.searchParams.get('return')).toBe('/tasks?view=today');
+});
+
 test('AUTH_MODE oidc, a core without prompt=create: "Create account" opens the explaining page, whose button starts the core sign-in', async ({ page }) => {
   await fakeConfig(page, OIDC);
   const seen = await catchCoreLogin(page);

@@ -693,6 +693,66 @@ test('sign-up entry: signup=1 asks the core for its sign-up page only when the c
   }
 });
 
+test('sign-up entry: plain create without a refresh token, the off switch, and a core that refuses prompt=create', async () => {
+  const { resetCoreCache, DISCOVERY_TTL_MS } = await import('../server/identity/core.ts');
+  const authorize = async (query: string) => {
+    const res = await fetch(`${app.origin}/api/auth/oidc/login?${query}`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    return new URL(res.headers.get('location')!);
+  };
+  const config = async () => (await app.call('GET', '/auth/config')).data;
+  assert.ok(DISCOVERY_TTL_MS <= 5 * 60_000, 'discovery is re-read within minutes');
+  const scopes = process.env.OIDC_SCOPES;
+  process.env.AUTH_MODE = 'oidc';
+  core.signup.promptCreate = true;
+  try {
+    // With offline_access the core gives a refresh token only with consent, and drops it for a bare `create`.
+    resetCoreCache();
+    assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'create consent');
+    // No refresh token asked for: plain `create`. Never together with `none`.
+    process.env.OIDC_SCOPES = 'openid email profile';
+    assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'create');
+    assert.equal((await authorize('signup=1&silent=1')).searchParams.get('prompt'), 'none');
+    if (scopes === undefined) delete process.env.OIDC_SCOPES;
+    else process.env.OIDC_SCOPES = scopes;
+
+    // The off switch: discovery still lists it, nothing sends it, and the apps are told so.
+    assert.equal((await config()).signupDirect, true);
+    process.env.CORE_PROMPT_CREATE = 'off';
+    assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'consent');
+    assert.ok(!('signupDirect' in (await config())));
+    process.env.CORE_PROMPT_CREATE = 'auto';
+    assert.equal((await config()).signupDirect, true);
+    delete process.env.CORE_PROMPT_CREATE;
+
+    // A rolled-back core: lists `create`, refuses it. The person lands on "Create your account" (the step that works),
+    // not on an error, keeps the page they wanted, and `create` isn't sent again for a while.
+    core.signup.refuse = true;
+    core.signup.seen.length = 0;
+    const acct = core.addAccount({ email: `refused-${crypto.randomUUID().slice(0, 8)}@church.example` });
+    const b = browserFor();
+    const back = await b.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=%2Fnotes&login_hint=${encodeURIComponent(acct.email)}`, (u) => u.startsWith(`${PUBLIC}/login`) || u === `${PUBLIC}/notes`);
+    assert.equal(back.url, `${PUBLIC}/login?mode=register&signup=explain&return=%2Fnotes`);
+    assert.deepEqual(core.signup.seen, ['create consent']);
+    assert.ok(!('signupDirect' in (await config())), 'the apps stop going straight to sign-up');
+    assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'consent');
+    // The page's button (still signup=1) now reaches the core's sign-in, and the person comes back signed in.
+    const done = await b.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=%2Fnotes&login_hint=${encodeURIComponent(acct.email)}`, (u) => u.startsWith(`${PUBLIC}/login`) || u === `${PUBLIC}/notes`);
+    assert.equal(done.url, `${PUBLIC}/notes`);
+    assert.deepEqual(core.signup.seen, ['create consent'], 'not asked again');
+    assert.equal((await cookieCall(b, 'GET', '/me')).status, 200);
+  } finally {
+    if (scopes === undefined) delete process.env.OIDC_SCOPES;
+    else process.env.OIDC_SCOPES = scopes;
+    delete process.env.CORE_PROMPT_CREATE;
+    core.signup.promptCreate = false;
+    core.signup.refuse = false;
+    core.signup.seen.length = 0;
+    resetCoreCache();
+    process.env.AUTH_MODE = 'both';
+  }
+});
+
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {
   const pw = await app.signUp('Rolf');
   const acct = core.addAccount({ email: `rb-${crypto.randomUUID().slice(0, 8)}@church.example` });
