@@ -10,11 +10,12 @@ name: Licences
 # The web's npm packages are checked in ci.yml (npm run licences).
 #   bdd-lint     the shared BDD scenarios (features/, docs/testing/bdd.md): every step matches exactly one vocabulary phrase,
 #                the tag rules hold, and the BDD kit's own tests pass. Seconds, no app (the scenarios themselves run in bdd.yml).
-# Runners: self-hosted only, notivelo-linux (docs/ci/self-hosted-rewrite.md), on every push that touches the paths below and on
-# pull requests from branches of this repo (never from a fork). Pull requests only when they touch the paths below.
+# Runners: self-hosted only, notivelo-linux (docs/ci/self-hosted-rewrite.md), on pushes to rewrite/native and main that touch the
+# paths below and on pull requests from branches of this repo (never from a fork) that touch them. Not pushes to other
+# rewrite branches: with a pull request open every commit ran twice; without one, run it by hand (workflow_dispatch).
 on:
   push:
-    branches: ['rewrite/**', 'main']
+    branches: ['rewrite/native', 'main']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'

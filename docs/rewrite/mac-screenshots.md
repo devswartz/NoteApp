@@ -9,7 +9,7 @@ Workflow `apple-native.yml` (job `apple`) uploads **`notivelo-mac-release`** (a 
 
 - Release build of `NotiveloMac`, **universal** (arm64 + x86_64; the build fails if `lipo -archs` lacks one),
 - **ad-hoc signed** (`Signature=adhoc`, no team, no certificate, no entitlements, so no sandbox container),
-- built on a push to `rewrite/native` or `main`, on a manual run, or when the head commit message has `[macrelease]`.
+- built only on request: a manual run of `apple-native.yml` with `mac_release` ticked (`gh workflow run apple-native.yml --ref <branch> -f mac_release=true`), or when the head commit message has `[macrelease]`.
 
 (`notivelo-mac` is the Debug build, also universal now; use the Release one.)
 

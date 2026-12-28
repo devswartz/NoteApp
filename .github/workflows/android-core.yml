@@ -7,8 +7,11 @@ name: Android core
 # built for the host, on the page corpus: crates/nv-core/test-kotlin-jvm.sh. No emulator.
 # Runners: self-hosted only, notivelo-linux (Android SDK + NDK installed once, ANDROID_HOME / ANDROID_NDK_HOME set in the runner's
 # .env: docs/ci/self-hosted-rewrite.md). No job for a pull request from a fork.
+# Pushes only to rewrite/native and main: a branch with a pull request ran every commit twice (push and pull_request).
+# A branch without a pull request can be run by hand (workflow_dispatch).
 on:
   push:
+    branches: ['rewrite/native', 'main']
     paths:
       - 'crates/**'
       - 'tests/corpus/**'

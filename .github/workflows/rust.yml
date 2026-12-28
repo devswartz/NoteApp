@@ -10,13 +10,22 @@ name: Rust
 #             ones: copy them into src/ink/generated/ and commit.
 #   apple     builds the core for iOS and macOS as the NotiveloCore Swift package (an XCFramework plus
 #             the uniffi Swift bindings; crates/nv-core/build-xcframework.sh), runs its Swift tests
-#             against the page corpus, and uploads it as the `NotiveloCore` artifact; on a push it also
-#             publishes it as the prebuilt core (reusable apple-core.yml, once per key). The build Mac
-#             is one machine, so on pull requests it runs only for the rewrite (branches rewrite/*).
+#             against the page corpus, uploads it as the `NotiveloCore` artifact and publishes it as the
+#             prebuilt core (reusable apple-core.yml, once per key: a key already published is not built).
+#             The build Mac is one machine, so it NEVER runs on a pull request: only on a push to
+#             rewrite/native or main and on a manual run (workflow_dispatch) of any branch.
+#             MERGE RULE: a pull request that touches crates/ or another input of the Apple core's key
+#             (scripts/ci/apple-core-key.sh: crates/, tests/corpus, Cargo.*, scripts/ci/apple-core.env, the
+#             notices inputs) needs a green manual Apple build on its final head before it is merged:
+#             `gh workflow run rust.yml --ref <branch>` (job apple core) or a manual Apple native run.
+#             That run builds, Swift-tests and publishes the key, so the push after the merge finds it
+#             published and builds nothing. Nothing is ever published from a pull_request event.
 # Runners: self-hosted only (docs/ci/self-hosted-rewrite.md): rust and ink wasm on notivelo-linux, the core
 # on notivelo-mac-build. No job runs for a pull request from a fork.
 # Fuzzing (crates/nv-ink/fuzz, cargo +nightly fuzz run decode) runs by hand, not here.
-# Pull requests and pushes that touch the Rust core or its build (a web- or app-only PR skips it).
+# Pull requests that touch the Rust core or its build (a web- or app-only PR skips it), and pushes to rewrite/native and main
+# that do. Not pushes to other branches: a branch with a pull request ran every commit twice (push and pull_request), and
+# a branch without one can be run by hand (workflow_dispatch).
 on:
   pull_request:
     paths:
@@ -31,6 +40,7 @@ on:
       - '.github/workflows/rust.yml'
       - '.github/workflows/apple-core.yml'
   push:
+    branches: ['rewrite/native', 'main']
     paths:
       - 'crates/**'
       - 'tests/editor/**'
@@ -137,15 +147,16 @@ jobs:
           retention-days: 7
 
   # The NotiveloCore Swift package: built (once per key) and published by the reusable apple-core.yml, which also runs its Swift
-  # tests on the page corpus and uploads it as the `NotiveloCore` artifact. On a push it publishes the prebuilt core that the
-  # Apple app builds and Xcode Cloud download (docs/ci/apple-core-prebuilt.md); on a pull request it only builds and tests.
+  # tests on the page corpus and uploads it as the `NotiveloCore` artifact. It publishes the prebuilt core that the
+  # Apple app builds and Xcode Cloud download (docs/ci/apple-core-prebuilt.md).
   apple:
     name: apple core
-    # Rewrite feature branches skip it: apple-native.yml calls apple-core.yml itself when it builds ([apple]/[testflight] pushes
-    # there), and a key nobody needs is not worth macOS minutes.
-    # It runs on rewrite/native (after a merge), on main, other branches and on PRs to or from rewrite/*.
-    # Never for a pull request from a fork (apple-core.yml's `key` job checks too).
-    if: ${{ (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/'))) }}
+    # Never on a pull request (the merge rule at the top of this file): in two days the build Mac spent 281 minutes on 9
+    # pull-request builds that could not be published, and the same keys were built again after the merge. It runs on a push to
+    # rewrite/native or main (the only pushes that start this workflow) and on a manual run of any branch; `key` skips the
+    # build when the key is already published. On a pull request the job is skipped (a skipped job reports as skipped, not
+    # pending; it is not a required check anywhere).
+    if: ${{ github.event_name != 'pull_request' }}
     permissions:
       contents: write # publish the prebuilt core (a fork pull request's token stays read-only; apple-core.yml never publishes on a PR)
     uses: ./.github/workflows/apple-core.yml
