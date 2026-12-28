@@ -418,6 +418,19 @@ Mapping a core identity (`sub`, plus `email`, `email_verified`, `name` from the 
    see open questions.
 4. Unverified email never links; it provisions a separate account only if the email is free.
 
+**The address follows the core.** For a linked account, `users.email` is updated to the core's address at
+sign-in (verified ID token) and on the webhook `account.email_changed`, which re-reads `GET /v1/accounts/{sub}`
+(the event's own data is not used). Only the address changes: never the `sub`, sessions, memberships or roles;
+outstanding email-verification links are dropped, password-reset links mailed to the old address stop working (a
+reset link is bound to the password hash and the address; `server/auth.ts`), and invitations waiting for the new address are accepted.
+Nothing is stored without a verified, non-empty address from an active account. If another account already holds
+the new address, both stay as they are and one line is logged with the two user ids (no address). In rule 2's
+conflict (the address belongs to a user linked to another `sub`), the holder's account is read from the core once:
+only if the core says the holder is active and now has a different verified address is the holder moved and the
+newcomer let in; no email in the reply, a failed read, or a holder that is not active leaves the 409.
+A failed read after the webhook uses the retries that exist: 503 so the core sends again (`local`), or the
+inbox's backoff (`shadow`/`core`); 401/403 is not retried.
+
 ### 5.5 Orgs → workspaces (membership projection; contract §1 Q1, §5)
 
 * `org_workspaces(org_id PK, workspace_id UNIQUE, created_at)`.
@@ -480,6 +493,7 @@ the core retries.
 | `membership.added`, `membership.role_changed`, `membership.removed` | sub | re-fetch `/v1/memberships`, reconcile (§5.5) |
 | `account.suspended` | sub | revoke every sign-in of the sub (web sessions, native and MCP tokens), close sockets, revoke every connection made with Notivelo's own OAuth server (docs/design/mcp-gateway.md) |
 | `entitlement.changed` | org | re-fetch `/v1/entitlements` |
+| `account.email_changed` | sub | re-read `GET /v1/accounts/{sub}` and store the address (§5.4) |
 
 Unknown types (including the old `membership.created|updated|deleted`, `user.*`) → 202 ignored.
 

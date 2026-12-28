@@ -28,7 +28,7 @@ import { csrfSetCookie, newCsrfToken } from './csrf.ts';
 
 /** The user-bound /v1 scope (contract §1: membership management on a user's behalf). */
 export const CORE_MANAGE_SCOPE = 'core:orgs.manage';
-import { resolveCoreUser } from './users.ts';
+import { refreshCoreEmail, resolveCoreUser } from './users.ts';
 import { refreshEntitlements, storedMembershipVersion, syncMembershipsForSub, trySyncMemberships } from './memberships.ts';
 import { storedEntitlementVersion } from './entitlements.ts';
 import { requestLog } from '../requests.ts';
@@ -359,6 +359,8 @@ oidcRoutes.post(
 //   membership.added | membership.role_changed | membership.removed   subject = sub → re-fetch /v1/memberships, reconcile
 //   account.suspended                                                 subject = sub → revoke every sign-in, close sockets
 //   entitlement.changed                                               subject = org → re-fetch /v1/entitlements
+//   account.email_changed                                             subject = sub → re-fetch /v1/accounts/{sub}, store
+//                                                                     the verified address (data.email is not used)
 //   account.deleted                                                   subject = sub → erasure task, erase, confirm
 //                                                                     (every mode; server/identity/accountErasure.ts)
 // Events whose data.membership_version / data.version is at or below what we hold are acknowledged and skipped.
@@ -399,7 +401,7 @@ interface CoreEvent {
 }
 
 const MEMBERSHIP_EVENTS = new Set(['membership.added', 'membership.removed', 'membership.role_changed']);
-const KNOWN_EVENTS = new Set([...MEMBERSHIP_EVENTS, 'account.suspended', 'entitlement.changed']);
+const KNOWN_EVENTS = new Set([...MEMBERSHIP_EVENTS, 'account.suspended', 'account.email_changed', 'entitlement.changed']);
 const UUIDish = /^[\w.:-]{1,200}$/;
 
 /** Handle one verified event. Throws when the core can't be asked (the caller answers 503 and the core retries). */
@@ -414,6 +416,10 @@ async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
   }
   if (ev.type === 'account.suspended') {
     await revokeCore(ev.subject!, null, ev.type);
+    return 'done';
+  }
+  if (ev.type === 'account.email_changed') {
+    await refreshCoreEmail(ev.subject!);
     return 'done';
   }
   if (ev.type === 'entitlement.changed') {
