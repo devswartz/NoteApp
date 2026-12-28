@@ -67,21 +67,35 @@ class AuthController(
 
     override fun clearError() = state.update { it.copy(error = null) }
 
+    override fun dismissSignedUp() = update { it.copy(signedUp = false) }
+
     override fun loadCoreSignIn(server: String) {
         val url = server.trim().ifEmpty { com.notivelo.app.data.DEFAULT_SERVER }
         scope.launch {
-            val name = try { withContext(io) { backend.coreSignInName(url) } } catch (e: BackendError) { null }
-            update { it.copy(coreName = name) }
+            val info = try { withContext(io) { backend.coreSignInInfo(url) } } catch (e: BackendError) { com.notivelo.app.data.CoreSignInInfo() }
+            update { it.copy(coreName = info.name, passwords = info.passwords, coreSignUp = info.signUp) }
         }
     }
 
-    override fun startCoreSignIn(server: String, open: (String) -> Unit) {
+    override fun startCoreSignIn(server: String, open: (String) -> Unit) = startCore(server, signUp = false, open)
+
+    override fun startCoreSignUp(server: String, open: (String) -> Unit) = startCore(server, signUp = true, open)
+
+    /** The sign-up in the browser, for one more try through the sign-in page when the core refuses its sign-up page. */
+    private var signUpOpen: ((String) -> Unit)? = null
+
+    /** The sign-in in the browser was started from "Create account" (also on its one retry). */
+    private var signUpPending = false
+
+    private fun startCore(server: String, signUp: Boolean, open: (String) -> Unit, retry: Boolean = false) {
+        signUpOpen = if (signUp && !retry) open else null
+        signUpPending = signUp
         val url = server.trim().ifEmpty { com.notivelo.app.data.DEFAULT_SERVER }
         if (state.value.signingIn) return
         state.update { it.copy(error = null, server = url) }
         scope.launch {
             try {
-                open(withContext(io) { backend.beginCoreSignIn(url, CORE_REDIRECT_URI) })
+                open(withContext(io) { if (signUp) backend.beginCoreSignUp(url, CORE_REDIRECT_URI) else backend.beginCoreSignIn(url, CORE_REDIRECT_URI) })
             } catch (e: BackendError.Offline) {
                 state.update { it.copy(error = "Can't reach the server. Check your connection.") }
             } catch (e: BackendError) {
@@ -98,10 +112,21 @@ class AuthController(
             try {
                 val signedIn = withContext(io) { backend.finishCoreSignIn(url, callbackUrl) }
                 store.server = url
+                // A browser the core already knew continues as that account without the sign-up page: say who is signed in.
+                if (signUpPending) update { it.copy(signedUp = true) }
+                signUpPending = false
+                signUpOpen = null
                 enter(signedIn)
             } catch (e: BackendError.Offline) {
                 state.update { it.copy(signingIn = false, error = "Can't reach the server. Check your connection.") }
             } catch (e: BackendError) {
+                // The core refused its sign-up page: once more through its sign-in page (the core sends no `create` now).
+                val again = signUpOpen
+                if (again != null && (e as? BackendError.Other)?.code == "oidc_create_refused") {
+                    state.update { it.copy(signingIn = false, error = null) }
+                    startCore(url, signUp = true, again, retry = true)
+                    return@launch
+                }
                 // A cancelled sign-in ("Sign-in was cancelled.") or a refusal: say it on the sign-in screen.
                 state.update { it.copy(signingIn = false, error = e.message?.takeIf { m -> m.isNotBlank() } ?: "Sign-in didn't work. Try again.") }
             }

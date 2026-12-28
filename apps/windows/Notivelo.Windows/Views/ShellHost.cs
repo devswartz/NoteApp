@@ -87,10 +87,10 @@ internal sealed class ShellHost
     }
 
     /// <summary>A notice with an action button other than Undo (the missed-mention notice's Open); with <paramref name="second"/> a second, quieter one (the return toast's "Don't show again").</summary>
-    public void Toast(string text, string actionLabel, Action action, (string Label, Action Run)? second = null)
+    public void Toast(string text, string actionLabel, Action action, (string Label, Action Run)? second = null, TimeSpan? stay = null)
     {
         Microsoft.UI.Xaml.Media.Brush B(string k) => ThemeBrushes.Get(k, Overlay);
-        Overlay.Toast(text, B("Text"), B("BgElevated"), B("Border"), action, B("Accent"), actionLabel, second, B("TextMuted"));
+        Overlay.Toast(text, B("Text"), B("BgElevated"), B("Border"), action, B("Accent"), actionLabel, second, B("TextMuted"), stay is { } d ? System.Threading.Tasks.Task.Delay(d) : null);
     }
 
     /// <summary>The bell's inbox was opened (the missed-mention notice's marker moves to now).</summary>

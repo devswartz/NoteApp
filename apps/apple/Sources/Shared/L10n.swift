@@ -241,6 +241,18 @@ enum L10n {
     }
     static var lockTriesLeftOne: String { NSLocalizedString("lock.triesLeftOne", value: "1 try left before unlocking is paused for 15 minutes.", comment: "") }
     static var lockUnlock: String { NSLocalizedString("lock.unlock", value: "Unlock", comment: "") }
+    static var loginCoreBackToSignIn: String { NSLocalizedString("login.core.backToSignIn", value: "Back to sign in", comment: "") }
+    static var loginCoreCreateAccount: String { NSLocalizedString("login.core.createAccount", value: "Create account", comment: "") }
+    static var loginCoreInviteOnlyHint: String { NSLocalizedString("login.core.inviteOnlyHint", value: "New here? Sign-up is by invitation: open the invite link from your email.", comment: "") }
+    static func loginCoreRegisterButton(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("login.core.registerButton", value: "Create your %1$@", comment: ""), name.description)
+    }
+    static var loginCoreRegisterText: String { NSLocalizedString("login.core.registerText", value: "On the next page, choose “Create an account”. You’ll come back here signed in.", comment: "") }
+    static var loginCoreRegisterTextDirect: String { NSLocalizedString("login.core.registerTextDirect", value: "You’ll create your account on the next page and come back here signed in.", comment: "") }
+    static func loginSignedInAs(email: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("login.signedInAs", value: "Signed in as %1$@", comment: ""), email.description)
+    }
+    static var loginSignedInAsSignOut: String { NSLocalizedString("login.signedInAs.signOut", value: "Sign out", comment: "") }
     static var membersNoAccount: String { NSLocalizedString("members.noAccount", value: "No Notivelo account yet", comment: "") }
     static var membersPersonalNote: String { NSLocalizedString("members.personalNote", value: "This is your personal workspace, so it has no other members. Create a team workspace to work with others.", comment: "") }
     static var membersSignInAgain: String { NSLocalizedString("members.signInAgain", value: "Sign in again", comment: "") }

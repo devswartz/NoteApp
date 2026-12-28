@@ -31,6 +31,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Sign in (email + password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /auth/login`, refresh tokens (`/auth/refresh`) |
 | Create account (open sign-up) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/auth/register`; `/login?mode=register&email=…` prefill (web) |
+| Create account at the Notivelo account (first screen, accounts at the core only) | ● | ● | ● | ● | ● | ● | secondary "Create account" under "Sign in with …"; core `sign_in_options().core_signup` (off, direct, explain, invite) and `begin_core_sign_up` (`prompt=create` only while the server's `/auth/config` says `signupDirect` and the core lists it; not again after the core refused it); invite-only shows a sentence instead |
 | Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days; native Resend has a 60 s countdown (round 34) |
 | Forgot / reset password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | email link opens web `ResetPassword`; Android (b5-accounts): half, opens the web reset form in the browser (no core call for forgot) |
 | Sign-in kept securely | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ | mobile: secure storage plugin (Keychain/Keystore); desktop: system keychain (`secure.rs`); web: browser storage |

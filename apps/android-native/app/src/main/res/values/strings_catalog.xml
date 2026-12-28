@@ -169,6 +169,14 @@
     <string name="lock_triesLeft">%1$s tries left before unlocking is paused for 15 minutes.</string>
     <string name="lock_triesLeftOne" formatted="false">1 try left before unlocking is paused for 15 minutes.</string>
     <string name="lock_unlock" formatted="false">Unlock</string>
+    <string name="login_core_backToSignIn" formatted="false">Back to sign in</string>
+    <string name="login_core_createAccount" formatted="false">Create account</string>
+    <string name="login_core_inviteOnlyHint" formatted="false">New here? Sign-up is by invitation: open the invite link from your email.</string>
+    <string name="login_core_registerButton">Create your %1$s</string>
+    <string name="login_core_registerText" formatted="false">On the next page, choose “Create an account”. You’ll come back here signed in.</string>
+    <string name="login_core_registerTextDirect" formatted="false">You’ll create your account on the next page and come back here signed in.</string>
+    <string name="login_signedInAs">Signed in as %1$s</string>
+    <string name="login_signedInAs_signOut" formatted="false">Sign out</string>
     <string name="members_noAccount" formatted="false">No Notivelo account yet</string>
     <string name="members_personalNote" formatted="false">This is your personal workspace, so it has no other members. Create a team workspace to work with others.</string>
     <string name="members_signInAgain" formatted="false">Sign in again</string>

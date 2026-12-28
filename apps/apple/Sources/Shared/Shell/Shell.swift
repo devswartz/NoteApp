@@ -601,7 +601,12 @@ struct AppShell: View {
                 shell.inbox.refresh(session, list: false)
                 // Debug store screenshots (ShotArgs): no mention toast and no notification prompt over the shot.
                 if !ShotArgs.storeShots {
-                    MentionNotice.check(session, shell)
+                    // After "Create account": which account is signed in, with Sign out (the web's SignedInAsNotice).
+                    if session.takeSignedUpNotice(), let email = session.user?.email {
+                        shell.notice(L10n.loginSignedInAs(email: email), action: (label: L10n.loginSignedInAsSignOut, run: { session.signOut() }), secondary: nil)
+                    } else {
+                        MentionNotice.check(session, shell)
+                    }
                     AppBadge.askOnce()
                 }
                 session.registerPush()

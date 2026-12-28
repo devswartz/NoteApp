@@ -699,6 +699,14 @@ labels 13/500 over 40-high inputs (gap 6); "Forgot password?" accent 12.5/500 li
 large button (40 high, 15/500). Below: "New here? Create an account" (12.5, link accent 500); legal links
 "Privacy · Terms · Support" (12.5 muted).
 
+Accounts at the Notivelo account only (the server's `localPasswords: false`; web `Login.tsx` `view.kind === 'core'`):
+no form. The card has the full-width primary "Sign in with <name>" and, 10 below it, a full-width secondary
+"Create account" (same height and type). With `signupDirect` it opens the account's sign-up page; otherwise it opens
+"Create your account": the paragraph "On the next page, choose “Create an account”. You’ll come back here signed in."
+(muted), the primary "Create your <name>" and the link "Back to sign in". Sign-up by invitation (`signup: "invite"`):
+no second button, the sentence "New here? Sign-up is by invitation: open the invite link from your email." (12.5
+muted, centred). Strings: `login.core.*` in `apps/i18n/en.json`, the web's words.
+
 ### 4.14 Empty states
 
 | Where | Look and words | Screen |

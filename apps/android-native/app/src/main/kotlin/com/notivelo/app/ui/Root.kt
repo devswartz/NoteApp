@@ -91,6 +91,7 @@ fun NotiveloRoot(
                     onRegister = actions.auth::register, onClearError = actions.auth::clearError,
                     invited = state.invite != null, invitedEmail = state.invite?.email,
                     coreName = state.auth.coreName, onLoadCore = actions.auth::loadCoreSignIn, onCoreSignIn = actions.auth::startCoreSignIn,
+                    passwords = state.auth.passwords, coreSignUp = state.auth.coreSignUp, onCoreSignUp = actions.auth::startCoreSignUp,
                 )
             }
             Phase.SignedIn -> if (state.user?.emailVerified == false) {
@@ -123,6 +124,7 @@ fun NotiveloRoot(
         // The return toast (missed @mentions, and Catch up after a long time away; one toast, never two) takes the update toast's place while it shows (the update one is sticky and comes back after).
         val mention = state.account.inbox.mention
         if (state.phase == Phase.SignedIn && mention != null) com.notivelo.app.ui.notifications.MentionToast(mention, actions.account::openMention, actions.account::dismissMention, onNeverAgain = actions.account::catchUpToastOff, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (tablet) 72.dp else 132.dp))
+        else if (state.phase == Phase.SignedIn && state.auth.signedUp && state.user != null) SignedInAsToast(state.user?.email.orEmpty(), onSignOut = { actions.auth.dismissSignedUp(); actions.signOut() }, onClose = actions.auth::dismissSignedUp, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (tablet) 72.dp else 132.dp))
         else if (state.phase == Phase.SignedIn) UpdateToastHost(state.update, actions::dismissUpdate, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tablet) 72.dp else 132.dp))
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.JoinInviteDialog(state, actions)

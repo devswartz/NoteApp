@@ -203,6 +203,13 @@ public sealed partial class ShellView : UserControl
         Loaded += (_, _) => StartUpdateCheck();
         // after the sign-in import from the old Tauri app (SignInImport): its one-time hint
         Loaded += (_, _) => { if (_source is CoreNotesSource && AppSettings.ImportHintPending) { AppSettings.ImportHintPending = false; _host.Toast(SignInImport.Hint); } };
+        // after "Create account": which account is signed in, with Sign out (the web's SignedInAsNotice)
+        Loaded += (_, _) =>
+        {
+            if (AppSession.SignedUpAs is not { Length: > 0 } email || signOut is null) return;
+            AppSession.SignedUpAs = null;
+            _host!.Toast(Notivelo.Windows.Text.L10n.LoginSignedInAs(email), Notivelo.Windows.Text.L10n.LoginSignedInAsSignOut, () => SignOutDialog.Start(_host!.Overlay, _source.PrepareSignOut, signOut!), stay: TimeSpan.FromSeconds(20));
+        };
         // the one-time "Welcome to the new Notivelo" sheet (2.0), after the first layout so it sits over the loaded shell
         Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => WelcomeDialog.Offer(_host!));
         Unloaded += (_, _) => _offlineTimer.Stop();

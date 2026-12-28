@@ -48,6 +48,18 @@ import com.notivelo.core.WorkspacePeople
 const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
 /** What the app needs from the server, in the core's own record types. Blocking: call from `Dispatchers.IO`. */
+/** What "Create account" does on the first sign-in screen when accounts are made at the core (core `CoreSignup`). */
+enum class CoreSignUp { OFF, DIRECT, EXPLAIN, INVITE }
+
+/** What the sign-in screen offers for the Universal Core (core `SignInOptions`). */
+data class CoreSignInInfo(
+    /** "Sign in with <name>": null when the server doesn't advertise the core. */
+    val name: String? = null,
+    /** The email + password form (false once the server has switched to the core only). */
+    val passwords: Boolean = true,
+    val signUp: CoreSignUp = CoreSignUp.OFF,
+)
+
 interface Backend {
     /** A window's Back / Forward history (NavBack.kt): the core's where the core is loaded. */
     fun placeHistory(): PlaceHistory = NoPlaceHistory
@@ -74,9 +86,13 @@ interface Backend {
 
     /** "Sign in with <core>" (docs/design/core-auth-migration.md §6): the button's name when [server] advertises the Universal Core, else null. */
     fun coreSignInName(server: String): String? = null
+    /** The same with what the screen needs for "Create account" (web `coreSignupEntry`). */
+    fun coreSignInInfo(server: String): CoreSignInInfo = CoreSignInInfo(name = coreSignInName(server))
     /** Start a core sign-in: the URL to open in the browser (Custom Tabs). */
     fun beginCoreSignIn(server: String, redirectUri: String): String = throw BackendError.Other("Organisation sign-in is not available.")
     /** Finish it with the callback URL the browser sent back to the app. */
+    /** Start a core sign-up: the same, opening the core's sign-up page when the core offers one. */
+    fun beginCoreSignUp(server: String, redirectUri: String): String = beginCoreSignIn(server, redirectUri)
     fun finishCoreSignIn(server: String, callbackUrl: String): SignedIn = throw BackendError.Other("Organisation sign-in is not available.")
 
     /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
@@ -832,6 +848,24 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun beginCoreSignIn(server: String, redirectUri: String): String =
         call { core(server).beginCoreSignIn(redirectUri).authorizeUrl }
+
+    override fun coreSignInInfo(server: String): CoreSignInInfo =
+        try {
+            val o = core(server).signInOptions()
+            CoreSignInInfo(
+                name = o.coreName,
+                passwords = o.passwords,
+                signUp = when (o.coreSignup) {
+                    com.notivelo.core.CoreSignup.DIRECT -> CoreSignUp.DIRECT
+                    com.notivelo.core.CoreSignup.EXPLAIN -> CoreSignUp.EXPLAIN
+                    com.notivelo.core.CoreSignup.INVITE -> CoreSignUp.INVITE
+                    com.notivelo.core.CoreSignup.OFF -> CoreSignUp.OFF
+                },
+            )
+        } catch (e: CoreException) { CoreSignInInfo() }
+
+    override fun beginCoreSignUp(server: String, redirectUri: String): String =
+        call { core(server).beginCoreSignUp(redirectUri).authorizeUrl }
 
     override fun finishCoreSignIn(server: String, callbackUrl: String): SignedIn =
         call { core(server).finishCoreSignIn(callbackUrl) }

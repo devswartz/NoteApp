@@ -11,7 +11,7 @@ struct SignInScreen: View {
     @State var email = ""
     @State var password = ""
     /// "Create an account" (Login.tsx's register mode): a name as well, the server confirms the address by email.
-    @State var registerMode = false
+    @State var registerMode = SessionModel.signInLook && LookData.state == "sign-up-core"
     @State var name = ""
     let theme = Theme.shared
 
@@ -47,7 +47,9 @@ struct SignInScreen: View {
     }
 
     private func card(_ p: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Accounts are made at the core (AUTH_MODE=oidc): no password form, in either mode.
+        let coreOnly = session.coreSignInName != nil && !session.passwordsAllowed
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(PlatformColor(hex: 0x5B5BD6).color)
@@ -64,16 +66,44 @@ struct SignInScreen: View {
             if session.phase == .restoring {
                 Text("Signing in…").font(.web(14)).foregroundStyle(p.textMuted.color).padding(.vertical, 40)
             } else {
-                if let coreName = session.coreSignInName, !registerMode {
-                    coreButton(coreName, p).padding(.top, 24)
+                if let coreName = session.coreSignInName, coreOnly, registerMode {
+                    // "Create your account" (Login.tsx's register mode with the core): what happens next, then the core.
+                    Text(session.coreSignup == .direct ? L10n.loginCoreRegisterTextDirect : L10n.loginCoreRegisterText)
+                        .font(.web(13.5)).foregroundStyle(p.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                    coreButton(L10n.loginCoreRegisterButton(name: coreName), signUp: true, id: "core-create-account-go", p).padding(.top, 16)
+                    if let error = session.error {
+                        Text(error).font(.web(13)).foregroundStyle(p.danger.color).padding(.top, 12)
+                    }
+                    Button {
+                        registerMode = false
+                        session.error = nil
+                    } label: { Text(L10n.loginCoreBackToSignIn).font(.web(12.5, 500)).foregroundStyle(p.accent.color) }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 12)
+                        .accessibilityIdentifier("core-back-to-sign-in")
+                } else if let coreName = session.coreSignInName, !registerMode {
+                    coreButton(L10n.signInWithCore(name: coreName), signUp: false, id: "core-sign-in", p).padding(.top, 24)
                     if session.passwordsAllowed {
                         Text(L10n.signInOrPassword).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                             .frame(maxWidth: .infinity).padding(.top, 12)
-                    } else if let error = session.error {
-                        Text(error).font(.web(13)).foregroundStyle(p.danger.color).padding(.top, 12)
+                    } else {
+                        // New here: an obvious "Create account" beside "Sign in" (the password form has its own link).
+                        if session.coreSignup == .direct || session.coreSignup == .explain {
+                            createAccountButton(p).padding(.top, 8)
+                        } else if session.coreSignup == .invite {
+                            Text(L10n.loginCoreInviteOnlyHint).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity).padding(.top, 12)
+                                .accessibilityIdentifier("core-invite-hint")
+                        }
+                        if let error = session.error {
+                            Text(error).font(.web(13)).foregroundStyle(p.danger.color).padding(.top, 12)
+                        }
                     }
                 }
-                if session.passwordsAllowed || registerMode {
+                if !coreOnly {
                 VStack(alignment: .leading, spacing: 14) {
                     if registerMode {
                         field("Name", p) {
@@ -169,25 +199,48 @@ struct SignInScreen: View {
     }
 
     /// "Sign in with <core>": shown only when the server advertises the Universal Core (SessionModel.coreSignInName).
-    private func coreButton(_ name: String, _ p: Palette) -> some View {
-        Button {
-            Task {
-                guard !session.busy, let url = await session.beginCoreSignIn() else { return }
-                do {
-                    let callback = try await webAuth.authenticate(using: url, callbackURLScheme: SessionModel.coreCallbackScheme, preferredBrowserSession: .shared)
-                    session.finishCoreSignIn(callback: callback)
-                } catch {
-                    // Cancelled by the person (or the sheet couldn't open): stay on the sign-in screen.
-                }
-            }
-        } label: {
-            Text(L10n.signInWithCore(name: name)).font(.web(15, 500)).foregroundStyle(.white)
+    /// `signUp`: the same sign-in, opened on the core's sign-up page when the core supports that.
+    private func coreButton(_ label: String, signUp: Bool, id: String, _ p: Palette) -> some View {
+        Button { startCore(signUp: signUp) } label: {
+            Text(label).font(.web(15, 500)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 40)
                 .background(p.accentSolid.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(PressStyle(radius: 8, pressed: Color.black.opacity(0.1)))
         .disabled(session.busy)
-        .accessibilityIdentifier("core-sign-in")
+        .accessibilityIdentifier(id)
+    }
+
+    /// "Create account" under "Sign in with <core>" (the web's secondary button): straight to the core's sign-up page
+    /// when the server says it can open there, else the view that says what to choose on the next page.
+    private func createAccountButton(_ p: Palette) -> some View {
+        Button {
+            session.error = nil
+            if session.coreSignup == .direct { startCore(signUp: true) } else { registerMode = true }
+        } label: {
+            Text(L10n.loginCoreCreateAccount).font(.web(15, 500)).foregroundStyle(p.text.color)
+                .frame(maxWidth: .infinity).frame(height: 40)
+                .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
+        }
+        .buttonStyle(PressStyle(radius: 8, pressed: Color.black.opacity(0.05)))
+        .disabled(session.busy)
+        .accessibilityIdentifier("core-create-account")
+    }
+
+    private func startCore(signUp: Bool, retried: Bool = false) {
+        Task {
+            guard !session.busy, let url = await session.beginCoreSignIn(signUp: signUp) else { return }
+            do {
+                let callback = try await webAuth.authenticate(using: url, callbackURLScheme: SessionModel.coreCallbackScheme, preferredBrowserSession: .shared)
+                session.finishCoreSignIn(callback: callback) { ok in
+                    // The sign-up page was refused: once more, through the sign-in page (never a second time).
+                    if !ok, signUp, !retried, session.coreCreateRefused { startCore(signUp: true, retried: true) }
+                }
+            } catch {
+                // Cancelled by the person (or the sheet couldn't open): stay on the sign-in screen.
+            }
+        }
     }
 
     private func field<F: View>(_ label: String, _ p: Palette, @ViewBuilder _ input: () -> F) -> some View {
