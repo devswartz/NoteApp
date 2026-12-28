@@ -14,9 +14,18 @@ public sealed record InboxPage(IReadOnlyList<InboxItem> Items, int Unread, strin
 /// <summary>What the page bar says about saving: Saved, Saving (edits not yet confirmed), Offline, Offline with edits kept on the device.</summary>
 public enum SaveState { Saved, Saving, Offline, OfflineKept }
 
-/// <summary>What deleting the account would do (the server's preview).</summary>
+/// <summary>What deleting the account would do (the server's preview). Confirm: the server's deleteConfirm ("password", "reauth", "shared"; null from older servers = password).
+/// SharedUrl: for "shared", the server's page for deleting the whole shared account, as it sent it. Provider: what the server calls the shared account.
+/// Deleted: the workspaces deleted for everyone (others are in them, or an older server didn't say). DeletedAlone: those nobody else is in. Closing: shared only, the team
+/// workspaces closed when the account is deleted. Blocked: shared only, the organisations the deletion is refused for.</summary>
 public sealed record DeletionPreviewInfo(
-    IReadOnlyList<string> Deleted, IReadOnlyList<(string Name, string NewOwner)> Transferred, IReadOnlyList<string> SharedOwnership, IReadOnlyList<string> Left, int PrivateNotebooks);
+    IReadOnlyList<string> Deleted, IReadOnlyList<(string Name, string NewOwner)> Transferred, IReadOnlyList<string> SharedOwnership, IReadOnlyList<string> Left, int PrivateNotebooks,
+    string? Confirm = null, string? SharedUrl = null, string? Provider = null,
+    IReadOnlyList<string>? DeletedAlone = null, IReadOnlyList<string>? Closing = null, IReadOnlyList<string>? Blocked = null);
+
+/// <summary>How "Delete account" is confirmed. Password: here, with the password. Shared: the account is on the shared login and is deleted as a whole on the sign-in service's
+/// page, opened in the system browser. SharedUnavailable: shared, but the server sent no address that can be opened; the dialog says so. A shared account never gets the password form.</summary>
+public enum DeleteStep { Password, Shared, SharedUnavailable }
 
 public static class AuditRules
 {
@@ -108,6 +117,20 @@ public static class AuditRules
         if (p.PrivateNotebooks > 0) l.Add($"{p.PrivateNotebooks} private notebook{(p.PrivateNotebooks == 1 ? "" : "s")} and everything in {(p.PrivateNotebooks == 1 ? "it" : "them")} will be deleted.");
         return l;
     }
+
+    /// <summary>Workspace names as the web lists them: “A”, “B”. Empty for none.</summary>
+    public static string Names(IReadOnlyList<string>? names) => names is null ? "" : string.Join(", ", names.Select(n => $"“{n}”"));
+
+    /// <summary>The server's error code when deleting is refused because the account is on the shared login (409).</summary>
+    public const string DeleteAtCore = "delete_at_core";
+
+    /// <summary>Password, the shared account's page, or shared without a usable address.</summary>
+    public static DeleteStep DeletionStep(DeletionPreviewInfo p) => p.Confirm != "shared" ? DeleteStep.Password : SharedDeleteUri(p) is null ? DeleteStep.SharedUnavailable : DeleteStep.Shared;
+
+    /// <summary>The page to open for a shared account: the server's address unchanged, only when it is an absolute https address. The app never builds it.</summary>
+    public static Uri? SharedDeleteUri(DeletionPreviewInfo p) =>
+        p.Confirm == "shared" && p.SharedUrl is { Length: > 8 } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+        && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.Host.Length > 0 ? u : null;
 
     /// <summary>The share link's address, shown in full and copied as is.</summary>
     public static bool LooksLikeLink(string? url) => url is { Length: > 8 } && (url.StartsWith("https://", StringComparison.Ordinal) || url.StartsWith("http://", StringComparison.Ordinal));

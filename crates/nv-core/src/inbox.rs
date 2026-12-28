@@ -51,6 +51,11 @@ pub struct PageShareLink {
 pub struct DeletionWorkspace {
     pub id: String,
     pub name: String,
+    /// Only in `deleted_workspaces`: `Some(false)` when nobody else is in the workspace (it is
+    /// deleted with the account); otherwise, and from older servers (none), it is deleted for
+    /// everyone.
+    #[uniffi(default = None)]
+    pub has_others: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -72,6 +77,29 @@ pub struct AccountDeletionPreview {
     pub left_workspaces: Vec<DeletionWorkspace>,
     /// Private notebooks the user created, deleted with everything in them.
     pub private_notebooks: u32,
+    /// How the deletion is confirmed, from the server: `password`, `reauth` or `shared`; none
+    /// from older servers (= password). `shared`: the account is on the shared login and is
+    /// deleted as a whole, in every app that uses it, on the sign-in service's page. Show no
+    /// password field then, and never fall back to it.
+    #[uniffi(default = None)]
+    pub delete_confirm: Option<String>,
+    /// `shared` only: the page to open in the system browser, exactly as the server sent it.
+    /// None when the server sent none or one that isn't a plain https address: say so, and
+    /// never build the address in the app.
+    #[uniffi(default = None)]
+    pub shared_delete_url: Option<String>,
+    /// `shared` only: what the server calls the shared account (`oidc.name` of GET
+    /// /auth/config, as the web shows it); none when it couldn't be read.
+    #[uniffi(default = None)]
+    pub shared_provider: Option<String>,
+    /// `shared`: the team workspaces the deletion is refused for (the user is the only owner of
+    /// their organisation and others are in it). Empty from older servers.
+    #[uniffi(default = [])]
+    pub blocked_workspaces: Vec<DeletionWorkspace>,
+    /// `shared` only: team workspaces the user is alone in; they are closed when the account is
+    /// deleted. Empty from older servers.
+    #[uniffi(default = [])]
+    pub closing_workspaces: Vec<DeletionWorkspace>,
 }
 
 fn notification(n: api::AppNotification) -> AppNotification {
@@ -102,6 +130,7 @@ fn ws(w: api::WorkspaceRef) -> DeletionWorkspace {
     DeletionWorkspace {
         id: w.id,
         name: w.name,
+        has_others: None,
     }
 }
 
@@ -184,8 +213,32 @@ impl Core {
     /// What deleting the account would do to the user's workspaces and private notebooks.
     pub fn account_deletion_preview(&self) -> Result<AccountDeletionPreview, CoreError> {
         let p = self.api.account_deletion_preview()?;
+        let shared_delete_url = p.usable_shared_delete_url().map(String::from);
+        let shared_provider = if p.is_shared() {
+            self.api
+                .auth_config()
+                .ok()
+                .and_then(|c| c.oidc)
+                .map(|o| o.name.trim().to_string())
+                .filter(|n| !n.is_empty())
+        } else {
+            None
+        };
         Ok(AccountDeletionPreview {
-            deleted_workspaces: p.deleted_workspaces.into_iter().map(ws).collect(),
+            delete_confirm: p.delete_confirm.clone(),
+            shared_delete_url,
+            shared_provider,
+            blocked_workspaces: p.blocked_workspaces.into_iter().map(ws).collect(),
+            closing_workspaces: p.closing_workspaces.into_iter().map(ws).collect(),
+            deleted_workspaces: p
+                .deleted_workspaces
+                .into_iter()
+                .map(|w| DeletionWorkspace {
+                    id: w.id,
+                    name: w.name,
+                    has_others: w.has_others,
+                })
+                .collect(),
             transferred_workspaces: p
                 .transferred_workspaces
                 .into_iter()
@@ -204,7 +257,9 @@ impl Core {
     /// Delete the account for good, after re-entering the password. On success this signs out
     /// like `sign_out` (tokens dropped, on-device store cleared), but keeps no unsent changes: the
     /// app returns to its sign-in screen. A wrong password is `CoreError::Server` status 401, code
-    /// `wrong_password`, and nothing changes (stay signed in). Rate limited (429).
+    /// `wrong_password`, and nothing changes (stay signed in). Rate limited (429). An account on
+    /// the shared login is refused with status 409, code `delete_at_core`: nothing changes; read
+    /// `account_deletion_preview` again and offer its `shared_delete_url` instead.
     pub fn delete_account(&self, password: String) -> Result<(), CoreError> {
         self.api.delete_account(&password)?;
         self.end_session(false);

@@ -121,27 +121,40 @@ class AccountController(
         update { it.copy(export = ExportState()) }
     }
 
-    override fun openDeleteAccount() {
-        update { it.copy(deletion = DeletionState(open = true)) }
+    override fun loadDeletionPreview() {
         run("Could not load what deleting would do.", { backend.accountDeletionPreview() }, onError = { }) { p ->
-            update { a -> if (a.deletion.open) a.copy(deletion = a.deletion.copy(preview = p)) else a }
+            update { a -> a.copy(deletion = a.deletion.copy(preview = p, shared = a.deletion.shared || p.deleteConfirm == "shared")) }
+        }
+    }
+
+    override fun openDeleteAccount() {
+        // What is known about a shared account stays (the card shows it); a password account starts fresh, as before.
+        update { it.copy(deletion = if (it.deletion.step.isShared) it.deletion.copy(open = true, busy = false, error = null) else DeletionState(open = true)) }
+        run("Could not load what deleting would do.", { backend.accountDeletionPreview() }, onError = { }) { p ->
+            update { a -> if (a.deletion.open) a.copy(deletion = a.deletion.copy(preview = p, shared = a.deletion.shared || p.deleteConfirm == "shared")) else a }
         }
     }
 
     override fun closeDeleteAccount() {
         if (state.value.account.deletion.busy) return
-        update { it.copy(deletion = DeletionState()) }
+        update { it.copy(deletion = if (it.deletion.step.isShared) it.deletion.copy(open = false, busy = false, error = null) else DeletionState()) }
     }
 
     override fun deleteAccount(password: String) {
-        if (password.isEmpty() || state.value.account.deletion.busy) return
+        // An account on the shared login is deleted on its own page, never from here.
+        if (password.isEmpty() || state.value.account.deletion.busy || state.value.account.deletion.step.isShared) return
         update { it.copy(deletion = it.deletion.copy(busy = true, error = null)) }
         run(
             "Could not delete the account.",
             { backend.deleteAccount(password) },
             onError = { e ->
                 if (e is BackendError.SignedOut) onSignedOut()
-                else update { it.copy(deletion = it.deletion.copy(busy = false, error = messageOf(e, "Could not delete the account."))) }
+                else if (e is BackendError.Other && e.code == DeletionRules.DELETE_AT_CORE) {
+                    // The account is on the shared login after all: nothing was deleted. No password form from here on;
+                    // read the preview again for the page to open.
+                    update { it.copy(deletion = it.deletion.copy(busy = false, error = null, shared = true)) }
+                    loadDeletionPreview()
+                } else update { it.copy(deletion = it.deletion.copy(busy = false, error = messageOf(e, "Could not delete the account."))) }
             },
         ) {
             // The core has signed out; the app returns to its sign-in screen.
