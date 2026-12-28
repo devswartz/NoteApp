@@ -58,4 +58,18 @@ final class CaretFollowTests: XCTestCase {
         XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: buy + 0.5), 3)
         XCTAssertEqual(TitleCaret.offset(in: "", attributes: attrs, x: 40), 0)
     }
+
+    /// A title too long for its row is drawn cut short with "…": a click on the "…" puts the caret at the title's end.
+    func testTitleCaretOnTheEllipsisOfACutTitleGoesToTheEnd() {
+        let attrs: [NSAttributedString.Key: Any] = [.font: PlatformFont.systemFont(ofSize: 16)]
+        let title = "Review the launch checklist"
+        let length = (title as NSString).length
+        let full = NSAttributedString(string: title, attributes: attrs).size().width
+        let shown = full - 12
+        XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: shown - 3, shown: shown), length, "on the ellipsis")
+        XCTAssertLessThan(TitleCaret.offset(in: title, attributes: attrs, x: shown - 3), length, "no shown width: the letter under the click")
+        let review = NSAttributedString(string: "Review", attributes: attrs).size().width
+        XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: review + 0.5, shown: shown), 6, "left of the ellipsis: where clicked")
+        XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: review + 0.5, shown: full + 40), 6, "a title that fits: where clicked")
+    }
 }

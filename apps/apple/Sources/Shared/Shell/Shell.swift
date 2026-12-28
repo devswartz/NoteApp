@@ -245,7 +245,7 @@ final class Shell {
             if state == "search" { searchOpen = true; searchQuery = "plan" }
             if state == "workspace-settings" { route = .settings; settingsSection = "workspace"; settingsWorkspace = true }
             if state == "teams-settings" { route = .settings; settingsSection = "teams"; settingsWorkspace = true }
-            if state == "delete-account" { route = .settings; settingsSection = "profile" }
+            if state == "delete-account" || state == "delete-account-shared" { route = .settings; settingsSection = "profile" }
             if state.hasPrefix("settings-") { route = .settings; settingsSection = String(state.dropFirst("settings-".count)) }
             if state == "catchup-settings" { route = .settings; settingsSection = "notifications" }
             if state == "task-detail" { route = .tasks(.my); taskDetailId = "t-review" }
@@ -759,7 +759,7 @@ struct AppShell: View {
         if state == "quick-add" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.openQuickAdd(session) } }
         // The sharing dialog with the public link on, and the delete-account sheet with a preview (corpus mode has no server).
         if state == "share-link" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .sharePage(corpus) } }
-        if state == "delete-account" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .deleteAccount } }
+        if state == "delete-account" || state == "delete-account-shared" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .deleteAccount } }
         // The Trash with demo pages, sections and tasks (TrashCard reads LookData.trashEntries / trashedTasks).
         if state == "trash" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .trash } }
         if state == "feedback" {

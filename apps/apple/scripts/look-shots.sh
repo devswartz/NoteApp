@@ -45,7 +45,7 @@ shoot() {
   [ "$theme" != light ] && name="$theme-$state"
   [ -z "$signedout" ] && args+=(-previewSignedIn YES)
   [ "$land" = 1 ] && args+=(-lookLandscape YES)
-  case "$state" in edit-*|menu-*|ribbon-menu-*|slash-menu|*-drawer|dialog-*|inline-rename|inbox|share-link|delete-account|feedback|trashed-page|presence|templates|box-selected|picks|block-drop|code-language|catchup*) wait=7 ;; esac
+  case "$state" in edit-*|menu-*|ribbon-menu-*|slash-menu|*-drawer|dialog-*|inline-rename|inbox|share-link|delete-account|delete-account-shared|feedback|trashed-page|presence|templates|box-selected|picks|block-drop|code-language|catchup*) wait=7 ;; esac
   mkdir -p "$OUT/native/$vp"
   xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1 || true
   if ! xcrun simctl launch "$udid" "$BUNDLE" "${args[@]}" > /dev/null; then

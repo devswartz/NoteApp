@@ -28,6 +28,21 @@
     <string name="accessRequest_withdraw" formatted="false">Withdraw</string>
     <string name="accessRequest_withdrawRequest" formatted="false">Withdraw request</string>
     <string name="accessRequest_withdrawn" formatted="false">Request withdrawn</string>
+    <string name="account_delete_dialogShared">This deletes your %1$s in every app that uses it, not only %2$s, with everything listed on this page. You now leave %2$s for your %1$s page; nothing is deleted until you confirm there.</string>
+    <string name="account_delete_dialogTitleShared" formatted="false">Delete your whole account?</string>
+    <string name="account_delete_introShared">You sign in to %1$s with your %2$s, the same account you use for other apps we run. Deleting it deletes the whole account, in every app that uses it, not only %1$s. After 30 days this can’t be undone, and we can’t recover it for you.</string>
+    <string name="account_delete_sharedButton">Continue to your %1$s</string>
+    <string name="account_delete_sharedHowLabel" formatted="false">How:</string>
+    <string name="account_delete_sharedHowText">you leave this app for your %1$s page. There you sign in again and type DELETE. When you confirm, you are signed out everywhere. The account is deleted 30 days later; until then you can cancel with the link in the email you get.</string>
+    <string name="account_delete_sharedOwnerLabel" formatted="false">Refused:</string>
+    <string name="account_delete_sharedOwnerNames">Right now that is: %1$s.</string>
+    <string name="account_delete_sharedOwnerText" formatted="false">while you are the only owner of an organisation that other people still use. Make someone else an owner first.</string>
+    <string name="account_delete_sharedProvider" formatted="false">Notivelo account</string>
+    <string name="account_delete_sharedUnavailable">This account can only be deleted on your %1$s page, and the address of that page couldn’t be loaded. Nothing was deleted. Try again later, or delete the account in %2$s on the web.</string>
+    <string name="account_delete_wsClosingLabel" formatted="false">Workspaces closed when your account is deleted</string>
+    <string name="account_delete_wsClosingText">(nobody else is in them): %1$s.</string>
+    <string name="account_delete_wsDeletedAloneLabel" formatted="false">Workspaces deleted with your account</string>
+    <string name="account_delete_wsDeletedAloneText">(nobody else is in them): %1$s.</string>
     <string name="android_tasks_pickWorkspaces" formatted="false">Pick workspaces</string>
     <string name="android_tasks_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces.</string>
     <string name="android_tasks_shareIn">Share in %1$s</string>

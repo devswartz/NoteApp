@@ -1071,6 +1071,18 @@ pub struct WorkspaceRef {
     pub name: String,
 }
 
+/// A workspace that is deleted with the account. `has_others`: other people are in it, so it is
+/// deleted for everyone; `Some(false)` when it is the account's alone. Absent from older servers,
+/// which is read as "for everyone", as the web does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedWorkspace {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub has_others: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferredWorkspace {
@@ -1085,7 +1097,7 @@ pub struct TransferredWorkspace {
 #[serde(rename_all = "camelCase")]
 pub struct AccountDeletionPreview {
     #[serde(default)]
-    pub deleted_workspaces: Vec<WorkspaceRef>,
+    pub deleted_workspaces: Vec<DeletedWorkspace>,
     #[serde(default)]
     pub transferred_workspaces: Vec<TransferredWorkspace>,
     #[serde(default)]
@@ -1094,6 +1106,68 @@ pub struct AccountDeletionPreview {
     pub left_workspaces: Vec<WorkspaceRef>,
     #[serde(default)]
     pub private_notebooks: u64,
+    /// How the deletion is confirmed: `password`, `reauth` or `shared`. Absent from older servers
+    /// (= password). `shared`: the account is on the shared login and is deleted as a whole, in
+    /// every app that uses it, on the sign-in service's page (`shared_delete_url`); DELETE
+    /// /auth/account answers 409 `delete_at_core`.
+    #[serde(default)]
+    pub delete_confirm: Option<String>,
+    /// `shared` only: the sign-in service's "delete your account" page, as the server sends it.
+    #[serde(default)]
+    pub shared_delete_url: Option<String>,
+    /// `shared`: always sent; the team workspaces the sign-in service refuses the deletion for
+    /// (the user is their organisation's only owner and others are in it). Absent from older
+    /// servers.
+    #[serde(default)]
+    pub blocked_workspaces: Vec<WorkspaceRef>,
+    /// `shared` only: team workspaces of an organisation the user is alone in. They are not
+    /// deleted with the account: the organisation is closed when the account is deleted.
+    #[serde(default)]
+    pub closing_workspaces: Vec<WorkspaceRef>,
+}
+
+/// The code of "this account is deleted as a whole at the sign-in service" (409 from DELETE
+/// /auth/account).
+pub const DELETE_AT_CORE: &str = "delete_at_core";
+
+impl AccountDeletionPreview {
+    /// The account is deleted at the sign-in service, never here (`deleteConfirm: "shared"`).
+    pub fn is_shared(&self) -> bool {
+        self.delete_confirm.as_deref() == Some("shared")
+    }
+
+    /// The server's `sharedDeleteUrl`, unchanged, when the account is shared and the address is
+    /// one the apps may open in the browser: absolute https with a host, no spaces or control
+    /// characters, no user info, at most 4000 characters. Anything else is none: the apps then
+    /// say so and never build the address themselves.
+    pub fn usable_shared_delete_url(&self) -> Option<&str> {
+        if !self.is_shared() {
+            return None;
+        }
+        let url = self.shared_delete_url.as_deref()?;
+        let rest = url
+            .get(..8)
+            .filter(|p| p.eq_ignore_ascii_case("https://"))
+            .map(|_| &url[8..])?;
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = authority.rsplit_once(':').map_or(authority, |(h, port)| {
+            if port.chars().all(|c| c.is_ascii_digit()) {
+                h
+            } else {
+                authority
+            }
+        });
+        let plain = url.len() <= 4000
+            && !url
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || c == '\\');
+        let host_ok = !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+            && host.chars().any(|c| c.is_ascii_alphanumeric());
+        (plain && host_ok).then_some(url)
+    }
 }
 
 /// Where a template is offered (`TemplateMeta.sections`).

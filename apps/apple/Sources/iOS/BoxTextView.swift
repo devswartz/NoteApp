@@ -841,7 +841,7 @@ final class BoxTextView: UIView, UITextInput {
         // The caret goes where the title was tapped (one tap, as in the box's text), else at the title's end.
         if focusing || titleTapX != nil {
             let length = ((field.text ?? "") as NSString).length
-            let at = titleTapX.map { TitleCaret.offset(in: field.text ?? "", attributes: [.font: WebType.ui(16)], x: $0 - (inset.left + t.x)) } ?? length
+            let at = titleTapX.map { TitleCaret.offset(in: field.text ?? "", attributes: [.font: WebType.ui(16)], x: $0 - (inset.left + t.x), shown: t.width) } ?? length
             if let p = field.position(from: field.beginningOfDocument, offset: min(at, length)) {
                 field.selectedTextRange = field.textRange(from: p, to: p)
             }

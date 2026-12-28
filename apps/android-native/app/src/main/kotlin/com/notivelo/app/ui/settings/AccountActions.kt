@@ -16,6 +16,8 @@ interface AccountActions {
     fun clearExport() {}
 
     /** Delete account: the confirm dialog with what would happen, and the call with the password. */
+    /** Reads what deleting would do, for the Delete account card (it says so when the account is on the shared login). */
+    fun loadDeletionPreview() {}
     fun openDeleteAccount() {}
     fun closeDeleteAccount() {}
     fun deleteAccount(password: String) {}
