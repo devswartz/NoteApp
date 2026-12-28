@@ -6,7 +6,8 @@ The account already has a "Projects" notebook with sample pages and tasks.
 - Notes: open Projects > Planning > Kickoff meeting or Project brief.
 - Tasks: open Tasks (bottom bar on iPhone, sidebar on iPad and Mac) for Today and Upcoming.
 - Sharing: open Project brief and choose Share at the top of the page.
-- Account deletion: Settings > Profile > Delete account. It permanently deletes the account and its data, so please don't complete it on this demo account.
+- Create account: the first screen has Create account next to Sign in. It opens Notivelo's own sign-up page (same company). Please use the demo account instead of creating one.
+- Account deletion: Settings > Profile > Delete account. It opens the Notivelo account page outside the app (same company), where the user signs in again and confirms. The account and its data are deleted after 30 days, and the user can cancel during that time with the link in the confirmation email. Please don't complete it on this demo account.
 
 On Mac the same features are in the sidebar and the menu bar.
 
