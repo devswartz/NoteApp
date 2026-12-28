@@ -726,6 +726,11 @@ textarea.feedback-text:where(:not(.suite-module, .suite-module *)) { height: aut
 /* A lone primary action in an auth card (Verify email, Reset password, …) matches: full width, spaced. */
 .auth-card > .btn { width: 100%; margin-top: var(--space-4); }
 .auth-card > .form-error { margin-top: var(--space-3); }
+/* The core's actions (sign in, create account, reset) are full width with the same gap wherever they sit in the card:
+   on the register and reset pages they are inside a wrapper, where the rule above doesn't reach. */
+.auth-card .auth-core { width: 100%; margin-top: var(--space-4); }
+.auth-card > .auth-core + .auth-core { margin-top: var(--space-2); }
+.auth-card p + .auth-core { margin-top: var(--space-2); }
 .auth-logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
 .form-error { color: var(--danger); background: var(--danger-soft); padding: 8px 10px; border-radius: var(--radius); font-size: 13px; }
 /* AI connector consent (src/pages/OAuthConsent.tsx). */
