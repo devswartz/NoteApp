@@ -631,7 +631,11 @@ enum Driver {
         app.launchEnvironment["TZ"] = "UTC"
         app.launch()
         w.app = app
+        // No picture on the Mac: there XCUITest reads that part of the SCREEN, so another app's window over ours would be in it
+        // (and the artifacts are public). scripts/ci/no-screen-capture.sh keeps it that way.
+        #if !os(macOS)
         w.screenshot = { app.screenshot() }
+        #endif
         w.close = { app.terminate() }
         let readout = element(app, "bdd-page-state")
         guard readout.waitForExistence(timeout: 60) else {

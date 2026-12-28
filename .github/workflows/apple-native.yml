@@ -106,6 +106,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before anything runs on this Mac: no step, script or test here may capture its screen (public artifacts).
+      - name: No screen capture
+        run: bash scripts/ci/no-screen-capture.sh
+
       # Offline, no secrets: the certificate script parses, and without its inputs it does nothing (fail closed).
       - name: Certificate script check
         env:
@@ -232,28 +236,40 @@ jobs:
           bash ../../scripts/check-universal.sh "$APP"
 
       # Optional: "[macshot a,b]" in the head commit message launches the Debug Mac app in corpus mode in those look states
-      # (-lookState) and screenshots the screen (artifact mac-look-shots). A few seconds each; no other step depends on it.
+      # (-lookState) and the APP writes a picture of its own windows (-NVSnapshot, ShotArgs.swift; artifact mac-look-shots).
+      # The Mac's screen is never captured: other apps are open on this Mac and the artifact is public
+      # (scripts/ci/no-screen-capture.sh, run at the top of this job). A state without a picture fails the step; there is
+      # no fallback. About 15 s each.
       - name: Mac look shots on request
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[macshot ')
-        continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 10
         env:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           STATES="$(printf '%s' "$MSG" | sed -n 's/.*\[macshot \([^]]*\)\].*/\1/p' | head -n 1 | tr ',' ' ')"
           APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
           BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
-          OUT="$RUNNER_TEMP/mac-look-shots"; mkdir -p "$OUT"
+          OUT="$RUNNER_TEMP/mac-look-shots"; rm -rf "$OUT"; mkdir -p "$OUT"
+          fail=0
           for state in $STATES; do
-            "$BIN" -previewSignedIn YES -theme light -lookState "$state" > "$OUT/$state.log" 2>&1 &
+            case "$state" in *[!a-z0-9-]*) echo "::error::not a look state name: $state"; fail=1; continue ;; esac
+            "$BIN" -previewSignedIn YES -theme light -lookState "$state" -NVSnapshot "$OUT/$state.png" -NVSnapshotDelay 8 \
+              -ApplePersistenceIgnoreState YES > "$OUT/$state.log" 2>&1 &
             pid=$!
-            sleep 12
-            screencapture -x "$OUT/$state.png" || echo "::warning::screencapture failed for $state"
-            kill "$pid" 2>/dev/null || true; sleep 1
+            # The app quits by itself once the picture is written (delay 8 s + 3 s).
+            for _ in $(seq 1 45); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+            if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; echo "::error::$state: the app wrote no picture within 45 s"; fail=1; fi
+            wait "$pid" 2>/dev/null || true
+            if [ -s "$OUT/$state.png" ]; then
+              tail -n 1 "$OUT/$state.log"
+            else
+              rm -f "$OUT/$state.png"; echo "::error::$state: no picture (the screen is never captured instead)"; tail -n 5 "$OUT/$state.log" || true; fail=1
+            fi
           done
           ls -l "$OUT"
+          exit "$fail"
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[macshot ')
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[macshot ')
         with:
           name: mac-look-shots
           path: ${{ runner.temp }}/mac-look-shots/

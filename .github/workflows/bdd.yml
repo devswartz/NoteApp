@@ -349,6 +349,10 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ env.NATIVE_REF }}
+      # Before anything runs on this Mac: no step, script or test may capture its screen (public artifacts). A ref from before
+      # the guard has no script; its failure pictures stay in the result bundle, which is never uploaded (below).
+      - name: No screen capture
+        run: if [ -f scripts/ci/no-screen-capture.sh ]; then bash scripts/ci/no-screen-capture.sh; else echo "no guard on this ref"; fi
       - name: Scenarios and BDD kit (features_ref) into .bdd/
         uses: actions/checkout@v4
         with:
@@ -432,6 +436,11 @@ jobs:
           fi
           [ -d "$BDD_OUT/mac.xcresult" ] || { echo "::error::no Mac result bundle"; exit 1; }
           node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/mac.xcresult" --out "$BDD_OUT/mac/junit.xml"
+      # The result bundle is never uploaded: on a Mac, XCUITest's automatic failure pictures are of the whole SCREEN (other apps
+      # are open on this Mac, and artifacts are public). The junit file and the logs carry the results.
+      - name: Drop the Mac result bundle
+        if: always()
+        run: rm -rf "$BDD_OUT/mac.xcresult"
       - name: Note a Mac setup failure
         if: ${{ failure() }}
         run: |

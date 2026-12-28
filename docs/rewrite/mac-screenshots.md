@@ -1,7 +1,12 @@
 # Screenshots of the real Mac app
 
 How to install the native Mac app (`apps/apple`, scheme `NotiveloMac`) on a Mac (the homelab Intel Mac, macOS 15), open a
-page offline and take a screenshot with `screencapture`.
+page offline and take a screenshot.
+
+**CI never captures the Mac's screen.** Other apps are open on the CI Mac and this repository's artifacts are public, so a
+picture of the screen can show something private. In CI the app writes a picture of its own windows instead
+(`-NVSnapshot`, below), and `scripts/ci/no-screen-capture.sh` fails the build when a workflow, script or test would read
+the screen. `screencapture` in the example below is only for a person at their own Mac, who can see what is on it.
 
 ## The artifact
 
@@ -33,6 +38,7 @@ behaves as usual without them. No Accessibility permission is needed.
 | `-NVWindowSize WxH` | Main window **content** size in points, e.g. `1280x800`, placed at the top left of the screen's usable area. Minimum is the app's own 960x600. |
 | `-NVOpenURL <url>` | Opens that `notivelo://` link once the app is up (the same path as `open notivelo://…`). In sample mode only sample pages open (see below). |
 | `-NVRuleLines lines\|grid\|none` | Forces the page background: ruled lines, grid, or plain. |
+| `-NVSnapshot <file.png>` | **Debug builds with sample data only** (`-NVSampleData YES` / `-previewSignedIn YES`, or the store run's loopback demo server). After `-NVSnapshotDelay` seconds (default 14) plus 3, the app draws its main window at 2x into the file, then its own other visible windows over it (a sheet, a dialog, a panel), and quits. Only the app's own windows (`NSApp.windows`): a system window from another process (the Photos picker, an open or save panel, the share sheet) is **not in the picture**. A Release build, or a real signed-in session, refuses at launch (exit status 2); a picture that cannot be written is exit status 3. There is no fallback to the screen. |
 
 `-lookState <state>` and `-theme light|dark` (existing, see `docs/rewrite/LOOK.md`) work too, e.g. `-theme dark`.
 

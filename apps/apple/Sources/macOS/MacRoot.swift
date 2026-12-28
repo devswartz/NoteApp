@@ -80,7 +80,8 @@ struct WindowChrome: NSViewRepresentable {
             let area = screen.visibleFrame
             window.setFrameOrigin(NSPoint(x: area.minX, y: area.maxY - window.frame.height))
         }
-        // -NVSnapshot (Debug store screenshots): the window drawn at 2x into a PNG, whatever the screen's size.
+        // -NVSnapshot (Debug, sample data only: store screenshots and the CI look pictures): the app's own windows drawn at 2x
+        // into a PNG, whatever the screen's size and whatever else is on the screen.
         if !coordinator.shotArmed, let path = ShotArgs.snapshotPath {
             coordinator.shotArmed = true
             MacShot.arm(window, path: path, after: ShotArgs.snapshotDelay)
@@ -146,9 +147,15 @@ struct WindowDragArea: NSViewRepresentable {
     func updateNSView(_ view: DragView, context: Context) { view.onClick = onClick }
 }
 
-/// Debug store screenshots (`-NVSnapshot`, ShotArgs): the CI Mac's screen is 1024x768 at 1x, smaller than a Mac App Store
-/// screenshot (2880x1800). The window is set to -NVWindowSize (content, points) again just before the shot (a window larger
-/// than the screen may have been made to fit it) and its whole frame view is drawn at 2x into a bitmap, then the app quits.
+/// Debug pictures (`-NVSnapshot`, ShotArgs): the store screenshots and the CI look pictures. The CI Mac's screen is 1024x768
+/// at 1x, smaller than a Mac App Store screenshot (2880x1800). The window is set to -NVWindowSize (content, points) again just
+/// before the shot (a window larger than the screen may have been made to fit it) and its whole frame view is drawn at 2x into
+/// a bitmap, then the app quits.
+///
+/// The picture is drawn from the app's own views (`cacheDisplay`), never read from the screen: another app's window, the
+/// desktop, the menu bar and notifications cannot be in it, and no Screen Recording permission is needed. The app's other
+/// visible windows (a menu, a popover, a sheet in its own window) are drawn over the main one where they lie on it; what
+/// lies outside the main window's frame is not in the picture. No file, or an empty one: the app exits with status 3.
 enum MacShot {
     static func arm(_ window: NSWindow, path: String, after delay: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -158,7 +165,10 @@ enum MacShot {
             }
             // Let SwiftUI lay out the new size before drawing.
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                write(window, to: path)
+                guard write(window, to: path) else {
+                    FileHandle.standardError.write(Data("NVSnapshot: no picture written to \(path)\n".utf8))
+                    exit(3)
+                }
                 NSApp.terminate(nil)
             }
         }
@@ -175,17 +185,39 @@ enum MacShot {
         class_replaceMethod(cls, sel, imp_implementationWithBlock(keep), method_getTypeEncoding(m))
     }
 
-    private static func write(_ window: NSWindow, to path: String) {
-        guard let view = window.contentView?.superview ?? window.contentView else { return }
+    private static func write(_ window: NSWindow, to path: String) -> Bool {
+        guard let rep = draw(window) else { return false }
+        // The app's other visible windows, back to front, over the main one. Only windows of this app: `NSApp.windows`.
+        let others = NSApp.orderedWindows.reversed().filter { $0 !== window && $0.isVisible && $0.frame.intersects(window.frame) }
+        if !others.isEmpty, let context = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            for other in others {
+                guard let top = draw(other) else { continue }
+                let at = NSRect(x: other.frame.minX - window.frame.minX, y: other.frame.minY - window.frame.minY,
+                                width: other.frame.width, height: other.frame.height)
+                top.draw(in: at, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            }
+            context.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        guard let png = rep.representation(using: .png, properties: [:]), !png.isEmpty else { return false }
+        do { try png.write(to: URL(fileURLWithPath: path)) } catch { return false }
+        FileHandle.standardError.write(Data("NVSnapshot: \(rep.pixelsWide)x\(rep.pixelsHigh) frame \(window.frame), \(others.count) more window(s) -> \(path)\n".utf8))
+        return true
+    }
+
+    /// One window's frame view (title bar included), drawn by the app itself at 2x.
+    private static func draw(_ window: NSWindow) -> NSBitmapImageRep? {
+        guard let view = window.contentView?.superview ?? window.contentView else { return nil }
         let bounds = view.bounds
+        guard bounds.width >= 1, bounds.height >= 1 else { return nil }
         let scale: CGFloat = 2
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * scale), pixelsHigh: Int(bounds.height * scale),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
         rep.size = bounds.size
         view.cacheDisplay(in: bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return }
-        try? png.write(to: URL(fileURLWithPath: path))
-        FileHandle.standardError.write(Data("NVSnapshot: \(rep.pixelsWide)x\(rep.pixelsHigh) frame \(window.frame) -> \(path)\n".utf8))
+        return rep
     }
 }
