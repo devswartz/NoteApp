@@ -366,6 +366,8 @@ export async function startMockCore(opts: MockCoreOptions) {
   const directory = createDirectory({ emailOf: (sub) => accounts.get(sub)?.email ?? null });
   /** Answer the next N /v1 calls with 401 (tests of the one-refresh-then-fail-closed rule). */
   const fail401 = { next: 0 };
+  /** Tests: GET /v1/accounts/{sub} answers this status (e.g. 500, 403) while it is not 0. */
+  const failAccounts = { status: 0 };
 
   // Account deletions (account contract v0.10 §2.5): GET /v1/deletions and POST …/confirm, scope core:accounts.lifecycle.
   interface MockDeletion {
@@ -520,6 +522,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     }
     const m = /^\/v1\/accounts\/([^/]+)$/.exec(url.pathname);
     if (m) {
+      if (failAccounts.status) return json(res, failAccounts.status, { error: 'unavailable' });
       const a = accounts.get(decodeURIComponent(m[1]));
       if (!a || opts.noAccountsEndpoint) return json(res, 404, { error: 'not_found' });
       // {sub, display_name, status, email, email_verified}; no email when the account has none.
@@ -682,6 +685,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     signup,
     directory,
     fail401,
+    failAccounts,
     userCoreToken,
     lifecycle,
     addDeletion,

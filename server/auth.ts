@@ -267,17 +267,19 @@ export async function revokeAllForUser(exec: Db, userId: string) {
 }
 
 // ── Password reset tokens ──
-// Stateless: a JWT bound to a fingerprint of the user's current password hash.
-// Resetting (or changing) the password changes the hash, so a token works once
-// and every older token dies with it. No table needed.
+// Stateless: a JWT bound to a fingerprint of the user's current password hash and of the address the link was
+// mailed to. Resetting (or changing) the password changes the hash, so a token works once and every older token
+// dies with it; a change of address (the core's, server/identity/users.ts applyCoreEmail) ends the links mailed to
+// the old one. No table needed. A link signed before the address was part of the fingerprint reads as expired.
 export const RESET_TTL_S = 60 * 60;
-const passwordFingerprint = (passwordHash: string) => crypto.createHash('sha256').update(passwordHash).digest('base64url').slice(0, 16);
+const resetFingerprint = (passwordHash: string, email: string) =>
+  crypto.createHash('sha256').update(`${passwordHash}\n${email.trim().toLowerCase()}`).digest('base64url').slice(0, 16);
 
-export function signResetToken(userId: string, passwordHash: string): string {
-  return jwt.sign({ sub: userId, typ: 'reset', pwf: passwordFingerprint(passwordHash) }, SECRET, { expiresIn: RESET_TTL_S });
+export function signResetToken(userId: string, passwordHash: string, email: string): string {
+  return jwt.sign({ sub: userId, typ: 'reset', pwf: resetFingerprint(passwordHash, email) }, SECRET, { expiresIn: RESET_TTL_S });
 }
 
-/** The user id if the reset token is valid for the user's current password, else null. */
+/** The user id if the reset token is valid for the user's current password and address, else null. */
 export async function verifyResetToken(token: unknown, exec?: Db): Promise<string | null> {
   if (typeof token !== 'string') return null;
   let p: { sub: string; typ?: string; pwf?: string };
@@ -287,13 +289,14 @@ export async function verifyResetToken(token: unknown, exec?: Db): Promise<strin
     return null;
   }
   if (p.typ !== 'reset') return null;
-  let pwHash: string | undefined;
+  if (typeof p.sub !== 'string' || typeof p.pwf !== 'string') return null;
+  let row: { password_hash: string; email: string } | undefined;
   try {
-    pwHash = exec ? await users.passwordHash(exec, p.sub) : await withSystemScope('password reset', (db) => users.passwordHash(db, p.sub));
+    row = exec ? await users.resetBinding(exec, p.sub) : await withSystemScope('password reset', (db) => users.resetBinding(db, p.sub));
   } catch {
     return null; // as before: any failure reads as an invalid link
   }
-  return pwHash !== undefined && passwordFingerprint(pwHash) === p.pwf ? p.sub : null;
+  return row !== undefined && resetFingerprint(row.password_hash, row.email) === p.pwf ? p.sub : null;
 }
 
 /** Sign out: revoke the sign-in this refresh token belongs to. */

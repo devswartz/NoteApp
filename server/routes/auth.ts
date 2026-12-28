@@ -243,7 +243,7 @@ publicAuthRoutes.post(
     const last = lastResetMail.get(email) ?? 0;
     if (row && row.id !== 'deleted-user' && Date.now() - last > 60_000) {
       lastResetMail.set(email, Date.now());
-      const link = `${PUBLIC_URL}/reset?token=${encodeURIComponent(signResetToken(row.id, row.password_hash))}`;
+      const link = `${PUBLIC_URL}/reset?token=${encodeURIComponent(signResetToken(row.id, row.password_hash, row.email))}`;
       // Not awaited: waiting for SMTP only when the account exists would reveal it by timing.
       void sendMail({
         to: email,
