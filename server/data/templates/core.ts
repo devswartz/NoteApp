@@ -180,8 +180,8 @@ export interface FileRow {
   sha256?: string | null;
 }
 
-/** Copy a stored file's bytes and metadata. Returns the new row id and the path written (for cleanup). */
-function* copyFile(src: FileRow, dest: { workspaceId: string; pageId: string | null; templateId: string | null; userId: string }): Q<{ id: string; url: string; path: string }> {
+/** Copy a stored file's bytes and metadata. Returns the new row id and the path written (for cleanup). Exported for tests. */
+export function* copyFile(src: FileRow, dest: { workspaceId: string; pageId: string | null; templateId: string | null; userId: string }): Q<{ id: string; url: string; path: string }> {
   const id = crypto.randomBytes(16).toString('hex');
   // A stored object is shared: the new row just references it too (the trigger counts it). Pre-042 files are copied on disk.
   const to = src.sha256 ? '' : path.join(FILES_DIR, id + src.ext);

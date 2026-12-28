@@ -716,6 +716,58 @@ test('the same content uploaded again while its object is being removed is not l
   assert.ok(Buffer.from(await got.arrayBuffer()).equals(body));
 });
 
+// A template copy is the one writer that takes no hash lock (server/storage/files.ts). It reads the source file's
+// record first and copies later; if that record is deleted in between, the copy must be refused, or it leaves a
+// record whose object the sweep is deleting at that moment.
+test('a template copy of a file deleted after it was read is refused: no record is left without its object', async () => {
+  const { copyFile } = await import('../server/data/templates/core.ts');
+  const { runSync } = await import('../server/platform/db/dual.ts');
+  type Src = Parameters<typeof copyFile>[0];
+  const s = await space();
+  const target = await newPage(s, 'Gets the copies');
+  const read = (f: Upload) => db.prepare('SELECT * FROM files WHERE id = ?').get(f.id) as Src;
+  const copyTo = (src: Src) => runSync(db, copyFile(src, { workspaceId: s.ws, pageId: target, templateId: null, userId: src.created_by }));
+  const rowsOf = (sha256: string) => (db.prepare('SELECT COUNT(*) AS n FROM files WHERE sha256 = ?').get(sha256) as { n: number }).n;
+
+  // Control: while the file is there, the copy shares its object, and the object outlives the original.
+  const kept = await pageWithFile(s);
+  const copy = copyTo(read(kept.file));
+  assert.equal(blobRow(kept.file)?.refs, 2, 'the copy references the same object');
+  await deleteForever(s, kept.page);
+  assert.equal(row(kept.file), undefined, 'the original record went with its page');
+  await settled();
+  assert.equal(fs.existsSync(kept.file.path), true, 'the copy keeps the object');
+  assert.ok(db.prepare('SELECT 1 FROM files WHERE id = ?').get(copy.id));
+
+  // The race: the record is read, then its page is deleted for good, then the copy is made while the sweep is at
+  // the object (after its own check, before the delete).
+  const a = await pageWithFile(s);
+  const stale = read(a.file);
+  await deleteForever(s, a.page);
+  assert.deepEqual(blobRow(a.file), { refs: 0 });
+  let attempts = 0;
+  let refused: unknown = null;
+  let made: unknown = null;
+  storage.sweepHooks.beforeObjectDelete = (sha256) => {
+    if (sha256 !== stale.sha256) return;
+    attempts++;
+    try {
+      made = copyTo(stale);
+    } catch (e) {
+      refused = e;
+    }
+  };
+  await settled();
+  storage.sweepHooks.beforeObjectDelete = null;
+  assert.equal(attempts, 1, 'the sweep reached the object once');
+  assert.equal(made, null, 'no copy was made');
+  assert.equal((refused as { status?: number }).status, 409);
+  assert.match(String((refused as Error).message), /just deleted/);
+  assert.equal(rowsOf(stale.sha256!), 0, 'no record points at the removed object');
+  assert.equal(fs.existsSync(a.file.path), false, 'the object is gone');
+  assert.equal(blobRow(a.file), undefined);
+});
+
 // ── Triggers and settings ──
 
 test('Empty Trash: files only the emptied pages used go, also when two of them share one; a file a live page uses stays', async () => {
