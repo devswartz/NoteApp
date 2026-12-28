@@ -250,6 +250,19 @@ final class MacCanvasView: NSView {
         // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
         TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
         TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY > $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
+        // BDD readout: where each task title's text ends, per box view on the page (`MacBoxView.bddTitleEnds`).
+        if Bdd.on {
+            BddGeometry.titleEnds = { [weak self] in
+                guard let self else { return "" }
+                var out: [String] = []
+                for view in self.boxViews.values where view.superview != nil && view.window != nil {
+                    for end in view.bddTitleEnds() {
+                        out.append("\(end.id)~\(view.boxId)~\(Int(end.at.x.rounded()))~\(Int(end.at.y.rounded()))")
+                    }
+                }
+                return out.sorted().joined(separator: "|")
+            }
+        }
         publishAddBox()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -1068,6 +1081,7 @@ final class MacCanvasView: NSView {
 
     private func surfaceMouseDown(_ event: NSEvent) {
         let p = surface.convert(event.locationInWindow, from: nil)
+        BddTrace.note("pageDown:\(Int(p.x)),\(Int(p.y))")
         if linkEditorShown { hideLinkEditor(refocus: false) }
         // A printout's chip: open the original PDF.
         if let printout = printoutLayer.chip(at: p) {

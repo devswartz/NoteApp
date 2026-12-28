@@ -46,11 +46,20 @@ enum CaretFollow {
 enum TitleCaret {
     /// The UTF-16 offset in `title` nearest `x` points right of the title's left edge, laid out with `attributes` (its
     /// font). Left of the title: 0; right of it: its end.
-    static func offset(in title: String, attributes: [NSAttributedString.Key: Any], x: CGFloat) -> Int {
+    ///
+    /// `shown`: the width the row draws the title in. A longer title is drawn cut short with "…" (BoxRender's `taskRow`), and
+    /// a click on that "…" is a click on the title's end: the letters under it are not the ones the click was aimed at (Mac BDD
+    /// run 52293343381: " now" typed after such a click landed two letters before the end).
+    static func offset(in title: String, attributes: [NSAttributedString.Key: Any], x: CGFloat, shown: CGFloat? = nil) -> Int {
         let length = (title as NSString).length
         guard length > 0, x > 0 else { return 0 }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: attributes))
-        if x >= CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) { return length }
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        if x >= width { return length }
+        if let shown, width > shown {
+            let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: attributes))
+            if x >= shown - CGFloat(CTLineGetTypographicBounds(dots, nil, nil, nil)) { return length }
+        }
         let i = CTLineGetStringIndexForPosition(line, CGPoint(x: x, y: 0))
         return i == kCFNotFound ? length : min(max(i, 0), length)
     }
