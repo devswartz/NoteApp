@@ -23,6 +23,22 @@ pub struct SignInOptions {
     pub passwords: bool,
     /// Whether "Create an account" may be offered.
     pub signup_open: bool,
+    /// "Create account" when accounts are made at the core (`passwords` is false).
+    pub core_signup: CoreSignup,
+}
+
+/// What "Create account" does on the first screen when accounts are made at the core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreSignup {
+    /// Passwords are on (the form has its own "Create an account"), or the server doesn't say.
+    Off,
+    /// Show the button; `begin_core_sign_up` opens the core's sign-up page.
+    Direct,
+    /// Show the button; it opens the view that says what to choose on the next page, whose
+    /// button calls `begin_core_sign_up`.
+    Explain,
+    /// Sign-up is by invitation: no button, one sentence instead.
+    Invite,
 }
 
 /// Open `authorize_url` in the system's sign-in browser; `state` is for logs and checks only.
@@ -38,16 +54,37 @@ impl Core {
     pub fn sign_in_options(&self) -> Result<SignInOptions, CoreError> {
         let c = self.api.auth_config()?;
         let core_name = c.native_oidc().map(|o| o.name.clone());
+        let passwords = !(core_name.is_some() && c.local_passwords == Some(false));
+        let core_signup = match c.signup.as_deref() {
+            _ if passwords => CoreSignup::Off,
+            Some("invite") => CoreSignup::Invite,
+            Some("open") if c.signup_direct && !self.api.oidc_create_refused() => {
+                CoreSignup::Direct
+            }
+            Some("open") => CoreSignup::Explain,
+            _ => CoreSignup::Off,
+        };
         Ok(SignInOptions {
-            passwords: !(core_name.is_some() && c.local_passwords == Some(false)),
+            passwords,
             core_name,
             signup_open: c.signup_open,
+            core_signup,
         })
     }
 
     /// Start "Sign in with <core>" (code + PKCE). A new call replaces an unfinished one.
     pub fn begin_core_sign_in(&self, redirect_uri: String) -> Result<CoreSignInStart, CoreError> {
         let s = self.api.oidc_begin(&redirect_uri)?;
+        Ok(CoreSignInStart {
+            authorize_url: s.authorize_url,
+            state: s.state,
+        })
+    }
+
+    /// Start "Create account" at the core: as `begin_core_sign_in`, and the core opens on its
+    /// sign-up page when it supports that (`prompt=create`). Finish with `finish_core_sign_in`.
+    pub fn begin_core_sign_up(&self, redirect_uri: String) -> Result<CoreSignInStart, CoreError> {
+        let s = self.api.oidc_begin_signup(&redirect_uri)?;
         Ok(CoreSignInStart {
             authorize_url: s.authorize_url,
             state: s.state,

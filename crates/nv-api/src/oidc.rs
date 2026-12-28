@@ -63,6 +63,14 @@ pub struct AuthConfig {
     /// server's own routes, as before.
     #[serde(default)]
     pub membership_authority: Option<String>,
+    /// Sign-up at the core when passwords are off: `open` or `invite` (`CORE_SIGNUP`). Absent
+    /// from servers that keep passwords, and from older ones.
+    #[serde(default)]
+    pub signup: Option<String>,
+    /// True when "Create account" can open the core's sign-up page directly: sign-up is open and
+    /// the core lists `prompt=create`. Absent (false) on older servers.
+    #[serde(default)]
+    pub signup_direct: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -138,6 +146,10 @@ struct Discovery {
     token_endpoint: String,
     #[serde(default)]
     revocation_endpoint: Option<String>,
+    /// "Initiating User Registration via OpenID Connect 1.0": `create` is listed when the core
+    /// opens on its sign-up page for `prompt=create`.
+    #[serde(default)]
+    prompt_values_supported: Vec<String>,
 }
 
 /// Where the core is, once known (sign-in, or the first refresh after a restore).
@@ -159,11 +171,15 @@ struct Pending {
     verifier: String,
     redirect_uri: String,
     endpoints: Endpoints,
+    /// The request carried `prompt=create`.
+    create: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct OidcState {
     pending: std::sync::Mutex<Option<Pending>>,
+    /// The core refused `prompt=create` (`invalid_request`) in this run: not sent again.
+    create_refused: std::sync::atomic::AtomicBool,
     endpoints: std::sync::Mutex<Option<Endpoints>>,
     /// Membership writes at the core (`core_orgs.rs`): the `/v1` token and retry keys.
     pub(crate) orgs: crate::core_orgs::CoreOrgsState,
@@ -316,6 +332,25 @@ impl Client {
     /// (`com.devswartz.notivelo:/oauth/callback`, `notivelo://oauth/callback` or
     /// `http://127.0.0.1:<port>/oauth/callback`). A new call replaces an unfinished sign-in.
     pub fn oidc_begin(&self, redirect_uri: &str) -> Result<OidcStart, ApiError> {
+        self.oidc_begin_with(redirect_uri, false)
+    }
+
+    /// Step 1 for "Create account": like `oidc_begin`, and the core opens on its sign-up page
+    /// (`prompt=create`) when its discovery document lists that and sign-up isn't by invitation
+    /// only. Otherwise the URL is the same as for signing in.
+    pub fn oidc_begin_signup(&self, redirect_uri: &str) -> Result<OidcStart, ApiError> {
+        self.oidc_begin_with(redirect_uri, true)
+    }
+
+    /// The core refused `prompt=create` in this run (`oidc_complete`): sign-up goes through the
+    /// core's sign-in page from now on.
+    pub fn oidc_create_refused(&self) -> bool {
+        self.oidc
+            .create_refused
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn oidc_begin_with(&self, redirect_uri: &str, signup: bool) -> Result<OidcStart, ApiError> {
         let cfg = self.auth_config()?;
         let info = cfg.native_oidc().cloned().ok_or_else(|| {
             http_error(
@@ -373,12 +408,24 @@ impl Client {
             params.push(("resource", c));
         }
         // The core issues refresh tokens (offline_access) only with explicit consent.
-        if info
+        let consent = info
             .scopes
             .split_whitespace()
-            .any(|s| s == "offline_access")
-        {
-            params.push(("prompt", "consent".to_string()));
+            .any(|s| s == "offline_access");
+        // The server decides (`signupDirect`: its sign-up is open, the core lists the value and
+        // CORE_PROMPT_CREATE isn't off); discovery alone never does (a core lists it even while
+        // its sign-up is closed). Never sent to a core that doesn't list it (an unknown prompt
+        // value is an error there), nor again after the core refused it.
+        let create = signup
+            && cfg.signup.as_deref() == Some("open")
+            && cfg.signup_direct
+            && !self.oidc_create_refused()
+            && d.prompt_values_supported.iter().any(|p| p == "create");
+        match (create, consent) {
+            (true, true) => params.push(("prompt", "create consent".to_string())),
+            (true, false) => params.push(("prompt", "create".to_string())),
+            (false, true) => params.push(("prompt", "consent".to_string())),
+            (false, false) => {}
         }
         let query = params
             .iter()
@@ -395,6 +442,7 @@ impl Client {
             verifier,
             redirect_uri: redirect_uri.to_string(),
             endpoints,
+            create,
         });
         Ok(OidcStart {
             authorize_url: format!("{}{sep}{query}", d.authorization_endpoint),
@@ -423,6 +471,13 @@ impl Client {
         if let Some(e) = p.get("error") {
             let msg = if e == "access_denied" {
                 "Sign-in was cancelled."
+            } else if e == "invalid_request" && pending.create {
+                // A core that lists `prompt=create` but refuses it (rolled back): the next try
+                // opens its sign-in page, which offers "Create an account".
+                self.oidc
+                    .create_refused
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                "The sign-up page didn't open. Try again and choose “Create an account” on the next page."
             } else {
                 "Sign-in didn't work. Try again."
             };

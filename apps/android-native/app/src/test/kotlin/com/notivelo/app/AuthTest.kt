@@ -82,6 +82,12 @@ class SignUpBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     }
 
     override fun inviteInfoAt(server: String, token: String) = inviteInfo(token)
+
+    // Accounts at the core ("Create account" on the first screen).
+    var coreInfo = com.notivelo.app.data.CoreSignInInfo()
+    override fun coreSignInInfo(server: String) = coreInfo
+    override fun beginCoreSignIn(server: String, redirectUri: String): String { sent += "core-sign-in"; return "https://id.test/auth?in" }
+    override fun beginCoreSignUp(server: String, redirectUri: String): String { sent += "core-sign-up"; return "https://id.test/auth?up" }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -287,5 +293,23 @@ class AuthTest {
         assertEquals(true, m.state.value.user?.emailVerified)
         assertNull(m.state.value.invite)
         assertNull(m.state.value.extras.join)
+    }
+
+    @Test
+    fun createAccountAtTheCoreFollowsTheServerAndOpensItsSignUp() {
+        val m = model()
+        // Until the server answers (and on a server with passwords): the password form, no core button.
+        assertEquals(true, m.state.value.auth.passwords)
+        assertEquals(com.notivelo.app.data.CoreSignUp.OFF, m.state.value.auth.coreSignUp)
+        backend.coreInfo = com.notivelo.app.data.CoreSignInInfo("Notivelo account", passwords = false, signUp = com.notivelo.app.data.CoreSignUp.DIRECT)
+        m.auth.loadCoreSignIn("https://s.test")
+        assertEquals("Notivelo account", m.state.value.auth.coreName)
+        assertEquals(false, m.state.value.auth.passwords)
+        assertEquals(com.notivelo.app.data.CoreSignUp.DIRECT, m.state.value.auth.coreSignUp)
+        val opened = mutableListOf<String>()
+        m.auth.startCoreSignUp("https://s.test") { opened += it }
+        m.auth.startCoreSignIn("https://s.test") { opened += it }
+        assertEquals(listOf("core-sign-up", "core-sign-in"), backend.sent)
+        assertEquals(listOf("https://id.test/auth?up", "https://id.test/auth?in"), opened)
     }
 }

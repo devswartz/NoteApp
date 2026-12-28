@@ -158,6 +158,12 @@
   <data name="lock_triesLeft" xml:space="preserve"><value>{0} tries left before unlocking is paused for 15 minutes.</value></data>
   <data name="lock_triesLeftOne" xml:space="preserve"><value>1 try left before unlocking is paused for 15 minutes.</value></data>
   <data name="lock_unlock" xml:space="preserve"><value>Unlock</value></data>
+  <data name="login_core_backToSignIn" xml:space="preserve"><value>Back to sign in</value></data>
+  <data name="login_core_createAccount" xml:space="preserve"><value>Create account</value></data>
+  <data name="login_core_inviteOnlyHint" xml:space="preserve"><value>New here? Sign-up is by invitation: open the invite link from your email.</value></data>
+  <data name="login_core_registerButton" xml:space="preserve"><value>Create your {0}</value></data>
+  <data name="login_core_registerText" xml:space="preserve"><value>On the next page, choose “Create an account”. You’ll come back here signed in.</value></data>
+  <data name="login_core_registerTextDirect" xml:space="preserve"><value>You’ll create your account on the next page and come back here signed in.</value></data>
   <data name="members_noAccount" xml:space="preserve"><value>No Notivelo account yet</value></data>
   <data name="members_personalNote" xml:space="preserve"><value>This is your personal workspace, so it has no other members. Create a team workspace to work with others.</value></data>
   <data name="members_signInAgain" xml:space="preserve"><value>Sign in again</value></data>

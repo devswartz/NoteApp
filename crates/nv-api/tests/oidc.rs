@@ -441,3 +441,162 @@ fn signing_in_again_replaces_the_token_without_revoking_the_old_one() {
     assert_eq!(revocations(&s), 1);
     assert_eq!(form_of(s.seen().last().unwrap())["token"], "rt3");
 }
+
+/// "Create account": `prompt=create` only when the core's discovery document lists it, and never
+/// when sign-up is by invitation. State, nonce and PKCE are the same as for signing in.
+#[test]
+fn sign_up_asks_for_the_sign_up_page_only_when_the_core_lists_it() {
+    let with_create = || {
+        let mut d = discovery();
+        d["prompt_values_supported"] = json!(["none", "login", "consent", "create"]);
+        d
+    };
+    let open = |scopes: &str| {
+        let mut c = config();
+        c["signup"] = json!("open");
+        c["signupDirect"] = json!(true);
+        c["oidc"]["scopes"] = json!(scopes);
+        c
+    };
+    let prompt = |cfg: serde_json::Value, disc: serde_json::Value, signup: bool| {
+        let s = Script::default();
+        s.reply(200, cfg).reply(200, disc);
+        let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+        let start = if signup {
+            c.oidc_begin_signup(REDIRECT).unwrap()
+        } else {
+            c.oidc_begin(REDIRECT).unwrap()
+        };
+        let q = callback_params(&start.authorize_url);
+        assert_eq!(q["state"], start.state);
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["redirect_uri"], REDIRECT);
+        assert!(q["nonce"].len() >= 32);
+        q.get("prompt").cloned()
+    };
+    let offline = "openid email profile offline_access";
+
+    // A core that doesn't list it gets today's request.
+    assert_eq!(
+        prompt(open(offline), discovery(), true).as_deref(),
+        Some("consent")
+    );
+    // Listed: the sign-up page, and consent still (the refresh token needs it).
+    assert_eq!(
+        prompt(open(offline), with_create(), true).as_deref(),
+        Some("create consent")
+    );
+    assert_eq!(
+        prompt(open("openid email profile"), with_create(), true).as_deref(),
+        Some("create")
+    );
+    // Signing in is unchanged whatever the core lists.
+    assert_eq!(
+        prompt(open(offline), with_create(), false).as_deref(),
+        Some("consent")
+    );
+    assert_eq!(
+        prompt(open("openid email profile"), with_create(), false),
+        None
+    );
+    // Invitation only: never the sign-up page, whatever the core lists.
+    let mut invite = open(offline);
+    invite["signup"] = json!("invite");
+    assert_eq!(
+        prompt(invite, with_create(), true).as_deref(),
+        Some("consent")
+    );
+    // The server decides: without its `signupDirect` (off switch, older server, sign-up not
+    // open) discovery alone never sends it.
+    let mut switched_off = open(offline);
+    switched_off["signupDirect"] = json!(false);
+    assert_eq!(
+        prompt(switched_off, with_create(), true).as_deref(),
+        Some("consent")
+    );
+    let mut unsaid = open(offline);
+    unsaid.as_object_mut().unwrap().remove("signup");
+    assert_eq!(
+        prompt(unsaid, with_create(), true).as_deref(),
+        Some("consent")
+    );
+}
+
+#[test]
+fn a_core_that_refuses_the_sign_up_page_is_not_asked_again() {
+    let s = Script::default();
+    let mut d = discovery();
+    d["prompt_values_supported"] = json!(["consent", "create"]);
+    let mut cfg = config();
+    cfg["signup"] = json!("open");
+    cfg["signupDirect"] = json!(true);
+    s.reply(200, cfg.clone()).reply(200, d.clone());
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    let start = c.oidc_begin_signup(REDIRECT).unwrap();
+    assert_eq!(
+        callback_params(&start.authorize_url)["prompt"],
+        "create consent"
+    );
+    assert!(!c.oidc_create_refused());
+    // Rolled back: the core still lists the value and answers invalid_request.
+    let err = c
+        .oidc_complete(&format!(
+            "{REDIRECT}?error=invalid_request&state={}",
+            start.state
+        ))
+        .unwrap_err();
+    assert!(
+        matches!(err, ApiError::Http { ref message, .. } if message.contains("Create an account"))
+    );
+    assert!(c.oidc_create_refused());
+    // The next try is the sign-in page (which offers "Create an account"), and it works.
+    s.reply(200, cfg).reply(200, d);
+    let again = c.oidc_begin_signup(REDIRECT).unwrap();
+    assert_eq!(callback_params(&again.authorize_url)["prompt"], "consent");
+
+    // A refused sign-in (no `create` sent) changes nothing.
+    let s2 = Script::default();
+    s2.reply(200, config()).reply(200, discovery());
+    let c2 = Client::with_transport("https://app.example", Box::new(s2.clone()));
+    let start2 = c2.oidc_begin(REDIRECT).unwrap();
+    let _ = c2.oidc_complete(&format!(
+        "{REDIRECT}?error=invalid_request&state={}",
+        start2.state
+    ));
+    assert!(!c2.oidc_create_refused());
+}
+
+#[test]
+fn sign_up_comes_back_signed_in_like_sign_in() {
+    let s = Script::default();
+    let mut d = discovery();
+    d["prompt_values_supported"] = json!(["create"]);
+    let mut cfg = config();
+    cfg["signup"] = json!("open");
+    cfg["signupDirect"] = json!(true);
+    s.reply(200, cfg).reply(200, d);
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    let start = c.oidc_begin_signup(REDIRECT).unwrap();
+    assert_eq!(
+        callback_params(&start.authorize_url)["prompt"],
+        "create consent"
+    );
+    s.reply(200, json!({ "access_token": "at1", "expires_in": 900, "refresh_token": "rt1", "id_token": "idt", "token_type": "Bearer" }))
+        .reply(200, json!({ "user": user(), "outcome": "created" }));
+    let session = c
+        .oidc_complete(&format!("{REDIRECT}?code=abc&state={}", start.state))
+        .unwrap();
+    assert_eq!(session.user.email, "a@church.example");
+    assert_eq!(session.refresh_token, format!("{OIDC_PREFIX}rt1"));
+    // A callback for another state is refused, as for signing in.
+    s.reply(200, {
+        let mut c2 = config();
+        c2["signup"] = json!("open");
+        c2
+    })
+    .reply(200, discovery());
+    c.oidc_begin_signup(REDIRECT).unwrap();
+    assert!(c
+        .oidc_complete(&format!("{REDIRECT}?code=abc&state=someone-elses"))
+        .is_err());
+}

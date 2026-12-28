@@ -360,6 +360,9 @@ final class SessionModel {
     private(set) var coreSignInName: String?
     /// False once the server has switched to the core only (AUTH_MODE=oidc): the password form hides.
     private(set) var passwordsAllowed = true
+    /// "Create account" on the first screen when accounts are made at the core (`passwordsAllowed` is false):
+    /// straight to its sign-up page, through the view that explains the next page, or by invitation only.
+    private(set) var coreSignup: CoreSignup = .off
     /// The app's registered redirect (the URL scheme in project.yml) for ASWebAuthenticationSession.
     static let coreCallbackScheme = "com.devswartz.notivelo"
     static let coreRedirectURI = "com.devswartz.notivelo:/oauth/callback"
@@ -373,17 +376,23 @@ final class SessionModel {
                 guard core === self.core else { return }
                 self.coreSignInName = o?.coreName
                 self.passwordsAllowed = o?.passwords ?? true
+                self.coreSignup = o?.coreSignup ?? .off
             }
         }
     }
 
     /// Step 1: the URL to open in ASWebAuthenticationSession (nil, with `error` set, if it can't start).
-    func beginCoreSignIn() async -> URL? {
+    /// `signUp` ("Create account"): the core opens on its sign-up page when it supports that.
+    func beginCoreSignIn(signUp: Bool = false) async -> URL? {
         busy = true
         error = nil
         let core = self.core
         let result: Result<CoreSignInStart, Error> = await withCheckedContinuation { cont in
-            queue.async { cont.resume(returning: Result { try core.beginCoreSignIn(redirectUri: Self.coreRedirectURI) }) }
+            queue.async {
+                cont.resume(returning: Result {
+                    try signUp ? core.beginCoreSignUp(redirectUri: Self.coreRedirectURI) : core.beginCoreSignIn(redirectUri: Self.coreRedirectURI)
+                })
+            }
         }
         busy = false
         switch result {

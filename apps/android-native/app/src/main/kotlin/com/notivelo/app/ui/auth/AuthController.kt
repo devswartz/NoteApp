@@ -70,18 +70,22 @@ class AuthController(
     override fun loadCoreSignIn(server: String) {
         val url = server.trim().ifEmpty { com.notivelo.app.data.DEFAULT_SERVER }
         scope.launch {
-            val name = try { withContext(io) { backend.coreSignInName(url) } } catch (e: BackendError) { null }
-            update { it.copy(coreName = name) }
+            val info = try { withContext(io) { backend.coreSignInInfo(url) } } catch (e: BackendError) { com.notivelo.app.data.CoreSignInInfo() }
+            update { it.copy(coreName = info.name, passwords = info.passwords, coreSignUp = info.signUp) }
         }
     }
 
-    override fun startCoreSignIn(server: String, open: (String) -> Unit) {
+    override fun startCoreSignIn(server: String, open: (String) -> Unit) = startCore(server, signUp = false, open)
+
+    override fun startCoreSignUp(server: String, open: (String) -> Unit) = startCore(server, signUp = true, open)
+
+    private fun startCore(server: String, signUp: Boolean, open: (String) -> Unit) {
         val url = server.trim().ifEmpty { com.notivelo.app.data.DEFAULT_SERVER }
         if (state.value.signingIn) return
         state.update { it.copy(error = null, server = url) }
         scope.launch {
             try {
-                open(withContext(io) { backend.beginCoreSignIn(url, CORE_REDIRECT_URI) })
+                open(withContext(io) { if (signUp) backend.beginCoreSignUp(url, CORE_REDIRECT_URI) else backend.beginCoreSignIn(url, CORE_REDIRECT_URI) })
             } catch (e: BackendError.Offline) {
                 state.update { it.copy(error = "Can't reach the server. Check your connection.") }
             } catch (e: BackendError) {

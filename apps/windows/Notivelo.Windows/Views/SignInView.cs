@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using L10n = Notivelo.Windows.Text.L10n;
 using global::Windows.System;
 
 namespace Notivelo.Windows.Views;
@@ -106,14 +107,40 @@ internal sealed class SignInView : UserControl
         else
         {
             // "Sign in with <core>": only when the server advertises the Universal Core (AppSession.CoreSignIn.cs).
-            var passwords = _session.PasswordsAllowed || _register;
-            if (!_register && _session.CoreSignInName is { } coreName)
+            // Accounts are made at the core (AUTH_MODE=oidc): no password form, in either mode.
+            var coreOnly = _session.CoreSignInName is not null && !_session.PasswordsAllowed;
+            var passwords = !coreOnly;
+            if (coreOnly && _register && _session.CoreSignInName is { } createName)
+            {
+                // "Create your account" (Login.tsx's register mode with the core): what happens next, then the core.
+                var direct = _session.CoreSignup == Notivelo.Native.CoreSignup.Direct;
+                card.Children.Add(Ui.Text(direct ? L10n.LoginCoreRegisterTextDirect : L10n.LoginCoreRegisterText, 13.5, B("TextMuted")).With(t => { AutomationProperties.SetAutomationId(t, "signin-core-create-text"); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 12, 0, 0); }));
+                var create = AuthParts.Accent(B, L10n.LoginCoreRegisterButton(createName), !_session.Busy, "signin-core-create-go");
+                create.Margin = new Thickness(0, 16, 0, 0);
+                create.Click += (_, _) => _session.SignUpWithCore();
+                card.Children.Add(create);
+            }
+            else if (!_register && _session.CoreSignInName is { } coreName)
             {
                 var sso = AuthParts.Accent(B, _session.Busy ? "Signing in…" : $"Sign in with {coreName}", !_session.Busy, "signin-core");
                 sso.Margin = new Thickness(0, 24, 0, 0);
                 sso.Click += (_, _) => _session.SignInWithCore();
                 card.Children.Add(sso);
                 if (passwords) card.Children.Add(Ui.Text("or use your Notivelo password", 12.5, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 12, 0, 0); }));
+                else if (_session.CoreSignup is Notivelo.Native.CoreSignup.Direct or Notivelo.Native.CoreSignup.Explain)
+                {
+                    // New here: an obvious "Create account" beside "Sign in" (the password form has its own link).
+                    var create = AuthParts.Secondary(B, L10n.LoginCoreCreateAccount, !_session.Busy, "signin-core-create");
+                    create.Margin = new Thickness(0, 8, 0, 0);
+                    create.Click += (_, _) =>
+                    {
+                        if (_session.CoreSignup == Notivelo.Native.CoreSignup.Direct) { _session.SignUpWithCore(); return; }
+                        _register = true; _session.ClearError(); Render();
+                    };
+                    card.Children.Add(create);
+                }
+                else if (_session.CoreSignup == Notivelo.Native.CoreSignup.Invite)
+                    card.Children.Add(Ui.Text(L10n.LoginCoreInviteOnlyHint, 12.5, B("TextMuted")).With(t => { AutomationProperties.SetAutomationId(t, "signin-core-invite-hint"); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 12, 0, 0); }));
             }
             var form = new StackPanel { Spacing = 14, Margin = new Thickness(0, 24, 0, 18), IsHitTestVisible = !_session.Busy, Visibility = passwords ? Visibility.Visible : Visibility.Collapsed };
             Style(_name, ""); Style(_email, "");
@@ -125,9 +152,9 @@ internal sealed class SignInView : UserControl
             card.Children.Add(form);
 
             if (_session.Error is { } err)
-                card.Children.Add(Ui.Text(err, 13, B("Danger")).With(t => { AutomationProperties.SetAutomationId(t, "signin-error"); AutomationProperties.SetName(t, err); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 0, 0, 12); }));
+                card.Children.Add(Ui.Text(err, 13, B("Danger")).With(t => { AutomationProperties.SetAutomationId(t, "signin-error"); AutomationProperties.SetName(t, err); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = passwords ? new Thickness(0, 0, 0, 12) : new Thickness(0, 12, 0, 0); }));
 
-            var go = AuthParts.Accent(B, _register ? (_session.Busy ? "Creatingâ€¦" : "Create account") : (_session.Busy ? "Signing inâ€¦" : "Sign in"), !_session.Busy, "signin-submit");
+            var go = AuthParts.Accent(B, _register ? (_session.Busy ? "Creating…" : "Create account") : (_session.Busy ? "Signing in…" : "Sign in"), !_session.Busy, "signin-submit");
             go.Click += (_, _) => Submit();
             go.Visibility = passwords ? Visibility.Visible : Visibility.Collapsed;
             card.Children.Add(go);
@@ -144,7 +171,7 @@ internal sealed class SignInView : UserControl
                 card.Children.Add(retry);
             }
 
-            if (_register)
+            if (_register && passwords)
             {
                 var terms = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
                 var t1 = Ui.Text("By creating an account you agree to the", 12.5, B("TextMuted")); t1.HorizontalAlignment = HorizontalAlignment.Center;
@@ -164,6 +191,14 @@ internal sealed class SignInView : UserControl
             toggle.Click += (_, _) => { _register = !_register; _session.ClearError(); Render(); };
             newHere.Children.Add(toggle);
             if (passwords) card.Children.Add(newHere);
+            else if (_register)
+            {
+                var back = AuthParts.Link(B, L10n.LoginCoreBackToSignIn, 12.5, "signin-toggle-mode");
+                back.HorizontalAlignment = HorizontalAlignment.Center;
+                back.Margin = new Thickness(0, 12, 0, 0);
+                back.Click += (_, _) => { _register = false; _session.ClearError(); Render(); };
+                card.Children.Add(back);
+            }
 
             var legal = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
             legal.Children.Add(Link("Privacy", 12.5, "/privacy", true));
