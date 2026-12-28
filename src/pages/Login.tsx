@@ -140,7 +140,7 @@ export function Login() {
         )}
         {view?.kind === 'core' && mode === 'register' && !view.inviteOnly && (
           <div data-testid="login-core-register">
-            <p className="muted">{t(view.signup === 'direct' ? 'login.core.registerTextDirect' : 'login.core.registerText', { name: view.name, appName: APP_NAME })}</p>
+            <p className="muted">{t(view.signup === 'direct' ? 'login.core.registerTextDirect' : 'login.core.registerText')}</p>
             {/* `direct`: the core opens on its sign-up page. Otherwise this starts the normal sign-in, whose page offers "Create an account". */}
             <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore({ signup: view.signup === 'direct' })}>
               {t('login.core.registerButton', { name: view.name })}
