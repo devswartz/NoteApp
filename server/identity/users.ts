@@ -15,7 +15,7 @@ import { createWorkspace } from '../workspaces.ts';
 import { acceptPendingInvites } from '../verification.ts';
 import { oidcSettings } from './config.ts';
 import { coreAuthority } from './authority.ts';
-import type { CoreMembership } from './core.ts';
+import { CoreError, fetchAccount, type CoreMembership } from './core.ts';
 import type { Role } from '../../shared/types.ts';
 
 export interface CoreIdentity {
@@ -36,25 +36,130 @@ export function userIdForSub(sub: string, exec?: Db): Promise<string | null> {
 /** Real bcrypt of random bytes, so password sign-in simply never matches. */
 const unusablePassword = () => bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10);
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const cleanEmail = (v: unknown): string => {
+  const email = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return email && EMAIL.test(email) && email.length <= 200 ? email : '';
+};
+
+export type EmailRefresh = 'updated' | 'unchanged' | 'skipped' | 'taken' | 'unlinked';
+
+/**
+ * The address of the account linked to `sub` follows the core's (the person changed it there). `sub` stays the only
+ * key: the address never finds the account, and nothing but the address changes (not the link, sessions,
+ * memberships or roles), except that invitations waiting for the new address are accepted, as at a first sign-in.
+ * Stored only when the core says it is verified and it is well-formed; an empty, missing or unverified address is
+ * never written. When another Notivelo account already holds the address, both stay as they are and one line with
+ * the two user ids (no addresses) is logged: merging accounts is a person's decision.
+ */
+export async function applyCoreEmail(sub: string, cur: { email?: string | null; emailVerified?: boolean }): Promise<EmailRefresh> {
+  const email = cleanEmail(cur.email);
+  if (!email || cur.emailVerified !== true) return 'skipped';
+  const ts = now();
+  let holderId: string | null = null;
+  const apply = () =>
+    withSystemScope('core email', (db) =>
+      inTx(db, async (tx): Promise<EmailRefresh> => {
+        const userId = await repo.userIdForSub(tx, sub);
+        if (!userId || userId === 'deleted-user') return 'unlinked';
+        const u = await users.findUser(tx, userId);
+        if (!u) return 'unlinked';
+        if (u.email.toLowerCase() === email) return 'unchanged';
+        const holder = await repo.userLinkByEmail(tx, email);
+        if (holder && holder.id !== userId) {
+          holderId = holder.id;
+          log.warn('core email change not applied: another account holds the address', { userId, heldBy: holder.id });
+          return 'taken';
+        }
+        await repo.setCoreEmail(tx, userId, email, ts);
+        await verificationTokens.deleteForUser(tx, userId); // links mailed to the old address
+        await acceptPendingInvites(tx, userId, email, ts);
+        log.info('core email change applied', { userId });
+        return 'updated';
+      }),
+    );
+  try {
+    return await apply();
+  } catch (e) {
+    // Someone took the address between the check and the write (users.email is unique): nothing was changed.
+    const holder = await withSystemScope('core email', (db) => repo.userLinkByEmail(db, email));
+    if (holder && !holderId) {
+      log.warn('core email change not applied: another account holds the address', { heldBy: holder.id });
+      return 'taken';
+    }
+    throw e;
+  }
+}
+
+/**
+ * `account.email_changed` arrived for `sub` (also sent again with `undo`): the event is only the trigger, the
+ * address comes from GET /v1/accounts/{sub}, so retries, an undo and events out of order all end at what is current.
+ * Without the email scope (`core:members.email`) the answer carries no address and nothing is stored; the next
+ * sign-in brings it in the ID token. Throws when the core can't be asked, so the caller's own retry applies (local:
+ * 503, the core sends it again; shadow/core: the inbox's backoff). A refused call (401/403: a scope this client does
+ * not have) is not retried: it would fail the same way every time.
+ */
+export async function refreshCoreEmail(sub: string): Promise<EmailRefresh> {
+  if (!oidcSettings()?.coreApiEnabled) return 'skipped';
+  if (!(await userIdForSub(sub))) return 'unlinked';
+  let a;
+  try {
+    a = await fetchAccount(sub);
+  } catch (err) {
+    if (err instanceof CoreError && (err.status === 401 || err.status === 403)) {
+      log.warn('core email change: the account could not be read', { status: err.status });
+      return 'skipped';
+    }
+    throw err;
+  }
+  if (!a || a.status !== 'active') return 'skipped';
+  return applyCoreEmail(sub, { email: a.email, emailVerified: a.email_verified });
+}
+
+/**
+ * A newcomer's verified address is held by an account linked to another `sub`. If that holder has since moved to a
+ * different address at the core (and we have not heard), move it and let the newcomer in. Only on the core's word:
+ * no answer, no address in the answer, an unverified address or a holder that is not active leaves the conflict.
+ */
+async function holderMovedOn(holderSub: string, email: string): Promise<boolean> {
+  if (!oidcSettings()?.coreApiEnabled) return false;
+  try {
+    const a = await fetchAccount(holderSub);
+    if (!a || a.status !== 'active' || !a.email_verified) return false;
+    const theirs = cleanEmail(a.email);
+    if (!theirs || theirs === email) return false;
+    return (await applyCoreEmail(holderSub, { email: theirs, emailVerified: true })) === 'updated';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Find, link or create the Notivelo account for a core identity:
- *   1. already linked by `sub`;
+ *   1. already linked by `sub` (its address follows the core's when the sign-in carried a verified one);
  *   2. else link the account with the same email, but only when the core says the email is verified and that
  *      account isn't linked to another `sub`. If that account never verified its email, whoever made it never
  *      proved the mailbox: its password and sign-ins end with the link (see unusablePassword, revokeAllForUser);
  *   3. else create an account (a random, unusable password; verified when the core says so).
  * Returns the user id and what happened (for logs and tests).
  */
-export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: string; outcome: 'existing' | 'linked' | 'created' }> {
+export async function resolveCoreUser(id: CoreIdentity, retried = false): Promise<{ userId: string; outcome: 'existing' | 'linked' | 'created' }> {
   const existing = await userIdForSub(id.sub);
-  if (existing) return { userId: existing, outcome: 'existing' };
-  const email = typeof id.email === 'string' ? id.email.trim().toLowerCase() : '';
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)
+  if (existing) {
+    // The safety net for a changed address: never a reason to refuse the sign-in.
+    if (id.emailVerified === true && id.email) {
+      await applyCoreEmail(id.sub, id).catch((err) => log.warn('core email refresh failed', { userId: existing, err: err instanceof Error ? err.message : String(err) }));
+    }
+    return { userId: existing, outcome: 'existing' };
+  }
+  const email = cleanEmail(id.email);
+  if (!email)
     throw new HttpError(403, 'Your sign-in did not include an email address. Ask your administrator.', ACCOUNT_NOT_LINKED);
   const byEmail = await withSystemScope('sign-in', (db) => repo.userLinkByEmail(db, email));
   if (byEmail) {
     if (byEmail.id === 'deleted-user') throw new HttpError(403, 'This account cannot be used', ACCOUNT_NOT_LINKED);
     if (byEmail.external_sub && byEmail.external_sub !== id.sub) {
+      if (!retried && id.emailVerified === true && (await holderMovedOn(byEmail.external_sub, email))) return resolveCoreUser(id, true);
       log.warn('core account link conflict', { userId: byEmail.id });
       throw new HttpError(409, 'This email address is already linked to a different sign-in. Contact support.', LINK_CONFLICT);
     }

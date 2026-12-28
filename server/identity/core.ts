@@ -8,7 +8,7 @@ import http from 'node:http';
 import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
-import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
+import { coreInternalUrl, coreIssuer, corePromptCreate, oidcSettings, type OidcSettings } from './config.ts';
 import { alert, coreServiceAuth, dropServiceKeyToken, LIFECYCLE_SCOPE, resetServiceKeyCache, serviceKeyAvailable, serviceKeyProblem, serviceKeyToken } from './serviceToken.ts';
 import { workspaceAuthority } from './authority.ts';
 
@@ -24,6 +24,8 @@ export interface Discovery {
   registration_endpoint?: string;
   /** RFC 9126 PAR (the MCP gateway's single-screen consent). */
   pushed_authorization_request_endpoint?: string;
+  /** Initiating User Registration via OpenID Connect 1.0: lists `create` when the core opens straight on sign-up. */
+  prompt_values_supported?: string[];
 }
 
 /**
@@ -56,7 +58,9 @@ export interface CoreClaims {
   events?: Record<string, unknown>;
 }
 
-const DISCOVERY_TTL_MS = 60 * 60_000;
+// Short, so a change at the core (a new or withdrawn `prompt=create`, moved endpoints) is followed within minutes. While
+// the core can't be read, the last answer stays in use (getDiscovery).
+export const DISCOVERY_TTL_MS = 5 * 60_000;
 const JWKS_MIN_INTERVAL_MS = 30_000;
 const SKEW_S = 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,6 +72,8 @@ let jwksInFlight: Promise<void> | null = null;
 /** Tests: forget cached discovery and keys (a new mock provider). */
 export function resetCoreCache() {
   discovery = null;
+  createRefusedAt = 0;
+  discoveryRefresh = null;
   keys = null;
   jwksInFlight = null;
   service = null;
@@ -167,11 +173,57 @@ export class CoreError extends Error {
 
 export async function getDiscovery(s: OidcSettings | null = oidcSettings()): Promise<Discovery> {
   if (!s) throw new CoreError('OIDC is not configured');
-  if (discovery && discovery.issuer === s.issuer && Date.now() - discovery.at < DISCOVERY_TTL_MS) return discovery.doc;
-  const doc = (await getJson(`${s.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`)) as Discovery;
+  const mine = discovery && discovery.issuer === s.issuer ? discovery : null;
+  if (mine && Date.now() - mine.at < DISCOVERY_TTL_MS) return mine.doc;
+  let doc: Discovery;
+  try {
+    doc = (await getJson(`${s.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`)) as Discovery;
+  } catch (err) {
+    if (mine) return mine.doc; // the core is away: keep the last answer (the next call tries again)
+    throw err;
+  }
   if (!doc || doc.issuer !== s.issuer) throw new CoreError('core discovery: issuer mismatch');
   discovery = { issuer: s.issuer, doc, at: Date.now() };
   return doc;
+}
+
+/** The core says it understands `prompt=create` (an authorization that opens on its sign-up page). */
+export const supportsPromptCreate = (d: Discovery | null | undefined): boolean =>
+  Array.isArray(d?.prompt_values_supported) && d.prompt_values_supported.includes('create');
+
+let createRefusedAt = 0;
+/**
+ * Whether `prompt=create` may be sent now: discovery lists it, CORE_PROMPT_CREATE isn't `off`, and the core hasn't
+ * just refused it (`promptCreateRefused`). Whether sign-up is open is not read from here (CORE_SIGNUP decides that:
+ * a core lists the value even while its sign-up is closed).
+ */
+export const promptCreateUsable = (d: Discovery | null | undefined): boolean =>
+  corePromptCreate() !== 'off' && Date.now() - createRefusedAt >= DISCOVERY_TTL_MS && supportsPromptCreate(d);
+
+/**
+ * The core answered `invalid_request` to an authorization that carried `prompt=create` (a rolled-back core that still
+ * lists the value, or a stale discovery): stop sending it for one cache lifetime and read discovery again.
+ */
+export function promptCreateRefused() {
+  createRefusedAt = Date.now();
+  if (discovery) discovery = { ...discovery, at: 0 };
+  log.warn('core refused prompt=create: not sending it for a while', { minutes: DISCOVERY_TTL_MS / 60_000 });
+}
+
+let discoveryRefresh: Promise<unknown> | null = null;
+/**
+ * `promptCreateUsable` for /auth/config, which must never wait for the core: answers from the cached discovery
+ * (false while none is known) and re-reads a missing or old one in the background, one read at a time.
+ */
+export function promptCreateKnown(s: OidcSettings | null = oidcSettings()): boolean {
+  if (!s) return false;
+  const mine = discovery && discovery.issuer === s.issuer ? discovery : null;
+  if ((!mine || Date.now() - mine.at >= DISCOVERY_TTL_MS) && !discoveryRefresh) {
+    discoveryRefresh = getDiscovery(s)
+      .catch(() => {})
+      .finally(() => (discoveryRefresh = null));
+  }
+  return promptCreateUsable(mine?.doc);
 }
 
 /** Is `issuer` a usable core? Discovery must name exactly it and list a JWKS with keys. Null = yes, else the reason. */

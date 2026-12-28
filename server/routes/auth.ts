@@ -29,6 +29,7 @@ import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
 import { authMode, coreSignup, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
+import { promptCreateKnown } from '../identity/core.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
@@ -242,7 +243,7 @@ publicAuthRoutes.post(
     const last = lastResetMail.get(email) ?? 0;
     if (row && row.id !== 'deleted-user' && Date.now() - last > 60_000) {
       lastResetMail.set(email, Date.now());
-      const link = `${PUBLIC_URL}/reset?token=${encodeURIComponent(signResetToken(row.id, row.password_hash))}`;
+      const link = `${PUBLIC_URL}/reset?token=${encodeURIComponent(signResetToken(row.id, row.password_hash, row.email))}`;
       // Not awaited: waiting for SMTP only when the account exists would reveal it by timing.
       void sendMail({
         to: email,
@@ -280,12 +281,15 @@ publicAuthRoutes.post(
  * instead of the password form (CORE_PASSWORD_RESET_URL; server/identity/config.ts), absent when off. Nothing in local
  * or both mode, so those answers stay as they were. Sign-up has no link: it starts an authorization, and the core's
  * login page offers "Create an account" (only when `signup` is "open"; with "invite" the core's invitation email does it).
+ * `signupDirect: true` (only with `signup: "open"`): the core understands `prompt=create`, so "Create account" opens
+ * its sign-up page at once (`/auth/oidc/login?signup=1`; native apps send the prompt themselves). Absent otherwise.
  */
-function oidcOnlyPages(): { passwordResetUrl?: string; signup?: 'invite' | 'open' } {
+function oidcOnlyPages(): { passwordResetUrl?: string; signup?: 'invite' | 'open'; signupDirect?: true } {
   if (localEnabled() || !oidcEnabled()) return {};
   const reset = corePasswordResetUrl();
-  // `signup`: CORE_SIGNUP, whether the core lets strangers create an account (invite-only by default).
-  return { ...(reset ? { passwordResetUrl: reset } : {}), signup: coreSignup() };
+  const signup = coreSignup();
+  // `signup`: CORE_SIGNUP, whether the core lets strangers create an account (open by default).
+  return { ...(reset ? { passwordResetUrl: reset } : {}), signup, ...(signup === 'open' && promptCreateKnown() ? { signupDirect: true as const } : {}) };
 }
 
 // What the sign-in page should offer. `signupOpen` is true when anyone may
