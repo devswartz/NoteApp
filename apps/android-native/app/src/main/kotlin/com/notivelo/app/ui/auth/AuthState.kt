@@ -23,6 +23,8 @@ data class AuthState(
     val passwords: Boolean = true,
     /** "Create account" on the first screen when accounts are made at the core. */
     val coreSignUp: com.notivelo.app.data.CoreSignUp = com.notivelo.app.data.CoreSignUp.OFF,
+    /** Just signed in through "Create account": the shell says which account this is, with Sign out (SignedInAsToast). */
+    val signedUp: Boolean = false,
 )
 
 /** The app's registered redirect for core sign-in (the manifest's intent filter for this scheme). */
@@ -40,6 +42,8 @@ interface AuthActions {
     fun confirmCode() {}
     /** Drop the sign-in error (switching between Sign in and Create account). */
     fun clearError() {}
+    /** The "Signed in as …" toast after "Create account" was closed or used. */
+    fun dismissSignedUp() {}
     /** Ask [server] whether to show "Sign in with <core>" (AuthState.coreName). */
     fun loadCoreSignIn(server: String) {}
     /** Start a core sign-in; [open] shows the URL in the browser. */

@@ -435,6 +435,8 @@
   "login.core.registerButton": "Create your {name}",
   "login.core.inviteOnlyHint": "New here? Sign-up is by invitation: open the invite link from your email.",
   "login.core.backToSignIn": "Back to sign in",
+  "login.signedInAs": "Signed in as {email}",
+  "login.signedInAs.signOut": "Sign out",
   "members.signInAgain": "Sign in again",
   "members.personalNote": "This is your personal workspace, so it has no other members. Create a team workspace to work with others.",
   "members.noAccount": "No Notivelo account yet",

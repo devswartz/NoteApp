@@ -228,12 +228,15 @@ struct SignInScreen: View {
         .accessibilityIdentifier("core-create-account")
     }
 
-    private func startCore(signUp: Bool) {
+    private func startCore(signUp: Bool, retried: Bool = false) {
         Task {
             guard !session.busy, let url = await session.beginCoreSignIn(signUp: signUp) else { return }
             do {
                 let callback = try await webAuth.authenticate(using: url, callbackURLScheme: SessionModel.coreCallbackScheme, preferredBrowserSession: .shared)
-                session.finishCoreSignIn(callback: callback)
+                session.finishCoreSignIn(callback: callback) { ok in
+                    // The sign-up page was refused: once more, through the sign-in page (never a second time).
+                    if !ok, signUp, !retried, session.coreCreateRefused { startCore(signUp: true, retried: true) }
+                }
             } catch {
                 // Cancelled by the person (or the sheet couldn't open): stay on the sign-in screen.
             }

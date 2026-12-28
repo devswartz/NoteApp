@@ -218,6 +218,10 @@ enum L10n {
     }
     static var loginCoreRegisterText: String { NSLocalizedString("login.core.registerText", value: "On the next page, choose “Create an account”. You’ll come back here signed in.", comment: "") }
     static var loginCoreRegisterTextDirect: String { NSLocalizedString("login.core.registerTextDirect", value: "You’ll create your account on the next page and come back here signed in.", comment: "") }
+    static func loginSignedInAs(email: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("login.signedInAs", value: "Signed in as %1$@", comment: ""), email.description)
+    }
+    static var loginSignedInAsSignOut: String { NSLocalizedString("login.signedInAs.signOut", value: "Sign out", comment: "") }
     static var membersNoAccount: String { NSLocalizedString("members.noAccount", value: "No Notivelo account yet", comment: "") }
     static var membersPersonalNote: String { NSLocalizedString("members.personalNote", value: "This is your personal workspace, so it has no other members. Create a team workspace to work with others.", comment: "") }
     static var membersSignInAgain: String { NSLocalizedString("members.signInAgain", value: "Sign in again", comment: "") }

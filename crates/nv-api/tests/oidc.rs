@@ -538,6 +538,8 @@ fn a_core_that_refuses_the_sign_up_page_is_not_asked_again() {
         "create consent"
     );
     assert!(!c.oidc_create_refused());
+    // Never with a second-factor demand: a new account couldn't finish it.
+    assert!(!callback_params(&start.authorize_url).contains_key("acr_values"));
     // Rolled back: the core still lists the value and answers invalid_request.
     let err = c
         .oidc_complete(&format!(
@@ -546,13 +548,41 @@ fn a_core_that_refuses_the_sign_up_page_is_not_asked_again() {
         ))
         .unwrap_err();
     assert!(
-        matches!(err, ApiError::Http { ref message, .. } if message.contains("Create an account"))
+        matches!(err, ApiError::Http { code: Some(ref c), .. } if c == "oidc_create_refused"),
+        "the app starts again once"
     );
     assert!(c.oidc_create_refused());
     // The next try is the sign-in page (which offers "Create an account"), and it works.
     s.reply(200, cfg).reply(200, d);
     let again = c.oidc_begin_signup(REDIRECT).unwrap();
     assert_eq!(callback_params(&again.authorize_url)["prompt"], "consent");
+    // A second invalid_request (no `create` was sent this time) is the normal error: no loop.
+    let e = c
+        .oidc_complete(&format!(
+            "{REDIRECT}?error=invalid_request&state={}",
+            again.state
+        ))
+        .unwrap_err();
+    assert!(matches!(e, ApiError::Http { code: Some(ref c), .. } if c == "invalid_request"));
+
+    // The answer must carry our state, and the core's issuer when it names one.
+    let s3 = Script::default();
+    let mut cfg3 = config();
+    cfg3["signup"] = json!("open");
+    cfg3["signupDirect"] = json!(true);
+    let mut d3 = discovery();
+    d3["prompt_values_supported"] = json!(["create"]);
+    s3.reply(200, cfg3).reply(200, d3);
+    let c3 = Client::with_transport("https://app.example", Box::new(s3.clone()));
+    let start3 = c3.oidc_begin_signup(REDIRECT).unwrap();
+    let e = c3
+        .oidc_complete(&format!(
+            "{REDIRECT}?error=invalid_request&iss=https%3A%2F%2Fevil.example&state={}",
+            start3.state
+        ))
+        .unwrap_err();
+    assert!(matches!(e, ApiError::Http { code: Some(ref c), .. } if c == "invalid_request"));
+    assert!(!c3.oidc_create_refused());
 
     // A refused sign-in (no `create` sent) changes nothing.
     let s2 = Script::default();

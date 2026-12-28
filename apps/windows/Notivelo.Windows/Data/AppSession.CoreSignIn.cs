@@ -43,7 +43,10 @@ internal sealed partial class AppSession
 
     /// <summary>The core sign-in; true when it finished. While signed in (the members screen's "Sign in again" after core_reauth_required) it replaces the
     /// session for the same user and the shell stays; a failure is left in <see cref="Error"/>.</summary>
-    public async Task<bool> SignInWithCoreAsync(bool signUp = false)
+    /// <summary>Set by a sign-in that came from "Create account": the email the shell shows once in "Signed in as …" with Sign out (ShellView).</summary>
+    public static string? SignedUpAs { get; set; }
+
+    public async Task<bool> SignInWithCoreAsync(bool signUp = false, bool retried = false)
     {
         if (Preview || Busy) return false;
         Busy = true; Error = null; Raise();
@@ -61,6 +64,8 @@ internal sealed partial class AppSession
             var (signedIn, latest) = await RunAsync(core, c => (c.FinishCoreSignIn(callback), c.RefreshToken()));
             if (core != _core) return false;
             Busy = false;
+            // A browser the core already knew continues as that account without the sign-up page: the shell says who is signed in.
+            if (signUp) SignedUpAs = signedIn.User.Email;
             DidSignIn(signedIn.User, latest ?? signedIn.RefreshToken);
             return true;
         }
@@ -68,6 +73,10 @@ internal sealed partial class AppSession
         {
             if (core != _core) return false;
             Busy = false;
+            // The account's sign-up page was refused (a core that lists prompt=create but doesn't take it): once more,
+            // through its sign-in page. The core doesn't send `create` again, and `retried` stops a second round.
+            if (signUp && !retried && e is N.CoreException.Server { code: "oidc_create_refused" })
+                return await SignInWithCoreAsync(signUp: true, retried: true);
             Error = e switch
             {
                 N.CoreException.Server { code: "access_denied" } => null, // cancelled in the browser: say nothing

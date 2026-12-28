@@ -184,6 +184,8 @@ public static class L10n
     public static string LoginCoreRegisterButton(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("login_core_registerButton", "Create your {0}"), name);
     public static string LoginCoreRegisterText => Get("login_core_registerText", "On the next page, choose “Create an account”. You’ll come back here signed in.");
     public static string LoginCoreRegisterTextDirect => Get("login_core_registerTextDirect", "You’ll create your account on the next page and come back here signed in.");
+    public static string LoginSignedInAs(object email) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("login_signedInAs", "Signed in as {0}"), email);
+    public static string LoginSignedInAsSignOut => Get("login_signedInAs_signOut", "Sign out");
     public static string MembersNoAccount => Get("members_noAccount", "No Notivelo account yet");
     public static string MembersPersonalNote => Get("members_personalNote", "This is your personal workspace, so it has no other members. Create a team workspace to work with others.");
     public static string MembersSignInAgain => Get("members_signInAgain", "Sign in again");

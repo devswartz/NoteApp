@@ -363,6 +363,17 @@ final class SessionModel {
     /// "Create account" on the first screen when accounts are made at the core (`passwordsAllowed` is false):
     /// straight to its sign-up page, through the view that explains the next page, or by invitation only.
     private(set) var coreSignup: CoreSignup = .off
+    /// The last core sign-up came back refused by the core (`oidc_create_refused`).
+    private(set) var coreCreateRefused = false
+    /// The sign-in in the browser was started from "Create account" (also on its one retry).
+    private var coreSignUpPending = false
+    /// Just signed in through "Create account": the shell says once which account this is, with Sign out. A browser
+    /// the core already knew continues as that account without showing the sign-up page.
+    private(set) var signedUpNotice = false
+    func takeSignedUpNotice() -> Bool {
+        defer { signedUpNotice = false }
+        return signedUpNotice
+    }
     /// The app's registered redirect (the URL scheme in project.yml) for ASWebAuthenticationSession.
     static let coreCallbackScheme = "com.devswartz.notivelo"
     static let coreRedirectURI = "com.devswartz.notivelo:/oauth/callback"
@@ -384,6 +395,8 @@ final class SessionModel {
     /// Step 1: the URL to open in ASWebAuthenticationSession (nil, with `error` set, if it can't start).
     /// `signUp` ("Create account"): the core opens on its sign-up page when it supports that.
     func beginCoreSignIn(signUp: Bool = false) async -> URL? {
+        coreCreateRefused = false
+        coreSignUpPending = signUp
         busy = true
         error = nil
         let core = self.core
@@ -417,11 +430,16 @@ final class SessionModel {
                 self.busy = false
                 switch result {
                 case let .success(s):
+                    if self.coreSignUpPending { self.signedUpNotice = true }
+                    self.coreSignUpPending = false
                     self.didSignIn(s.user, token: latest ?? s.refreshToken)
                     done?(true)
                 case let .failure(e):
                     defer { done?(false) }
                     if case let .Server(_, _, code)? = e as? CoreError, code == "access_denied" { return } // cancelled: say nothing
+                    // The account's sign-up page didn't open (a core that refuses `prompt=create`): the sign-in
+                    // screen starts once more, through the sign-in page (SignInScreen.startCore).
+                    if case let .Server(_, _, code)? = e as? CoreError, code == "oidc_create_refused" { self.coreCreateRefused = true }
                     self.error = CoreBridge.message(e)
                 }
             }

@@ -468,16 +468,26 @@ impl Client {
                 Some("oidc_state"),
             ));
         }
+        let iss_ok = p
+            .get("iss")
+            .map_or(true, |iss| iss == &pending.endpoints.issuer);
         if let Some(e) = p.get("error") {
-            let msg = if e == "access_denied" {
-                "Sign-in was cancelled."
-            } else if e == "invalid_request" && pending.create {
-                // A core that lists `prompt=create` but refuses it (rolled back): the next try
-                // opens its sign-in page, which offers "Create an account".
+            // A core that lists `prompt=create` but refuses it (rolled back) answers
+            // invalid_request. Matched on our own record that this request carried `create`
+            // (state checked above), not on the description. The app starts again once
+            // (`oidc_create_refused`); that request carries no `create`, so it can't repeat.
+            if e == "invalid_request" && pending.create && iss_ok {
                 self.oidc
                     .create_refused
                     .store(true, std::sync::atomic::Ordering::Relaxed);
-                "The sign-up page didn't open. Try again and choose “Create an account” on the next page."
+                return Err(http_error(
+                    401,
+                    "The sign-up page didn't open. Try again and choose “Create an account” on the next page.",
+                    Some("oidc_create_refused"),
+                ));
+            }
+            let msg = if e == "access_denied" {
+                "Sign-in was cancelled."
             } else {
                 "Sign-in didn't work. Try again."
             };
