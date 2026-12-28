@@ -2,7 +2,8 @@
 // the core has no usable password, so the dialog offers "Confirm with your <provider>" instead of a password field. That
 // starts a fresh sign-in at the core (max_age=0, prompt=login), comes back to Settings with ?delete=1, reopens the
 // dialog, and one click deletes. This spec starts its own server in AUTH_MODE=oidc against the in-process mock core
-// (tests/fixtures/mockCore.ts); the suite's main servers run AUTH_MODE=local.
+// (tests/fixtures/mockCore.ts); the suite's main servers run AUTH_MODE=local. CORE_ACCOUNT_DELETE_APP=off: the default,
+// deleting the whole account at the core, is tests/e2e/78-delete-shared-account.spec.ts.
 import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -60,6 +61,7 @@ test.beforeAll(async () => {
       OIDC_CLIENT_SECRET: core.webClientSecret,
       OIDC_NATIVE_CLIENT_ID: core.nativeClientId,
       OIDC_PROVIDER_NAME: PROVIDER,
+      CORE_ACCOUNT_DELETE_APP: 'off',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

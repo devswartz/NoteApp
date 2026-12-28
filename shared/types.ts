@@ -59,9 +59,13 @@ export interface AccountDeletionPreview {
   /**
    * How DELETE /auth/account is confirmed (docs/design/account-deletion-reauth.md): `password` (the password in the
    * body, as always) or `reauth` (a recent sign-in at Notivelo ID: accounts created there, and everyone in
-   * AUTH_MODE=oidc). Absent from older servers (= password).
+   * AUTH_MODE=oidc). Absent from older servers (= password). `shared` (docs/design/shared-account-delete.md): the
+   * account is on the shared login and is deleted as a whole, in every app that uses it, on the core's page
+   * (`sharedDeleteUrl`); DELETE /auth/account answers 409 delete_at_core.
    */
-  deleteConfirm?: 'password' | 'reauth';
+  deleteConfirm?: 'password' | 'reauth' | 'shared';
+  /** shared only: the core's "delete your account" page (absolute URL), opened in the browser. */
+  sharedDeleteUrl?: string;
   /** reauth only: the web route that starts the re-authentication (add `&return=<path>`). */
   reauthUrl?: string;
   /** reauth only: how long a re-authentication counts, in seconds. */
