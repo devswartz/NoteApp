@@ -1,7 +1,6 @@
 package com.notivelo.app.look
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,25 +59,28 @@ class DeleteAccountShots {
         account = AccountState(deletion = DeletionState(open = open, preview = preview)),
     )
 
-    private fun shot(preview: AccountDeletionPreview, mode: ThemeMode = ThemeMode.Light) = paparazzi.snapshot {
+    /** One piece per shot: Paparazzi caps a snapshot's height, and the card with the dialog under it does not fit. */
+    private fun shot(preview: AccountDeletionPreview, dialog: Boolean, mode: ThemeMode = ThemeMode.Light) = paparazzi.snapshot {
         NotiveloTheme(mode) {
             CompositionLocalProvider(LocalPhone provides true, LocalDialogInPlace provides true) {
                 Column(Modifier.background(pal().bg).padding(16.dp).widthIn(max = 398.dp).fillMaxWidth()) {
-                    // The card, then the dialog's card under it (on a device it is a window over the page).
-                    DeleteAccountCard(state(preview, open = false), NoActions)
-                    Box(Modifier.padding(8.dp))
-                    DeleteAccountDialog(state(preview, open = true), NoActions)
+                    // The dialog's card is drawn in place (on a device it is a window over the page).
+                    if (dialog) DeleteAccountDialog(state(preview, open = true), NoActions)
+                    else DeleteAccountCard(state(preview, open = false), NoActions)
                 }
             }
         }
     }
 
-    @Test fun shared_account() = shot(shared)
-    @Test fun dark_shared_account() = shot(shared, ThemeMode.Dark)
+    @Test fun shared_card() = shot(shared, dialog = false)
+    @Test fun dark_shared_card() = shot(shared, dialog = false, mode = ThemeMode.Dark)
+    @Test fun shared_dialog() = shot(shared, dialog = true)
+    @Test fun dark_shared_dialog() = shot(shared, dialog = true, mode = ThemeMode.Dark)
 
     /** Shared, but the server sent no address that can be opened: the message, no button, no password field. */
-    @Test fun shared_account_without_address() = shot(shared.copy(sharedDeleteUrl = null))
+    @Test fun shared_dialog_without_address() = shot(shared.copy(sharedDeleteUrl = null), dialog = true)
 
-    /** A password account: today's dialog. */
-    @Test fun password_account() = shot(workspaces)
+    /** A password account: today's card and dialog. */
+    @Test fun password_card() = shot(workspaces, dialog = false)
+    @Test fun password_dialog() = shot(workspaces, dialog = true)
 }
