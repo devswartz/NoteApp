@@ -176,6 +176,11 @@ fun SignInScreen(
     coreName: String? = null,
     onLoadCore: (server: String) -> Unit = {},
     onCoreSignIn: (server: String, open: (String) -> Unit) -> Unit = { _, _ -> },
+    /** The email + password form (false: accounts are made and used at the core only). */
+    passwords: Boolean = true,
+    /** "Create account" on the first screen when [passwords] is off. */
+    coreSignUp: com.notivelo.app.data.CoreSignUp = com.notivelo.app.data.CoreSignUp.OFF,
+    onCoreSignUp: (server: String, open: (String) -> Unit) -> Unit = { _, _ -> },
     /** Start in "Create your account" (the look states). */
     startRegistering: Boolean = false,
     allowServerChange: Boolean = serverChangeAllowed(),
@@ -200,6 +205,8 @@ fun SignInScreen(
     }
     val shownServer = if (allowServerChange) serverText else com.notivelo.app.data.DEFAULT_SERVER
     androidx.compose.runtime.LaunchedEffect(shownServer) { onLoadCore(shownServer) }
+    // Core only: no password form; "Create account" sits under the sign-in button (web `Login.tsx`).
+    val coreOnly = coreName != null && !passwords
     val submit = {
         if (!busy) {
             if (registering) onRegister(shownServer, name, email, password) else onSignIn(shownServer, email, password)
@@ -219,13 +226,37 @@ fun SignInScreen(
             Modifier.padding(top = 24.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (coreName != null && !registering) {
+            if (coreOnly && registering) {
+                WText(
+                    androidx.compose.ui.res.stringResource(if (coreSignUp == com.notivelo.app.data.CoreSignUp.DIRECT) com.notivelo.app.R.string.login_core_registerTextDirect else com.notivelo.app.R.string.login_core_registerText),
+                    14f * k, p.textMuted, lineHeight = 1.5f, maxLines = 4,
+                )
+                AuthButton(
+                    androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.login_core_registerButton, coreName ?: ""),
+                    primary = true, enabled = !busy, onClick = { onCoreSignUp(shownServer) { url -> openWeb(context, url) } },
+                )
+            } else if (coreName != null && !registering) {
                 AuthButton("Sign in with $coreName", primary = true, enabled = !busy, onClick = { onCoreSignIn(shownServer) { url -> openWeb(context, url) } })
-                WText("or use your Notivelo password", 12.5f * k, p.textMuted, Modifier.fillMaxWidth(), align = TextAlign.Center)
+                if (!coreOnly) {
+                    WText("or use your Notivelo password", 12.5f * k, p.textMuted, Modifier.fillMaxWidth(), align = TextAlign.Center)
+                } else if (coreSignUp == com.notivelo.app.data.CoreSignUp.INVITE) {
+                    WText(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.login_core_inviteOnlyHint), 12.5f * k, p.textMuted, Modifier.fillMaxWidth(), align = TextAlign.Center, lineHeight = 1.4f, maxLines = 3)
+                } else if (coreSignUp != com.notivelo.app.data.CoreSignUp.OFF) {
+                    AuthButton(
+                        androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.login_core_createAccount), primary = false, enabled = !busy,
+                        onClick = {
+                            if (coreSignUp == com.notivelo.app.data.CoreSignUp.DIRECT) onCoreSignUp(shownServer) { url -> openWeb(context, url) }
+                            else { registering = true; onClearError() }
+                        },
+                    )
+                }
             }
             if (advanced && allowServerChange) {
                 Field("Server", serverText, { serverText = it }, k, phone, KeyboardType.Uri, ImeAction.Next)
             }
+            if (coreOnly) {
+                if (error != null) WText(error, 13f * k, p.danger, lineHeight = 1.4f, maxLines = 3)
+            } else {
             if (registering) Field("Name", name, { name = it }, k, phone, KeyboardType.Text, ImeAction.Next)
             Field(
                 "Email", email, { email = it }, k, phone, KeyboardType.Email, ImeAction.Next,
@@ -260,8 +291,16 @@ fun SignInScreen(
                     WText(".", 12.5f * k, p.textMuted)
                 }
             }
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        if (coreOnly) {
+            if (registering) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                WText(
+                    androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.login_core_backToSignIn), 12.5f * k, p.accent,
+                    Modifier.tappable { registering = false; onClearError() }, weight = 500,
+                )
+            }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             WText(if (registering) "Already have an account? " else "New here? ", 12.5f * k, p.textMuted)
             WText(
                 if (registering) "Sign in" else "Create an account", 12.5f * k, p.accent,

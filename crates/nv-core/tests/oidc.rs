@@ -109,3 +109,78 @@ fn begin_and_finish_sign_in_keeps_the_token_like_today() {
         matches!(cancelled, CoreError::Server { status: 401, code: Some(ref c), .. } if c == "access_denied")
     );
 }
+
+#[test]
+fn create_account_follows_what_the_server_says_about_sign_up() {
+    let core_only = |signup: Option<&str>, direct: Option<bool>| {
+        let mut c = config(false);
+        if let Some(v) = signup {
+            c["signup"] = json!(v);
+        }
+        if let Some(v) = direct {
+            c["signupDirect"] = json!(v);
+        }
+        c
+    };
+    let ask = |cfg: serde_json::Value| {
+        let s = Script::default();
+        s.reply(200, cfg);
+        Core::with_transport("https://app.example", Box::new(s.clone()), None)
+            .sign_in_options()
+            .unwrap()
+            .core_signup
+    };
+    assert_eq!(ask(core_only(Some("open"), Some(true))), CoreSignup::Direct);
+    assert_eq!(ask(core_only(Some("open"), None)), CoreSignup::Explain);
+    assert_eq!(ask(core_only(Some("invite"), None)), CoreSignup::Invite);
+    assert_eq!(
+        ask(core_only(Some("invite"), Some(true))),
+        CoreSignup::Invite,
+        "invitation only wins"
+    );
+    assert_eq!(ask(core_only(None, None)), CoreSignup::Off, "older server");
+    // With passwords on, the form keeps its own "Create an account".
+    let mut both = config(true);
+    both["signup"] = json!("open");
+    both["signupDirect"] = json!(true);
+    assert_eq!(ask(both), CoreSignup::Off);
+    assert_eq!(ask(json!({ "signupOpen": true })), CoreSignup::Off);
+}
+
+#[test]
+fn begin_core_sign_up_opens_the_sign_up_page_when_the_core_lists_it() {
+    let s = Script::default();
+    let mut cfg = config(false);
+    cfg["signup"] = json!("open");
+    cfg["signupDirect"] = json!(true);
+    s.reply(200, cfg.clone()).reply(
+        200,
+        json!({ "issuer": ISS, "authorization_endpoint": format!("{ISS}/auth"), "token_endpoint": format!("{ISS}/token"), "prompt_values_supported": ["consent", "create"] }),
+    );
+    let core = Core::with_transport("https://app.example", Box::new(s.clone()), None);
+    let start = core
+        .begin_core_sign_up("com.devswartz.notivelo:/oauth/callback".into())
+        .unwrap();
+    let q = callback_params(&start.authorize_url);
+    assert_eq!(q["prompt"], "create consent");
+    assert_eq!(q["state"], start.state);
+    s.reply(200, json!({ "access_token": "at", "expires_in": 900, "refresh_token": "rt", "id_token": "idt" }))
+        .reply(200, json!({ "outcome": "created", "user": { "id": "u9", "email": "new@church.example", "name": "New", "color": "#000000", "emailVerified": true } }));
+    let signed = core
+        .finish_core_sign_in(format!(
+            "com.devswartz.notivelo:/oauth/callback?code=c&state={}",
+            start.state
+        ))
+        .unwrap();
+    assert_eq!(signed.user.id, "u9");
+
+    // A core that doesn't list it: the same request as signing in.
+    s.reply(200, cfg).reply(
+        200,
+        json!({ "issuer": ISS, "authorization_endpoint": format!("{ISS}/auth"), "token_endpoint": format!("{ISS}/token") }),
+    );
+    let plain = core
+        .begin_core_sign_up("com.devswartz.notivelo:/oauth/callback".into())
+        .unwrap();
+    assert_eq!(callback_params(&plain.authorize_url)["prompt"], "consent");
+}

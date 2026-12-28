@@ -143,6 +143,15 @@ final class SessionModel {
         if preview {
             user = Bdd.on ? BddStore.shared.user : User(id: "preview", email: "preview@notivelo", name: "Preview", color: "#3b82f6", emailVerified: true)
             phase = .signedIn
+            // -lookState sign-in-core / sign-up-core (CI pictures): the first screen when accounts are made at the Notivelo
+            // account, with example values and no network.
+            if Self.signInLook {
+                user = nil
+                phase = .signedOut
+                coreSignInName = "Notivelo account"
+                passwordsAllowed = false
+                coreSignup = .explain
+            }
         } else {
             restore()
             if pendingInvite?.email == nil { lookUpInvite() }
@@ -360,12 +369,32 @@ final class SessionModel {
     private(set) var coreSignInName: String?
     /// False once the server has switched to the core only (AUTH_MODE=oidc): the password form hides.
     private(set) var passwordsAllowed = true
+    /// "Create account" on the first screen when accounts are made at the core (`passwordsAllowed` is false):
+    /// straight to its sign-up page, through the view that explains the next page, or by invitation only.
+    private(set) var coreSignup: CoreSignup = .off
+    /// The last core sign-up came back refused by the core (`oidc_create_refused`).
+    private(set) var coreCreateRefused = false
+    /// The sign-in in the browser was started from "Create account" (also on its one retry).
+    private var coreSignUpPending = false
+    /// Just signed in through "Create account": the shell says once which account this is, with Sign out. A browser
+    /// the core already knew continues as that account without showing the sign-up page.
+    private(set) var signedUpNotice = false
+    func takeSignedUpNotice() -> Bool {
+        defer { signedUpNotice = false }
+        return signedUpNotice
+    }
     /// The app's registered redirect (the URL scheme in project.yml) for ASWebAuthenticationSession.
     static let coreCallbackScheme = "com.devswartz.notivelo"
     static let coreRedirectURI = "com.devswartz.notivelo:/oauth/callback"
 
+    /// The look states of the first screen (`sign-in-core`, `sign-up-core`): corpus mode only.
+    static var signInLook: Bool {
+        UserDefaults.standard.bool(forKey: "previewSignedIn") && ["sign-in-core", "sign-up-core"].contains(LookData.state ?? "")
+    }
+
     /// Ask the server what the sign-in screen should offer. Quietly keeps the password form when offline.
     func loadSignInOptions() {
+        guard !Self.signInLook else { return }
         let core = self.core
         queue.async {
             let o = try? core.signInOptions()
@@ -373,17 +402,25 @@ final class SessionModel {
                 guard core === self.core else { return }
                 self.coreSignInName = o?.coreName
                 self.passwordsAllowed = o?.passwords ?? true
+                self.coreSignup = o?.coreSignup ?? .off
             }
         }
     }
 
     /// Step 1: the URL to open in ASWebAuthenticationSession (nil, with `error` set, if it can't start).
-    func beginCoreSignIn() async -> URL? {
+    /// `signUp` ("Create account"): the core opens on its sign-up page when it supports that.
+    func beginCoreSignIn(signUp: Bool = false) async -> URL? {
+        coreCreateRefused = false
+        coreSignUpPending = signUp
         busy = true
         error = nil
         let core = self.core
         let result: Result<CoreSignInStart, Error> = await withCheckedContinuation { cont in
-            queue.async { cont.resume(returning: Result { try core.beginCoreSignIn(redirectUri: Self.coreRedirectURI) }) }
+            queue.async {
+                cont.resume(returning: Result {
+                    try signUp ? core.beginCoreSignUp(redirectUri: Self.coreRedirectURI) : core.beginCoreSignIn(redirectUri: Self.coreRedirectURI)
+                })
+            }
         }
         busy = false
         switch result {
@@ -408,11 +445,16 @@ final class SessionModel {
                 self.busy = false
                 switch result {
                 case let .success(s):
+                    if self.coreSignUpPending { self.signedUpNotice = true }
+                    self.coreSignUpPending = false
                     self.didSignIn(s.user, token: latest ?? s.refreshToken)
                     done?(true)
                 case let .failure(e):
                     defer { done?(false) }
                     if case let .Server(_, _, code)? = e as? CoreError, code == "access_denied" { return } // cancelled: say nothing
+                    // The account's sign-up page didn't open (a core that refuses `prompt=create`): the sign-in
+                    // screen starts once more, through the sign-in page (SignInScreen.startCore).
+                    if case let .Server(_, _, code)? = e as? CoreError, code == "oidc_create_refused" { self.coreCreateRefused = true }
                     self.error = CoreBridge.message(e)
                 }
             }
