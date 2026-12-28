@@ -24,6 +24,34 @@ test('privacy.md and terms.md render with headings and no leftover placeholders 
   assert.match(render(fs.readFileSync('legal/privacy.md', 'utf8')), /Settings → Profile → Delete account/);
 });
 
+test('the published texts carry their date and no draft marker', () => {
+  for (const file of ['legal/privacy.md', 'legal/terms.md']) {
+    const html = render(fs.readFileSync(file, 'utf8'));
+    assert.match(html, /Last updated: 28 December 2026/, file);
+    assert.doesNotMatch(html, /\[(WAITING|DRAFT|OPTION|DATE)|FILL IN/, file);
+  }
+  const privacy = render(fs.readFileSync('legal/privacy.md', 'utf8'));
+  assert.match(privacy, /href="https:\/\/id\.notiveloapp\.com\/account"/);
+  assert.match(privacy, /signed out everywhere, within about 15 minutes/);
+});
+
+// The store listings and the apps link to <web app>/privacy and <web app>/terms (docs/MOBILE.md): the addresses
+// must stay, and must open without signing in.
+test('/privacy and /terms are routes of the web app that need no sign-in', () => {
+  const app = fs.readFileSync('src/App.tsx', 'utf8');
+  const routers = app.split('<BrowserRouter>').slice(1);
+  assert.equal(routers.length, 2, 'the "confirm your email" router and the main router');
+  for (const router of routers) {
+    // In the main router, everything after "{user ? (" depends on being signed in.
+    const open = router.split('{user ? (')[0];
+    assert.match(open, /<Route path="\/privacy" element=\{<LegalPage doc="privacy" \/>\} \/>/);
+    assert.match(open, /<Route path="\/terms" element=\{<LegalPage doc="terms" \/>\} \/>/);
+  }
+  // The page itself asks for nothing that needs a session: only the public /auth/config.
+  const page = fs.readFileSync('src/pages/Legal.tsx', 'utf8');
+  assert.deepEqual([...page.matchAll(/get<[^(]*\('([^']+)'/g)].map((m) => m[1]), ['/auth/config']);
+});
+
 test('support.md renders with a contact email and links to the policies', () => {
   const html = render(fs.readFileSync('legal/support.md', 'utf8'));
   assert.match(html, /<h1>Support<\/h1>/);
