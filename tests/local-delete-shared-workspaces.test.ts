@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 
 const PW = 'password123';
+const PG = process.env.DB_DRIVER === 'postgres';
 let app: TestApp;
 let db: typeof import('../server/db.ts').db;
 
@@ -165,7 +166,13 @@ test('the planned new owner is gone by the handover: nothing is deleted and nobo
   const heir = s.people.Heir.user.id;
   const priv = (await app.call('POST', `/workspaces/${s.ws}/notebooks`, s.u.token, { name: 'Mine', visibility: 'private' })).data.id as string;
   assert.ok(priv);
-  db.exec(`CREATE TRIGGER heir_leaves AFTER DELETE ON notebooks BEGIN DELETE FROM workspace_members WHERE workspace_id = '${s.ws}' AND user_id = '${heir}'; END`);
+  // The same trigger in each engine's own words (the Postgres one goes past the SQLite-to-Postgres translation).
+  const leave = `DELETE FROM workspace_members WHERE workspace_id = '${s.ws}' AND user_id = '${heir}'`;
+  const pgRaw = (sql: string) => void (db as unknown as { client: { call(o: { sql: string; mode: 'simple' }): unknown } }).client.call({ sql, mode: 'simple' });
+  if (PG) {
+    pgRaw(`CREATE FUNCTION heir_leaves_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${leave}; RETURN NULL; END $$;
+      CREATE TRIGGER heir_leaves AFTER DELETE ON notebooks FOR EACH ROW EXECUTE FUNCTION heir_leaves_fn();`);
+  } else db.exec(`CREATE TRIGGER heir_leaves AFTER DELETE ON notebooks BEGIN ${leave}; END`);
   let logged = '';
   try {
     logged = await stderrDuring(async () => {
@@ -174,7 +181,8 @@ test('the planned new owner is gone by the handover: nothing is deleted and nobo
       assert.equal(r.data.code, 'delete_plan_changed');
     });
   } finally {
-    db.exec('DROP TRIGGER heir_leaves');
+    if (PG) pgRaw('DROP TRIGGER heir_leaves ON notebooks; DROP FUNCTION heir_leaves_fn();');
+    else db.exec('DROP TRIGGER heir_leaves');
   }
   // Every attempt was rolled back whole: the account, its private notebook, the workspace and both roles are as before.
   assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', s.u.user.id), 1, 'the account is still there');
