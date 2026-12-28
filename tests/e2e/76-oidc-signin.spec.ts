@@ -15,6 +15,8 @@ type Extra = Record<string, unknown>;
 const BOTH: Extra = { oidc: { name: NAME, issuer: 'https://id.example.com', loginUrl: '/api/auth/oidc/login' }, localPasswords: true };
 const OIDC: Extra = { ...BOTH, localPasswords: false, passwordResetUrl: RESET, signup: 'open' };
 const OIDC_INVITE: Extra = { ...OIDC, signup: 'invite' };
+/** A core that understands `prompt=create` (the server says so once the core's discovery lists it). */
+const OIDC_DIRECT: Extra = { ...OIDC, signupDirect: true };
 
 /** Answer /api/auth/config with the real config plus `extra` (null: the real one, i.e. AUTH_MODE=local). */
 async function fakeConfig(page: Page, extra: Extra | null) {
@@ -79,6 +81,83 @@ test('AUTH_MODE oidc: sign-in is one button to the core, no password form', asyn
   await expect.poll(() => seen.length).toBe(1);
   const u = new URL(seen[0]);
   expect(u.searchParams.get('return')).toBe('/');
+});
+
+test('AUTH_MODE oidc: the first screen offers "Create account" next to sign-in, and it goes straight to the core sign-up', async ({ page }) => {
+  await fakeConfig(page, OIDC_DIRECT);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, '');
+  const signIn = page.getByRole('button', { name: `Sign in with ${NAME}` });
+  const create = page.getByRole('button', { name: 'Create account', exact: true });
+  await expect(signIn).toBeVisible();
+  await expect(create).toBeVisible();
+  // Same card, same width, sign-in first; the second button is the secondary style, not a text link.
+  const [a, b] = [await signIn.boundingBox(), await create.boundingBox()];
+  expect(b!.y).toBeGreaterThan(a!.y);
+  expect(Math.round(b!.width)).toBe(Math.round(a!.width));
+  await expect(create).toHaveClass(/btn-secondary/);
+  await page.screenshot({ path: test.info().outputPath('oidc-first-screen.png') });
+  await create.click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.get('signup')).toBe('1');
+  expect(u.searchParams.get('return')).toBe('/');
+  // Sign-in itself never asks for the sign-up page.
+  await openLogin(page, '');
+  await page.getByRole('button', { name: `Sign in with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(2);
+  expect(new URL(seen[1]).searchParams.has('signup')).toBe(false);
+});
+
+test('AUTH_MODE oidc: after "Create account" the new person returns to the page that asked for sign-in', async ({ page }) => {
+  await fakeConfig(page, OIDC_DIRECT);
+  const seen = await catchCoreLogin(page);
+  // A deep link while signed out lands on /login; sign-up must bring them back to it, not to home.
+  const config = page.waitForResponse('**/api/auth/config');
+  await page.goto('/tasks?view=today');
+  await config;
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.get('signup')).toBe('1');
+  expect(u.searchParams.get('return')).toBe('/tasks?view=today');
+});
+
+test('AUTH_MODE oidc, a core without prompt=create: "Create account" opens the explaining page, whose button starts the core sign-in', async ({ page }) => {
+  await fakeConfig(page, OIDC);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, '');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  const box = page.getByTestId('login-core-register');
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(box).toContainText('choose “Create an account”');
+  expect(seen.length).toBe(0);
+  await box.getByRole('button', { name: `Create your ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  expect(new URL(seen[0]).searchParams.has('signup')).toBe(false);
+});
+
+test('AUTH_MODE oidc: a sign-up link (/login?mode=register) goes straight to the core sign-up when the core can', async ({ page }) => {
+  await fakeConfig(page, OIDC_DIRECT);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, `?mode=register&email=${encodeURIComponent('new.person@e2e.test')}`);
+  const box = page.getByTestId('login-core-register');
+  await expect(box).toContainText('You’ll create it on the next page and come back here signed in.');
+  await expect(box).not.toContainText('choose');
+  await box.getByRole('button', { name: `Create your ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.get('signup')).toBe('1');
+  expect(u.searchParams.get('login_hint')).toBe('new.person@e2e.test');
+});
+
+test('AUTH_MODE oidc + CORE_SIGNUP=invite: the first screen has no "Create account", only the invitation sentence', async ({ page }) => {
+  await fakeConfig(page, { ...OIDC_INVITE, signupDirect: true }); // even if a server said so: closed stays closed
+  await openLogin(page, '');
+  await expect(page.getByRole('button', { name: `Sign in with ${NAME}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('login-core-invite-hint')).toHaveText('New here? Sign-up is by invitation: open the invite link from your email.');
 });
 
 test('AUTH_MODE oidc: the register page starts the core sign-in (where they choose "Create an account")', async ({ page }) => {

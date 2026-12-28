@@ -626,6 +626,73 @@ test("oidc-only sign-in pages: the core's reset page and the update sentence, on
   }
 });
 
+test('sign-up entry: signup=1 asks the core for its sign-up page only when the core lists prompt=create, and comes back signed in', async () => {
+  const { resetCoreCache } = await import('../server/identity/core.ts');
+  const authorize = async (query: string) => {
+    const res = await fetch(`${app.origin}/api/auth/oidc/login?${query}`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    return new URL(res.headers.get('location')!);
+  };
+  process.env.AUTH_MODE = 'oidc';
+  try {
+    // A core that doesn't list prompt=create (today's): the normal sign-in, whose page offers "Create an account".
+    resetCoreCache();
+    assert.equal((await authorize('signup=1&return=/notes')).searchParams.get('prompt'), 'consent');
+    assert.ok(!('signupDirect' in (await app.call('GET', '/auth/config')).data), 'no direct sign-up advertised');
+    const old = core.addAccount({ email: `old-core-${crypto.randomUUID().slice(0, 8)}@church.example` });
+    const b0 = browserFor();
+    const done0 = await b0.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=%2Fnotes&login_hint=${encodeURIComponent(old.email)}`, (u) => u === `${PUBLIC}/notes` || u.startsWith(`${PUBLIC}/login`));
+    assert.equal(done0.url, `${PUBLIC}/notes`, 'still a working sign-in');
+    assert.deepEqual(core.signup.seen, []);
+
+    // The core learns prompt=create: discovery says so, the web is told, and "Create account" goes straight there.
+    core.signup.promptCreate = true;
+    resetCoreCache();
+    const u = await authorize('signup=1&return=/notes');
+    assert.equal(u.searchParams.get('prompt'), 'create consent', 'sign-up page, and consent for the refresh token');
+    for (const k of ['state', 'nonce', 'code_challenge']) assert.ok(u.searchParams.get(k), `${k} as on any sign-in`);
+    assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
+    assert.equal((await app.call('GET', '/auth/config')).data.signupDirect, true);
+    // Sign-in without signup=1 is unchanged; silent and step-up requests never turn into a sign-up.
+    assert.equal((await authorize('return=/notes')).searchParams.get('prompt'), 'consent');
+    assert.equal((await authorize('signup=1&silent=1')).searchParams.get('prompt'), 'none');
+    assert.equal((await authorize('signup=1&reauth=1')).searchParams.get('prompt'), 'login consent');
+    assert.equal((await authorize('signup=true')).searchParams.get('prompt'), 'consent');
+
+    // The whole way: Create account -> the core's sign-up -> back in the app, signed in, on the page asked for.
+    const acct = core.addAccount({ email: `brand-new-${crypto.randomUUID().slice(0, 8)}@church.example`, name: 'Brand New' });
+    const b = browserFor();
+    const done = await b.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=%2Fnotes&login_hint=${encodeURIComponent(acct.email)}`, (x) => x === `${PUBLIC}/notes` || x.startsWith(`${PUBLIC}/login`));
+    assert.equal(done.url, `${PUBLIC}/notes`);
+    assert.deepEqual(core.signup.seen, ['create consent']);
+    const me = await cookieCall(b, 'GET', '/me');
+    assert.equal(me.status, 200);
+    assert.equal(me.data.email, acct.email);
+    // The return path is checked exactly as for a sign-in: another site is never the way back.
+    const b2 = browserFor();
+    const evil = await b2.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=${encodeURIComponent('//evil.example/x')}&login_hint=${encodeURIComponent(acct.email)}`, (x) => x === `${PUBLIC}/` || !x.startsWith('http://') || x.startsWith(`${PUBLIC}/login`));
+    assert.equal(evil.url, `${PUBLIC}/`);
+
+    // Sign-up by invitation (CORE_SIGNUP=invite): nothing here opens it.
+    process.env.CORE_SIGNUP = 'invite';
+    assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'consent');
+    const inv = (await app.call('GET', '/auth/config')).data;
+    assert.equal(inv.signup, 'invite');
+    assert.ok(!('signupDirect' in inv));
+    delete process.env.CORE_SIGNUP;
+
+    // Passwords on (AUTH_MODE=both): the field is not sent; the password sign-up is the way in.
+    process.env.AUTH_MODE = 'both';
+    assert.ok(!('signupDirect' in (await app.call('GET', '/auth/config')).data));
+  } finally {
+    delete process.env.CORE_SIGNUP;
+    core.signup.promptCreate = false;
+    core.signup.seen.length = 0;
+    resetCoreCache();
+    process.env.AUTH_MODE = 'both';
+  }
+});
+
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {
   const pw = await app.signUp('Rolf');
   const acct = core.addAccount({ email: `rb-${crypto.randomUUID().slice(0, 8)}@church.example` });

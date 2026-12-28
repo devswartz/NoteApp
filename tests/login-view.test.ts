@@ -2,7 +2,7 @@
 // forms; only AUTH_MODE=oidc changes anything. docs/design/core-auth-migration.md §6, "oidc-only sign-in pages".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coreLoginHref, coreSignupInviteOnly, loginKind, safeCoreUrl } from '../src/pages/loginView.ts';
+import { coreLoginHref, coreSignupEntry, coreSignupInviteOnly, loginKind, safeCoreUrl } from '../src/pages/loginView.ts';
 import en from '../src/i18n/en.json' with { type: 'json' };
 
 const local = { signupOpen: false };
@@ -57,4 +57,22 @@ test('core sign-up: invite-only only when the server says so; an older server (n
     'Notivelo is invite-only right now. Ask a workspace owner to invite you; the invitation email lets you create your account.',
   );
   assert.equal(t('login.core.inviteEmailHint', { appName: 'Notivelo' }), 'Check your email for an invitation from Notivelo ID to create your account.');
+});
+
+test('Create account on the first screen: straight to the core when it can, the explaining page when not, never when invite-only', () => {
+  assert.equal(coreSignupEntry({ ...oidc, signup: 'open', signupDirect: true }), 'direct');
+  assert.equal(coreSignupEntry({ ...oidc, signup: 'open' }), 'explain');
+  assert.equal(coreSignupEntry(oidc), 'explain', 'an older server sends nothing');
+  assert.equal(coreSignupEntry(null), 'explain');
+  // A closed sign-up wins over anything else the server might say.
+  assert.equal(coreSignupEntry({ ...oidc, signup: 'invite' }), 'invite');
+  assert.equal(coreSignupEntry({ ...oidc, signup: 'invite', signupDirect: true }), 'invite');
+  assert.equal(coreSignupEntry({ ...oidc, signupDirect: 'yes' as never }), 'explain');
+  // The link: signup=1 after the return path (and the invitee's address); nothing extra for a sign-in.
+  assert.equal(coreLoginHref('/api/auth/oidc/login', { back: '/', signup: true }), '/api/auth/oidc/login?return=%2F&signup=1');
+  assert.equal(coreLoginHref('/api/auth/oidc/login', { back: '/w/1', hint: 'a@example.com', signup: true }), '/api/auth/oidc/login?return=%2Fw%2F1&login_hint=a%40example.com&signup=1');
+  assert.equal(coreLoginHref('/api/auth/oidc/login', { back: '/', signup: false }), '/api/auth/oidc/login?return=%2F');
+  assert.equal(en['login.core.createAccount'], 'Create account');
+  assert.equal(en['login.core.inviteOnlyHint'], 'New here? Sign-up is by invitation: open the invite link from your email.');
+  assert.ok(!/choose/.test(en['login.core.registerTextDirect']), 'no "choose on the next page" when the core opens on sign-up');
 });

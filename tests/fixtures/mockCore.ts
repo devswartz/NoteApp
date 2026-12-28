@@ -112,6 +112,8 @@ export async function startMockCore(opts: MockCoreOptions) {
   const audience = opts.audience ?? `${opts.appOrigin}/api`;
   const mcpResource = opts.mcpResource ?? `${opts.appOrigin}/mcp`;
   const firstParty = new Set([webClientId, nativeClientId]);
+  /** `prompt=create` support (off by default), and the prompt of every authorization that asked for it. */
+  const signup = { promptCreate: false, seen: [] as string[] };
 
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const kid = crypto.randomBytes(8).toString('hex');
@@ -260,7 +262,24 @@ export async function startMockCore(opts: MockCoreOptions) {
   provider.proxy = false;
 
   // 8. DCR leniency and the connector scope rules, as Koa middleware in front of the library (contract §8.2).
-  provider.use(async (ctx: { path: string; method: string; req: http.IncomingMessage; request: { body?: unknown }; query: Record<string, string>; querystring: string; is: (t: string) => string | false }, next: () => Promise<void>) => {
+  provider.use(async (ctx: { path: string; method: string; req: http.IncomingMessage; request: { body?: unknown }; query: Record<string, string>; querystring: string; is: (t: string) => string | false; body?: unknown }, next: () => Promise<void>) => {
+    // Sign-up straight from the app (OIDC "Initiating User Registration", `prompt=create`), switched on per test with
+    // `signup.promptCreate`: discovery lists the value, and an authorization that asks for it is noted and continues
+    // as the sign-in of the account just made (the real core shows its sign-up page first). Off (default): the library
+    // refuses the unknown prompt, like a core that doesn't know it.
+    if (signup.promptCreate && ctx.path === '/auth' && (ctx.query.prompt ?? '').split(' ').includes('create')) {
+      signup.seen.push(ctx.query.prompt);
+      const rest = ctx.query.prompt.split(' ').filter((v) => v !== 'create').join(' ');
+      const q = new URLSearchParams(ctx.querystring);
+      if (rest) q.set('prompt', rest);
+      else q.delete('prompt');
+      ctx.querystring = q.toString();
+    }
+    if (ctx.path === '/.well-known/openid-configuration') {
+      await next();
+      if (signup.promptCreate && ctx.body && typeof ctx.body === 'object') ctx.body = { ...ctx.body, prompt_values_supported: ['none', 'login', 'consent', 'create'] };
+      return;
+    }
     if (ctx.path === '/reg' && ctx.method === 'POST' && ctx.is('application/json')) {
       const body = JSON.parse((await readRaw(ctx.req)) || '{}') as Record<string, unknown>;
       const redirects = Array.isArray(body.redirect_uris) ? (body.redirect_uris as string[]) : [];
@@ -632,6 +651,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     webhookEvent,
     sendWebhook,
     addCimdDocument,
+    signup,
     directory,
     fail401,
     userCoreToken,

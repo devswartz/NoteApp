@@ -17,8 +17,8 @@ import { getUser } from '../auth.ts';
 import { HttpError, h } from '../http.ts';
 import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
-import { localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
-import { CoreError, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
+import { coreSignup, localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
+import { CoreError, getDiscovery, supportsPromptCreate, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
 import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, replaceSession, revokeCore, secureCookies, sessionByCookie, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
 import { coreWritesActive } from './authority.ts';
 import { coreWrite } from './coreWrites.ts';
@@ -78,6 +78,11 @@ async function beginLogin(req: Request, res: Response) {
   // `reauth=1`: a fresh authentication for account deletion (server/identity/accountDelete.ts): max_age=0 and
   // prompt=login make the core ask again and put a new auth_time in the ID token. Remembered as a "reauth:" prefix.
   const reauth = !silent && req.query.reauth === '1';
+  // `signup=1`: "Create account" on the sign-in page. The standard `prompt=create` opens the core on its sign-up page
+  // inside this same authorization, so the new person comes back signed in like any sign-in (same state, nonce, PKCE,
+  // browser cookie and return check). Only sent when the core's discovery lists it (an unknown prompt is an error
+  // there) and CORE_SIGNUP is open; otherwise this is the normal sign-in, whose page offers "Create an account".
+  const signup = !silent && !reauth && req.query.signup === '1' && coreSignup() === 'open' && supportsPromptCreate(d);
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
@@ -108,9 +113,11 @@ async function beginLogin(req: Request, res: Response) {
       ? { prompt: 'none' }
       : reauth
         ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'login consent' : 'login', max_age: '0' }
-        : scope.split(/\s+/).includes('offline_access')
-          ? { prompt: 'consent' }
-          : {}),
+        : signup
+          ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'create consent' : 'create' }
+          : scope.split(/\s+/).includes('offline_access')
+            ? { prompt: 'consent' }
+            : {}),
     ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
   });
   // RFC 8707: both resources in the authorisation request; the code exchange takes the app API (completeLogin).

@@ -24,6 +24,8 @@ export interface Discovery {
   registration_endpoint?: string;
   /** RFC 9126 PAR (the MCP gateway's single-screen consent). */
   pushed_authorization_request_endpoint?: string;
+  /** Initiating User Registration via OpenID Connect 1.0: lists `create` when the core opens straight on sign-up. */
+  prompt_values_supported?: string[];
 }
 
 /**
@@ -68,6 +70,7 @@ let jwksInFlight: Promise<void> | null = null;
 /** Tests: forget cached discovery and keys (a new mock provider). */
 export function resetCoreCache() {
   discovery = null;
+  discoveryRefresh = null;
   keys = null;
   jwksInFlight = null;
   service = null;
@@ -172,6 +175,28 @@ export async function getDiscovery(s: OidcSettings | null = oidcSettings()): Pro
   if (!doc || doc.issuer !== s.issuer) throw new CoreError('core discovery: issuer mismatch');
   discovery = { issuer: s.issuer, doc, at: Date.now() };
   return doc;
+}
+
+/** The core says it understands `prompt=create` (an authorization that opens on its sign-up page). */
+export const supportsPromptCreate = (d: Discovery | null | undefined): boolean =>
+  Array.isArray(d?.prompt_values_supported) && d.prompt_values_supported.includes('create');
+
+let discoveryRefresh: Promise<unknown> | null = null;
+/**
+ * `supportsPromptCreate` for /auth/config, which must never wait for the core: answers from the cached discovery
+ * (false while none is known) and re-reads a missing or old one in the background, one read at a time.
+ */
+export function promptCreateKnown(s: OidcSettings | null = oidcSettings()): boolean {
+  if (!s) return false;
+  const mine = discovery && discovery.issuer === s.issuer ? discovery : null;
+  if ((!mine || Date.now() - mine.at >= DISCOVERY_TTL_MS) && !discoveryRefresh) {
+    discoveryRefresh = (mine ? ((discovery = null), getDiscovery(s)) : getDiscovery(s))
+      .catch(() => {
+        if (mine && !discovery) discovery = mine; // keep the last answer while the core is away
+      })
+      .finally(() => (discoveryRefresh = null));
+  }
+  return supportsPromptCreate(mine?.doc);
 }
 
 /** Is `issuer` a usable core? Discovery must name exactly it and list a JWKS with keys. Null = yes, else the reason. */

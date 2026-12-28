@@ -507,6 +507,24 @@ the user picks "Create an account" on the core's login page and comes back signe
   sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
   on the next page they choose "Create an account".
 * The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* **"Create account" on the first screen (2026-12-28).** `/login` in AUTH_MODE=oidc shows a secondary button
+  "Create account" under "Sign in with …" (a new person saw only a sign-in before). What it does depends on the core:
+  * The core's discovery lists `create` in `prompt_values_supported` (OIDC "Initiating User Registration"):
+    `/auth/config` carries `signupDirect: true` and the button goes to `/api/auth/oidc/login?signup=1&return=…`. The
+    server adds `prompt=create` (`create consent` with `offline_access`, as the refresh token needs consent) to the
+    same authorization as any sign-in: same state, nonce, PKCE, browser cookie and `safeReturn`. The core shows its
+    sign-up page and then finishes the authorization, so the person lands signed in on the page they came from.
+    `/login?mode=register` then says "You'll create it on the next page" and its button sends `signup=1` too.
+  * It does not (core-v1.16 and older): no `signupDirect`; the button opens `/login?mode=register` as described above.
+    `signup=1` on the login route is then ignored (an unknown prompt is an error at the core), so nothing breaks in
+    either order of deployment.
+  * `CORE_SIGNUP=invite`: no button; the first screen says "New here? Sign-up is by invitation: open the invite link
+    from your email." `signup=1` is ignored and `signupDirect` is never sent. Nothing on this side opens a closed
+    sign-up; whether an account may be created is always the core's decision.
+  `/auth/config` never waits for the core: it answers from the cached discovery (`promptCreateKnown`,
+  `server/identity/core.ts`) and re-reads it in the background, so right after a start the button uses the explaining
+  page until the first read is in. `silent=1` and `reauth=1` win over `signup=1`. local and both are unchanged.
+  The native apps follow the same rule from the core's discovery (`rewrite/native`).
 * **`CORE_SIGNUP=open|invite`** (default `open`, as the core opens sign-up; set `invite` while it is invite-only).
   `/auth/config` carries `signup` only in AUTH_MODE=oidc. Config only: the core advertises no sign-up policy (discovery's
   `prompt_values_supported` only says whether `prompt=create` is understood, not whether sign-up is closed), so the server

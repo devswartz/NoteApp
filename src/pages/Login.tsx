@@ -9,7 +9,7 @@ import { syncThemePref } from '../store/ui.ts';
 import { APP_NAME, DOWNLOAD_PAGE_URL } from '../../shared/config.ts';
 import { platform } from '../platform/index.ts';
 import { t } from '../i18n/index.ts';
-import { coreLoginHref, coreSignupInviteOnly, loginKind, safeCoreUrl, type AuthConfigView } from './loginView.ts';
+import { coreLoginHref, coreSignupEntry, loginKind, safeCoreUrl, type AuthConfigView, type CoreSignupEntry } from './loginView.ts';
 import { Button } from '../components/ui.tsx';
 import { LegalLinks } from './Legal.tsx';
 
@@ -61,13 +61,13 @@ export function Login() {
   const [passwords, setPasswords] = useState(true);
   // AUTH_MODE=oidc only (src/pages/loginView.ts): 'core' turns sign-up and reset into the core's pages; 'update-app'
   // (an app shell whose page the server doesn't serve) asks for the new app. 'passwords' (local, both) is unchanged.
-  const [view, setView] = useState<{ kind: 'core' | 'update-app'; name: string; resetUrl: string | null; inviteOnly: boolean } | null>(null);
+  const [view, setView] = useState<{ kind: 'core' | 'update-app'; name: string; resetUrl: string | null; inviteOnly: boolean; signup: CoreSignupEntry } | null>(null);
   const [coreError] = useState(() => CORE_ERRORS[params.get('error') ?? ''] ?? (params.get('error') ? CORE_ERRORS.login_failed : ''));
   useEffect(() => {
     get<AuthConfigView & { signupOpen: boolean }>('/auth/config')
       .then((c) => {
         const kind = loginKind(c, sameOriginApi());
-        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, resetUrl: safeCoreUrl(c.passwordResetUrl), inviteOnly: coreSignupInviteOnly(c) });
+        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, resetUrl: safeCoreUrl(c.passwordResetUrl), inviteOnly: coreSignupEntry(c) === 'invite', signup: coreSignupEntry(c) });
         if (c.oidc && sameOriginApi()) setCore({ name: c.oidc.name });
         if (c.localPasswords === false && c.oidc) setPasswords(false);
         if (hasPendingInvite()) return;
@@ -77,8 +77,8 @@ export function Login() {
       })
       .catch(() => {});
   }, []);
-  /** Full-page navigation to the core's sign-in, back to where sign-in was needed afterwards. */
-  const toCore = () => {
+  /** Full-page navigation to the core's sign-in (`signup`: its sign-up page), back to where sign-in was needed afterwards. */
+  const toCore = (o: { signup?: boolean } = {}) => {
     // Back to where sign-in was needed, else home. An AI app waiting for consent (/oauth/authorize → consent page →
     // here): straight back to its consent page, so the connection finishes after the core sign-in (MCP_AS=own).
     // The page that sent us to /login (router state.from, path+search+hash: /open links, /w/... links), else this page.
@@ -89,7 +89,7 @@ export function Login() {
     const back = pending ?? ret?.back ?? (here.startsWith('/login') ? '/' : here);
     stashReturnHash(back, pending ? '' : ret?.hash ?? '');
     // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
-    window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email) }));
+    window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email), signup: o.signup }));
   };
   const backToSignIn = (
     <p className="muted small center">
@@ -140,9 +140,9 @@ export function Login() {
         )}
         {view?.kind === 'core' && mode === 'register' && !view.inviteOnly && (
           <div data-testid="login-core-register">
-            <p className="muted">{t('login.core.registerText', { name: view.name, appName: APP_NAME })}</p>
-            {/* The core has no sign-up link that comes back signed in: this starts the normal sign-in, whose page offers "Create an account". */}
-            <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore()}>
+            <p className="muted">{t(view.signup === 'direct' ? 'login.core.registerTextDirect' : 'login.core.registerText', { name: view.name, appName: APP_NAME })}</p>
+            {/* `direct`: the core opens on its sign-up page. Otherwise this starts the normal sign-in, whose page offers "Create an account". */}
+            <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore({ signup: view.signup === 'direct' })}>
               {t('login.core.registerButton', { name: view.name })}
             </Button>
             {backToSignIn}
@@ -172,12 +172,30 @@ export function Login() {
             >
               Sign in with {core.name}
             </Button>
+            {/* Someone without an account: the same card offers it, next to sign-in. Only on the web the server serves
+                (an app shell is told to update instead), and never when sign-up is by invitation. */}
+            {view?.kind === 'core' && !view.inviteOnly && (
+              <Button
+                variant="secondary"
+                size="lg"
+                className="auth-core"
+                data-testid="login-core-create"
+                onClick={() => (view.signup === 'direct' ? toCore({ signup: true }) : (setMode('register'), setError('')))}
+              >
+                {t('login.core.createAccount')}
+              </Button>
+            )}
             {coreError && (
               <div className="form-error" role="alert">
                 {coreError}
               </div>
             )}
             {passwords && <p className="muted small center">or use your {APP_NAME} password</p>}
+            {view?.kind === 'core' && view.inviteOnly && (
+              <p className="muted small center" data-testid="login-core-invite-hint">
+                {t('login.core.inviteOnlyHint')}
+              </p>
+            )}
           </>
         )}
         {passwords && (
