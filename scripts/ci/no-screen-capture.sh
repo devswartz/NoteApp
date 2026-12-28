@@ -11,7 +11,7 @@
 #   - XCUITest screen pictures in the test code the Mac compiles (apps/apple/BddTests): XCUIScreen, and .screenshot()
 #     outside `#if !os(macOS)` (on a Mac an element's screenshot is that part of the SCREEN, other apps included);
 #   - a Mac result bundle (mac.xcresult) left in a folder that is uploaded: it holds XCUITest's automatic screen pictures.
-# Run by apple-native.yml and bdd.yml before anything else on the Mac. Simulator pictures (simctl io) are not screen captures.
+# Run by apple-native.yml, apple-checks.yml and bdd.yml before the Mac app or its tests start. Simulator pictures (simctl io) are not screen captures.
 set -u
 cd "$(dirname "$0")/../.."
 bad=0
@@ -35,8 +35,10 @@ for f in $(grep -rlE '\.screenshot\(\)' apps/apple/BddTests --include='*.swift' 
   if [ -n "$out" ]; then echo "an XCUITest screenshot the Mac would take (wrap it in #if !os(macOS)):"; echo "$out"; bad=1; fi
 done
 
-# bdd.yml uploads bdd-out/: the Mac result bundle must be removed before the upload.
-if grep -q 'mac\.xcresult' .github/workflows/bdd.yml 2>/dev/null && ! grep -qE 'rm -rf[^#]*mac\.xcresult' .github/workflows/bdd.yml; then
+# bdd.yml uploads bdd-out/: the Mac result bundle must be removed before the upload, or left out of it (!bdd-out/*.xcresult).
+if grep -q 'mac\.xcresult' .github/workflows/bdd.yml 2>/dev/null \
+   && ! grep -qE 'rm -rf[^#]*mac\.xcresult' .github/workflows/bdd.yml \
+   && ! grep -qE '^[[:space:]]*!bdd-out/\*\.xcresult/\*\*' .github/workflows/bdd.yml; then
   echo ".github/workflows/bdd.yml: mac.xcresult is written into the uploaded folder and never removed"; bad=1
 fi
 
