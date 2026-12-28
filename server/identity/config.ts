@@ -295,6 +295,32 @@ function coreHostedUrl(env: NodeJS.ProcessEnv, setting: string | undefined, path
 export const corePasswordResetUrl = (env: NodeJS.ProcessEnv = process.env) => coreHostedUrl(env, env.CORE_PASSWORD_RESET_URL, '/recover');
 
 /**
+ * "Delete account" for accounts on the shared login (docs/design/shared-account-delete.md): the core's own page,
+ * `<CORE_ISSUER>/account/delete?app=<app id>&return_to=<url>`, deletes the whole account in every app that uses it.
+ *
+ *   CORE_ACCOUNT_DELETE_APP        the app id the core knows Notivelo by on that page. Default `notivelo` (staging and
+ *                                  production, web and native; confirmed by the core's owners from source and live
+ *                                  config, not yet exercised). `off`, `none` or `-`: the shared deletion is off and
+ *                                  deleting works as before.
+ *   CORE_ACCOUNT_DELETE_RETURN_TO  where the core's page links back to. Default: PUBLIC_URL + `/`. The core accepts
+ *                                  only the app's registered https origin (any path and query, at most 2000
+ *                                  characters); custom schemes, localhost and loopback are dropped silently, and it
+ *                                  is shown as a link, never followed as a redirect. `off`, `none` or `-`: not sent.
+ *
+ * Null when off (no core, `off`, or an app id that isn't a plain identifier).
+ */
+export function coreAccountDeleteUrl(env: NodeJS.ProcessEnv = process.env, publicUrl = env.PUBLIC_URL || PUBLIC_URL): string | null {
+  const issuer = coreIssuer(env);
+  const app = (env.CORE_ACCOUNT_DELETE_APP ?? '').trim() || 'notivelo';
+  if (!issuer || /^(off|-|none)$/i.test(app) || !/^[\w.:-]{1,100}$/.test(app) || !isAbsoluteUri(issuer)) return null;
+  const q = new URLSearchParams({ app });
+  const setting = env.CORE_ACCOUNT_DELETE_RETURN_TO?.trim();
+  const back = setting === undefined || setting === '' ? (publicUrl ? `${trimSlash(publicUrl)}/` : '') : /^(off|-|none)$/i.test(setting) ? '' : setting;
+  if (back && back.length <= 2000 && isAbsoluteUri(back)) q.set('return_to', back);
+  return `${trimSlash(issuer)}/account/delete?${q}`;
+}
+
+/**
  * `CORE_SIGNUP=open|invite` (default `open`): whether the core lets strangers create an account. With `invite`, the
  * web's AUTH_MODE=oidc sign-up pages don't offer "Create an account" (the invitation email from the core does it).
  * Config only: the core advertises nothing a closed sign-up could be read from (discovery's `prompt_values_supported`

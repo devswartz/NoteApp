@@ -4,6 +4,9 @@
 //   password  re-enter the password, as always;
 //   reauth    "Confirm with your <provider>": a fresh sign-in at the core (/api/auth/oidc/login?reauth=1) that comes
 //             back here with ?delete=1; the dialog reopens and the deletion is one click while it counts.
+//   shared    the account is on the shared login (docs/design/shared-account-delete.md): the card and the dialog say
+//             that the whole account goes, in every app that uses it, and the button leaves for the core's page
+//             (`sharedDeleteUrl`). Nothing is deleted from here.
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
@@ -45,10 +48,12 @@ export function DeleteAccountCard() {
     get<AccountDeletionPreview>('/auth/account/deletion-preview')
       .then((p) => {
         setPreview(p);
-        if (p.deleteConfirm === 'reauth') {
+        if (p.deleteConfirm === 'reauth' || p.deleteConfirm === 'shared') {
           get<{ oidc?: { name?: string } }>('/auth/config')
             .then((c) => c.oidc?.name && setProvider(c.oidc.name))
             .catch(() => {});
+        }
+        if (p.deleteConfirm === 'reauth') {
           // Back from the core: reopen the dialog to finish.
           if (returned) {
             setOpen(true);
@@ -61,7 +66,12 @@ export function DeleteAccountCard() {
   }, []);
 
   const reauth = preview?.deleteConfirm === 'reauth';
+  const shared = preview?.deleteConfirm === 'shared' && !!preview.sharedDeleteUrl;
   const confirmed = reauth && !!preview?.reauthValidUntil && returned && Date.parse(preview.reauthValidUntil) > Date.now();
+
+  // Deleted for everyone (others are in it; also what an older server's list means) or only the account's own.
+  const deletedShared = preview?.deletedWorkspaces.filter((w) => w.hasOthers !== false) ?? [];
+  const deletedAlone = preview?.deletedWorkspaces.filter((w) => w.hasOthers === false) ?? [];
 
   const close = () => {
     if (busy) return;
@@ -96,7 +106,14 @@ export function DeleteAccountCard() {
     toast(t('account.delete.done', { app: APP_NAME }));
   };
 
-  const description = reauth
+  /** Full-page navigation to the core's "delete your account" page; the way back is a link on that page. */
+  const leaveForShared = () => {
+    if (preview?.sharedDeleteUrl) window.location.assign(preview.sharedDeleteUrl);
+  };
+
+  const description = shared
+    ? t('account.delete.dialogShared', { app: APP_NAME, provider })
+    : reauth
     ? confirmed
       ? t('account.delete.dialogConfirmed', { app: APP_NAME, provider })
       : t('account.delete.dialogReauth', { app: APP_NAME, provider })
@@ -107,7 +124,7 @@ export function DeleteAccountCard() {
       <h3 className="card-title" id="delete-account-title">
         {t('account.delete.title')}
       </h3>
-      <p className="muted small card-desc">{t('account.delete.intro', { app: APP_NAME })}</p>
+      <p className="muted small card-desc">{shared ? t('account.delete.introShared', { app: APP_NAME, provider }) : t('account.delete.intro', { app: APP_NAME })}</p>
       <div className="small" style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
         <div>
           <strong>{t('account.delete.deletedLabel')}</strong> {t('account.delete.deletedText')}
@@ -115,14 +132,37 @@ export function DeleteAccountCard() {
         <div>
           <strong>{t('account.delete.staysLabel')}</strong> {t('account.delete.staysText')}
         </div>
+        {shared && (
+          <>
+            <div data-testid="delete-shared-how">
+              <strong>{t('account.delete.sharedHowLabel')}</strong> {t('account.delete.sharedHowText', { provider })}
+            </div>
+            <div>
+              <strong>{t('account.delete.sharedOwnerLabel')}</strong> {t('account.delete.sharedOwnerText')}
+              {!!preview?.blockedWorkspaces?.length && (
+                <span data-testid="delete-shared-refused"> {t('account.delete.sharedOwnerNames', { names: names(preview.blockedWorkspaces) })}</span>
+              )}
+            </div>
+          </>
+        )}
         {preview && (
           <>
-            {!!preview.blockedWorkspaces?.length && (
+            {!shared && !!preview.blockedWorkspaces?.length && (
               <div data-testid="blocked-ws-list">{t('account.deleteBlocked', { names: names(preview.blockedWorkspaces) })}</div>
             )}
-            {preview.deletedWorkspaces.length > 0 && (
+            {deletedShared.length > 0 && (
               <div data-testid="delete-ws-list">
-                <strong>{t('account.delete.wsDeletedLabel')}</strong> {t('account.delete.wsDeletedText', { names: names(preview.deletedWorkspaces) })}
+                <strong>{t('account.delete.wsDeletedLabel')}</strong> {t('account.delete.wsDeletedText', { names: names(deletedShared) })}
+              </div>
+            )}
+            {deletedAlone.length > 0 && (
+              <div data-testid="delete-ws-alone-list">
+                <strong>{t('account.delete.wsDeletedAloneLabel')}</strong> {t('account.delete.wsDeletedAloneText', { names: names(deletedAlone) })}
+              </div>
+            )}
+            {!!preview.closingWorkspaces?.length && (
+              <div data-testid="closing-ws-list">
+                <strong>{t('account.delete.wsClosingLabel')}</strong> {t('account.delete.wsClosingText', { names: names(preview.closingWorkspaces) })}
               </div>
             )}
             {preview.transferredWorkspaces.length > 0 && (
@@ -150,7 +190,7 @@ export function DeleteAccountCard() {
       <Dialog
         open={open}
         onClose={close}
-        title={t('account.delete.dialogTitle')}
+        title={shared ? t('account.delete.dialogTitleShared') : t('account.delete.dialogTitle')}
         size="sm"
         description={description}
         footer={
@@ -158,7 +198,11 @@ export function DeleteAccountCard() {
             <Button onClick={close} disabled={busy}>
               {t('account.delete.cancel')}
             </Button>
-            {reauth && !confirmed ? (
+            {shared ? (
+              <Button variant="danger" onClick={leaveForShared}>
+                {t('account.delete.sharedButton', { provider })}
+              </Button>
+            ) : reauth && !confirmed ? (
               <Button variant="danger" onClick={startReauth}>
                 {t('account.delete.reauthButton', { provider })}
               </Button>
@@ -174,10 +218,11 @@ export function DeleteAccountCard() {
           id="delete-account-form"
           onSubmit={(e) => {
             e.preventDefault();
+            if (shared) return;
             if ((reauth ? confirmed : !!password) && !busy) void submit();
           }}
         >
-          {reauth ? (
+          {shared ? null : reauth ? (
             (error || reauthFailed) && (
               <p className="small" role="alert" style={{ color: 'var(--danger, #c62828)', margin: 0 }}>
                 {error ?? t('account.delete.reauthFailed', { provider })}

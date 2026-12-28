@@ -47,6 +47,11 @@ export async function passwordHash(exec: Db, id: string): Promise<string | undef
   return (await exec.selectFrom('users').select('password_hash').where('id', '=', id).executeTakeFirst())?.password_hash;
 }
 
+/** What a password-reset link is bound to (server/auth.ts): the password hash and the address it was mailed to. */
+export async function resetBinding(exec: Db, id: string): Promise<{ password_hash: string; email: string } | undefined> {
+  return exec.selectFrom('users').select(['password_hash', 'email']).where('id', '=', id).executeTakeFirst();
+}
+
 export async function setPasswordHash(exec: Db, id: string, hash: string): Promise<void> {
   await exec.updateTable('users').set({ password_hash: hash }).where('id', '=', id).execute();
 }
