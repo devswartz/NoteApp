@@ -305,6 +305,8 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     // two plans ever disagree, stop before anything other people use is lost.
     if (kept.some((n) => doomed.includes(n.workspaceId))) throw new Error('account deletion: a notebook other people can open is in a workspace planned for deletion');
     for (const n of nbs) if (!doomed.includes(n.workspaceId)) treeWorkspaces.add(n.workspaceId);
+    // Other people's notebooks the user could manage, read while their grants still exist (step 9).
+    const managed = (await repo.notebooksManagedBy(tx, userId)).filter((n) => !doomed.includes(n.workspaceId));
     const doomedNbIds = await repo.notebooksInWorkspaces(tx, doomed);
     // Pages they locked (server/locks.ts) go with them wherever they are: nobody else may ever open them.
     const lockedPages = await repo.pagesLockedBy(tx, userId);
@@ -380,12 +382,14 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     for (const d of USER_FK_DECISIONS) await repo.repointUser(tx, d.table, d.column, DELETED_USER_ID, userId);
     await repo.deleteUser(tx, userId);
 
-    // 9. The notebooks that stay: the user's own grant went with them, so one of these may have nobody left who can
-    //    manage it. The app's rule for that (grants.ensureManagers) makes the people with a personal Edit grant
-    //    managers; with none, an owner or admin of the workspace can take the notebook over. Only these notebooks are
-    //    looked at, never the workspace's others.
-    for (const ws of new Set(kept.map((n) => n.workspaceId))) {
-      const ids = kept.filter((n) => n.workspaceId === ws).map((n) => n.id);
+    // 9. The notebooks that stay and the ones of other people the user could manage: the user's grants went with
+    //    them, so one of these may have nobody left who can manage it. The app's rule for that, the same as when
+    //    someone leaves a workspace (grants.ensureManagers), makes the people with a personal Edit grant managers;
+    //    with none, an owner or admin of the workspace can take the notebook over. Only these notebooks are looked
+    //    at, never the workspace's others.
+    const affected = [...kept, ...managed];
+    for (const ws of new Set(affected.map((n) => n.workspaceId))) {
+      const ids = affected.filter((n) => n.workspaceId === ws).map((n) => n.id);
       await grantsRepo.ensureManagers(tx, ws, ids);
       for (const id of ids) if (await grantsRepo.orphaned(tx, id, ws)) unmanaged.push(id);
     }
@@ -428,7 +432,7 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   if (newOwners.size) publish({ type: 'workspaces' }, { userIds: [...newOwners] });
   // Kept with only viewers in it: nobody can manage it until the operator assigns an owner (id only, no names).
   for (const id of ownerless) log.warn('account deletion left a workspace without an owner', { workspaceId: id });
-  // Kept for people who can only read it, or for a group: an owner or admin of the workspace can take it over.
+  // Left to people who can only read it, or to a group: an owner or admin of the workspace can take it over.
   for (const id of unmanaged) log.warn('account deletion left a notebook without a manager', { notebookId: id });
   return counts;
 }

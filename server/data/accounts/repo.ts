@@ -90,6 +90,20 @@ export async function privateNotebookPlan(exec: Db, userId: string): Promise<Pri
 }
 
 /**
+ * Notebooks someone else created on which `userId` holds a personal Manage grant. Read before the user's grants go:
+ * with them gone, one of these may have nobody left who can manage it (the same case as leaving a workspace).
+ */
+export const notebooksManagedBy = async (exec: Db, userId: string) =>
+  (
+    await all<{ id: string; workspace_id: string }>(
+      exec,
+      `SELECT n.id, n.workspace_id FROM notebook_grants g JOIN notebooks n ON n.id = g.notebook_id
+       WHERE g.principal_kind = 'user' AND g.principal_id = ? AND g.role = 'manage' AND n.created_by <> ? ORDER BY n.id`,
+      [userId, userId],
+    )
+  ).map((r) => ({ id: r.id, workspaceId: r.workspace_id }));
+
+/**
  * Postgres only: hold the user's private notebooks' rows until the deletion's transaction ends. Giving someone access
  * to a notebook inserts a notebook_grants row, whose foreign key needs the notebook's row; with it held here, such a
  * grant waits for the deletion instead of landing between "nobody else can open it" and the delete. (SQLite has one

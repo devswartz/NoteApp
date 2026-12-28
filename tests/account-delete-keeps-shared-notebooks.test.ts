@@ -249,6 +249,33 @@ test('a kept notebook that is in Trash stays in Trash; the link its owner publis
   assert.equal(grantOf(other.nb, s.people.Ed), 'edit', 'a notebook the deleted person had nothing to do with is not touched');
 });
 
+test('a notebook someone else created, where the deleted person was the only manager: the same rule as leaving the workspace', async () => {
+  const s = await team('Hana', { Mac: 'member', Ed: 'member', Rea: 'member', Adm: 'admin' });
+  // Mac made both and handed Manage to Hana; Mac's own grant is gone since.
+  const withEditor = await notebook(s.people.Mac, s.ws, 'Hana managed, Ed edits');
+  const readersOnly = await notebook(s.people.Mac, s.ws, 'Hana managed, Rea reads');
+  for (const x of [withEditor, readersOnly]) await share(s.people.Mac, x.nb, 'user', s.u.user.id, 'manage');
+  await share(s.people.Mac, withEditor.nb, 'user', s.people.Ed.user.id, 'edit');
+  await share(s.people.Mac, readersOnly.nb, 'user', s.people.Rea.user.id, 'view');
+  for (const x of [withEditor, readersOnly]) db.prepare("DELETE FROM notebook_grants WHERE notebook_id = ? AND principal_kind = 'user' AND principal_id = ?").run(x.nb, s.people.Mac.user.id);
+  // Still managed by someone else: Hana held Manage here too, next to Mac. Nothing changes for Ed.
+  const coManaged = await notebook(s.people.Mac, s.ws, 'Mac still manages');
+  await share(s.people.Mac, coManaged.nb, 'user', s.u.user.id, 'manage');
+  await share(s.people.Mac, coManaged.nb, 'user', s.people.Ed.user.id, 'edit');
+
+  const p = await preview(s.u);
+  assert.equal(p.keptNotebooks, 0, 'not hers: not counted among her notebooks');
+
+  const logged = await stderrDuring(() => del(s.u));
+  for (const x of [withEditor, readersOnly, coManaged]) assert.ok(nbExists(x.nb));
+  assert.equal(grantOf(withEditor.nb, s.people.Ed), 'manage', 'the editor manages it now');
+  assert.equal(grantOf(readersOnly.nb, s.people.Rea), 'view');
+  assert.ok(logged.includes(NO_MANAGER) && logged.includes(readersOnly.nb), 'nobody to promote: logged');
+  assert.ok(!logged.includes(withEditor.nb) && !logged.includes(coManaged.nb));
+  assert.equal(grantOf(coManaged.nb, s.people.Ed), 'edit', 'someone still manages it: no promotion');
+  assert.equal((await app.call('POST', `/notebooks/${readersOnly.nb}/take-over`, s.people.Adm.token)).status, 200);
+});
+
 test('the erasure path (the core deleted the account) keeps shared notebooks by the same rule', async () => {
   const s = await team('Cora', { Ed: 'member' });
   const k = await notebook(s.u, s.ws, 'Kept on erasure');
