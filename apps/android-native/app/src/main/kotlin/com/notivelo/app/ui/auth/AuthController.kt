@@ -127,7 +127,15 @@ class AuthController(
                     startCore(url, signUp = true, again, retry = true)
                     return@launch
                 }
-                // A cancelled sign-in ("Sign-in was cancelled.") or a refusal: say it on the sign-in screen.
+                // Cancelled in the browser (the account page's "Back to the app" answers access_denied): say nothing, as on
+                // Apple and Windows, and forget that this came from "Create account".
+                if ((e as? BackendError.Other)?.code == "access_denied") {
+                    signUpPending = false
+                    signUpOpen = null
+                    state.update { it.copy(signingIn = false, error = null) }
+                    return@launch
+                }
+                // A refusal: say it on the sign-in screen.
                 state.update { it.copy(signingIn = false, error = e.message?.takeIf { m -> m.isNotBlank() } ?: "Sign-in didn't work. Try again.") }
             }
         }

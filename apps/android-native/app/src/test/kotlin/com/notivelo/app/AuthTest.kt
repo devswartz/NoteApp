@@ -336,6 +336,30 @@ class AuthTest {
     }
 
     @Test
+    fun aCancelledCoreSignUpSaysNothingAndIsForgotten() {
+        val m = model()
+        backend.coreFinish = BackendError.Other("Sign-in was cancelled.", 400, "access_denied")
+        m.auth.startCoreSignUp("https://s.test") {}
+        m.auth.finishCoreSignIn("com.devswartz.notivelo:/oauth/callback?error=access_denied&state=s")
+        assertEquals(Phase.SignedOut, m.state.value.phase)
+        assertEquals(false, m.state.value.signingIn)
+        assertNull(m.state.value.error)
+        // A callback that arrives later without a new start (a plain sign-in) is not taken for a sign-up.
+        backend.coreFinish = null
+        m.auth.finishCoreSignIn("com.devswartz.notivelo:/oauth/callback?code=c&state=s")
+        assertEquals(Phase.SignedIn, m.state.value.phase)
+        assertEquals(false, m.state.value.auth.signedUp)
+
+        // Every other refusal is still said.
+        val n = model()
+        backend.coreFinish = BackendError.Other("The account refused this sign-in.", 400, "invalid_grant")
+        n.auth.startCoreSignIn("https://s.test") {}
+        n.auth.finishCoreSignIn("com.devswartz.notivelo:/oauth/callback?error=invalid_grant&state=s")
+        assertEquals("The account refused this sign-in.", n.state.value.error)
+        assertEquals(false, n.state.value.signingIn)
+    }
+
+    @Test
     fun afterCreateAccountTheShellSaysWhoIsSignedInAndASignInDoesNot() {
         val m = model()
         m.auth.startCoreSignIn("https://s.test") {}
