@@ -160,8 +160,10 @@ enum Steps {
             let f = el.frame
             // 120 px right of the picture, level with its middle (the picture is the box's last block, 90 tall), inside the box.
             Driver.clickAt(el, dx: min(Driver.pictureRight + 120, f.width - 24), dy: f.height - Driver.pictureMidFromBottom)
-            // Where the click was (screen y), for "the box containing … starts where I clicked".
-            w.noted["clickY"] = f.minY + f.height - Driver.pictureMidFromBottom
+            // Where the click was, for "the box containing … starts where I clicked": the picture's box and how far below its
+            // top the click was. Not a screen y: on the iPad the keyboard comes up after the tap and the page moves up for it.
+            w.noted["clickBox"] = box
+            w.noted["clickDy"] = f.height - Driver.pictureMidFromBottom
             // The caret in another box than the picture's: the new one (the readout's `caret` is the box's id).
             try Driver.waitState(w, "the caret in a new box beside the image") { s in
                 guard let caret = s["caret"], caret != "none", caret != "box" else { return false }
@@ -169,7 +171,9 @@ enum Steps {
             }
         },
         "edit.box_at_click": { w, a in
-            guard let clickY = w.noted["clickY"] as? CGFloat else { throw BddStepFailure(description: "no click noted") }
+            guard let clickBox = w.noted["clickBox"] as? String, let clickDy = w.noted["clickDy"] as? CGFloat else {
+                throw BddStepFailure(description: "no click noted")
+            }
             var found: String?
             try Driver.waitState(w, "a box with \"\(a[0])\"") { s in
                 found = Driver.lines(s).first { $0.1.contains { $0.contains(a[0]) } }?.0
@@ -180,6 +184,13 @@ enum Steps {
             try Driver.wait("the box with \"\(a[0])\"") { el.exists }
             // A new box's first line is centred on the click (the box starts 12 px above it; the Mac's box view also has
             // `MacBoxView.gutterTop`, 10, above the box). Snapped to the picture's top it would start about 45 px higher.
+            // Both boxes are read now, once the page has stopped moving (the iPad's keyboard pushes it up after the tap):
+            // the click is where it was on the PAGE, the picture's box top plus the click's offset in it.
+            let clicked = Driver.element(app, "box:\(clickBox)")
+            try Driver.wait("the box with the image") { clicked.exists }
+            try Driver.waitStill(clicked)
+            try Driver.waitStill(el)
+            let clickY = clicked.frame.minY + clickDy
             let top = el.frame.minY
             guard top <= clickY, top >= clickY - 34 else {
                 throw BddStepFailure(description: "the box with \"\(a[0])\" starts at y \(top), the click was at y \(clickY)")

@@ -8,7 +8,10 @@ Feature: Moving several pages at once
     Given I am signed in with sample data
     And I open the section "Work"
 
+  @pending-ipad
   Scenario: Select three pages and drag them into another section together
+    Pending on iPad: the iPad driver does not drive select mode (the step "I add the page … to the selection" is
+    Cmd-click on the Mac only) or the drag of the selection. The Mac runs this scenario.
     When I open the page "Welcome"
     And I add the page "Ribbon page" to the selection
     And I add the page "Task page" to the selection
