@@ -77,6 +77,10 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
+    env:
+      # No incremental build data in CI: nothing reuses it (Swatinem/rust-cache used to set this; it is gone from the Linux jobs,
+      # where its key differed per runner and a save of ~3 to 8 minutes was almost never read back).
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
@@ -86,11 +90,6 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
-          cache-bin: false
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -101,6 +100,10 @@ jobs:
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native') }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
+    env:
+      # No incremental build data in CI: nothing reuses it (Swatinem/rust-cache used to set this; it is gone from the Linux jobs,
+      # where its key differed per runner and a save of ~3 to 8 minutes was almost never read back).
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
@@ -110,12 +113,6 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
-          cache-bin: false
-          key: wasm
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
