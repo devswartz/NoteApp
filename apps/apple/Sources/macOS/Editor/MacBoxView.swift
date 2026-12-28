@@ -928,6 +928,10 @@ final class MacBoxView: NSTextView, EditorTarget {
         let picking = flags == [.command] && editor != nil && isEditable
         // A plain press drops the picked lines (Picks.swift).
         if flags.isEmpty { PagePicks.clearAll(self) }
+        if Bdd.on {
+            let p = convert(event.locationInWindow, from: nil)
+            BddTrace.note("boxDown:\(Int(p.x)),\(Int(p.y))")
+        }
         if let onMouseDown, onMouseDown(self, event) { return }
         // A click on a link opens it (Devon: a plain click, not only Cmd-click). A press that drags instead selects as usual; the
         // link's text is edited from a click just before or after it, or right-click > Edit Link… (`routeLinkItems`).
@@ -2354,6 +2358,20 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     /// The task lines drawn in this box, in order.
     func taskIds() -> [String] { rendering.taskTitles.map(\.id) }
+
+    /// BDD readout (`titleEnds`): just inside the end of each drawn task title's text, as an offset from this view's top-left
+    /// corner in window points (the page's zoom is in it). The row is one picture, so XCUITest has no element to aim a click
+    /// "at the end of the title" by; the place comes from what was drawn.
+    func bddTitleEnds() -> [(id: String, at: CGPoint)] {
+        let origin = convert(CGPoint.zero, to: nil)
+        return rendering.taskTitles.compactMap { t -> (id: String, at: CGPoint)? in
+            guard case let .shown(title, _, _) = tasks[t.id], let line = lineBox(t.offset) else { return nil }
+            let text = NSAttributedString(string: title, attributes: [.font: WebType.ui(16)]).size().width
+            let x = textContainerInset.width + t.x + max(min(text, t.width) - 3, 1)
+            let p = convert(CGPoint(x: x, y: line.top + 11 + 17), to: nil)
+            return (id: t.id, at: CGPoint(x: p.x - origin.x, y: origin.y - p.y))
+        }
+    }
 
     /// Cmd+X / Cmd+C over task lines on a task-model server: the task clipboard. A cut leaves the lines where they are,
     /// faded, until a paste moves them (Excel-style); a copy pastes as new tasks. False: the plain text clipboard.
