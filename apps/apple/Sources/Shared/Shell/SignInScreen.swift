@@ -11,7 +11,7 @@ struct SignInScreen: View {
     @State var email = ""
     @State var password = ""
     /// "Create an account" (Login.tsx's register mode): a name as well, the server confirms the address by email.
-    @State var registerMode = false
+    @State var registerMode = SessionModel.signInLook && LookData.state == "sign-up-core"
     @State var name = ""
     let theme = Theme.shared
 

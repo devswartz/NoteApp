@@ -143,6 +143,15 @@ final class SessionModel {
         if preview {
             user = Bdd.on ? BddStore.shared.user : User(id: "preview", email: "preview@notivelo", name: "Preview", color: "#3b82f6", emailVerified: true)
             phase = .signedIn
+            // -lookState sign-in-core / sign-up-core (CI pictures): the first screen when accounts are made at the Notivelo
+            // account, with example values and no network.
+            if Self.signInLook {
+                user = nil
+                phase = .signedOut
+                coreSignInName = "Notivelo account"
+                passwordsAllowed = false
+                coreSignup = .explain
+            }
         } else {
             restore()
             if pendingInvite?.email == nil { lookUpInvite() }
@@ -378,8 +387,14 @@ final class SessionModel {
     static let coreCallbackScheme = "com.devswartz.notivelo"
     static let coreRedirectURI = "com.devswartz.notivelo:/oauth/callback"
 
+    /// The look states of the first screen (`sign-in-core`, `sign-up-core`): corpus mode only.
+    static var signInLook: Bool {
+        UserDefaults.standard.bool(forKey: "previewSignedIn") && ["sign-in-core", "sign-up-core"].contains(LookData.state ?? "")
+    }
+
     /// Ask the server what the sign-in screen should offer. Quietly keeps the password form when offline.
     func loadSignInOptions() {
+        guard !Self.signInLook else { return }
         let core = self.core
         queue.async {
             let o = try? core.signInOptions()
