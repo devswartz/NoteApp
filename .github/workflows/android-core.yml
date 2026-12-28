@@ -54,6 +54,10 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 40
+    env:
+      # No incremental build data in CI: nothing reuses it (Swatinem/rust-cache used to set this; it is gone from the Linux jobs,
+      # where its key differed per runner and a save of ~3 to 8 minutes was almost never read back).
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
@@ -63,12 +67,6 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
-          cache-bin: false
-          key: android
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -127,6 +125,10 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
+    env:
+      # No incremental build data in CI: nothing reuses it (Swatinem/rust-cache used to set this; it is gone from the Linux jobs,
+      # where its key differed per runner and a save of ~3 to 8 minutes was almost never read back).
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
@@ -135,12 +137,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
-          cache-bin: false
-          key: kotlin-jvm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
