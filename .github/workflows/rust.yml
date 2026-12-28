@@ -156,7 +156,7 @@ jobs:
     # rewrite/native or main (the only pushes that start this workflow) and on a manual run of any branch; `key` skips the
     # build when the key is already published. On a pull request the job is skipped (a skipped job reports as skipped, not
     # pending; it is not a required check anywhere).
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
     permissions:
       contents: write # publish the prebuilt core (a fork pull request's token stays read-only; apple-core.yml never publishes on a PR)
     uses: ./.github/workflows/apple-core.yml
