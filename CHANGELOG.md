@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.124
+
+A web-only release; the desktop and App Store apps are unchanged.
+
+### Changed
+- Signing in: the first screen offers "Create account" beside "Sign in", and it opens the sign-up form directly instead of a sign-in form. After signing up you return to Notivelo, which says which account you are signed in with. Invitations keep working as before (#638).
+
 ## v1.5.123
 
 A web-only release; the desktop and App Store apps are unchanged.
