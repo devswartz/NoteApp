@@ -152,8 +152,16 @@ test('linking onto an account that never verified its email ends its earlier pas
   assert.equal((await app.call('POST', '/auth/refresh', undefined, { refreshToken: login.data.refreshToken })).status, 401, 'old session');
   for (const t of [squat.token, login.data.accessToken]) assert.equal((await app.call('GET', '/me', t)).status, 401, 'old access token');
   assert.equal((await app.call('POST', '/auth/reset', undefined, { token: reset, password: 'password456' })).status, 400, 'old reset link');
-  // It has no usable password, so deleting the account is confirmed with the core.
-  assert.equal(await (await import('../server/identity/accountDelete.ts')).deleteConfirmMethod(id), 'reauth');
+  // It is on the shared login now, so the whole account is deleted at the core (docs/design/shared-account-delete.md).
+  const { deleteConfirmMethod } = await import('../server/identity/accountDelete.ts');
+  assert.equal(await deleteConfirmMethod(id), 'shared');
+  // With that switched off: it has no usable password, so deleting the account is confirmed with the core.
+  process.env.CORE_ACCOUNT_DELETE_APP = 'off';
+  try {
+    assert.equal(await deleteConfirmMethod(id), 'reauth');
+  } finally {
+    delete process.env.CORE_ACCOUNT_DELETE_APP;
+  }
   // The owner can still set a password of their own by email, and those tokens work.
   await new Promise((r) => setTimeout(r, 1100)); // iat is in whole seconds
   assert.equal((await app.call('POST', '/auth/reset', undefined, { token: signResetToken(id, hashOf()), password: 'password789' })).status, 200);
