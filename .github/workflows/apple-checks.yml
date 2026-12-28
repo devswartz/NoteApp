@@ -113,8 +113,12 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
           tail -n 5 "$RUNNER_TEMP/mac-build.log"
 
-      # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS), and screenshots of the screen with
-      # screencapture. Artifact "mac-shots": the PNGs and the app's stderr.
+      # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS). The APP writes a picture of its own
+      # windows (-NVSnapshot, ShotArgs.swift) and quits; the Mac's screen is never captured (other apps are open on this Mac and
+      # the artifact is public; scripts/ci/no-screen-capture.sh). A state without a picture is an error, with no fallback.
+      # The guard and -NVSnapshot come from the native commit that is built (inputs.ref): a commit from before them has no
+      # guard script, so the step fails before the app is started.
+      # Artifact "mac-shots": the PNGs and the app's stderr.
       - name: Mac screenshots
         if: env.SHOTS == 'true'
         continue-on-error: true
@@ -122,26 +126,24 @@ jobs:
         run: |
           APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
           BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
-          OUT="$RUNNER_TEMP/mac-shots"; mkdir -p "$OUT"
+          OUT="$RUNNER_TEMP/mac-shots"; rm -rf "$OUT"; mkdir -p "$OUT"
           codesign -dv "$APP" 2>&1 | head -n 5 || true
           system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Resolution|Display Type" | head -n 3 || true
-          shoot() { # shoot <name> <app args...>
+          bash scripts/ci/no-screen-capture.sh || { echo "::error::no Mac pictures: the native commit has no screen-capture guard, or the guard failed"; exit 1; }
+          fail=0
+          shoot() { # shoot <name> <app args...>: the app draws its own windows into <name>.png and quits (delay 8 s + 3 s)
             local name="$1"; shift
-            "$BIN" "$@" > "$OUT/$name.log" 2>&1 &
+            "$BIN" "$@" -NVSnapshot "$OUT/$name.png" -NVSnapshotDelay 8 -ApplePersistenceIgnoreState YES > "$OUT/$name.log" 2>&1 &
             local pid=$!
-            sleep 12
-            if kill -0 "$pid" 2>/dev/null; then echo "$name: running (pid $pid)"; else echo "::warning::$name: the app exited"; fi
-            osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' > "$OUT/$name.front.log" 2>&1 || true
-            sleep 2
-            screencapture -x -t png "$OUT/$name.png" || echo "::warning::screencapture failed: $name"
-            if [ "$name" = canvas-boxes ]; then
-              # Typing, best effort (needs the runner to let System Events send keys).
-              osascript -e 'tell application "System Events" to keystroke "Typed on the Mac"' > "$OUT/$name.type.log" 2>&1 || true
-              sleep 2
-              screencapture -x -t png "$OUT/$name-typed.png" || true
+            for _ in $(seq 1 45); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+            if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; echo "::error::$name: the app wrote no picture within 45 s"; fi
+            wait "$pid" 2>/dev/null || true
+            # The log is uploaded: no account name of this Mac in it.
+            sed -i '' -E 's#/Users/[^/]+#/Users/user#g' "$OUT/$name.log" 2>/dev/null || true
+            if [ ! -s "$OUT/$name.png" ]; then
+              rm -f "$OUT/$name.png"; echo "::error::$name: no picture (the screen is never captured instead)"; fail=1
             fi
             ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i notivelo | head -n 3 || true
-            kill "$pid" 2>/dev/null || true; sleep 1
           }
           shoot canvas-boxes -previewSignedIn YES -page canvas-boxes
           shoot tasks -previewSignedIn YES -lookState tasks-my
@@ -153,6 +155,7 @@ jobs:
           shoot dark-edit-caret -previewSignedIn YES -theme dark -lookState edit-caret
           cp "$HOME"/Library/Logs/DiagnosticReports/*otivelo* "$OUT/" 2>/dev/null || true
           ls -l "$OUT"
+          exit "$fail"
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
         with:
