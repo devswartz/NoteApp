@@ -262,6 +262,8 @@
   "login.core.resetButton": "Reset password at {name}",
   "login.core.signInButton": "Sign in with {name}",
   "login.core.backToSignIn": "Back to sign in",
+  "login.signedInAs": "Signed in as {email}",
+  "login.signedInAs.signOut": "Sign out",
   "login.updateApp.message": "Sign-in has moved to your {name}. Update the {appName} app to continue.",
   "login.updateApp.download": "Get the new {appName} app",
   "modules.loading": "Loading {title}…",

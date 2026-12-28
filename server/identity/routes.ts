@@ -84,15 +84,18 @@ async function beginLogin(req: Request, res: Response) {
   // core's sign-up is closed, so it never decides that) and the core's discovery lists it, CORE_PROMPT_CREATE isn't
   // off and the core hasn't just refused it; otherwise this is the normal sign-in, whose page offers "Create an
   // account". Someone the core already knows in this browser just comes back signed in: a sign-in like any other.
-  // Remembered as a "signup:" prefix, for a core that refuses the value after all (completeLogin).
-  const signup = !silent && !reauth && req.query.signup === '1' && coreSignup() === 'open' && promptCreateUsable(d);
+  // Remembered as a "signup:" prefix, for a core that refuses the value after all (completeLogin), which then starts
+  // this route once more with `signup_retry=1`: the normal sign-in, remembered as "retried:" so it can't happen twice.
+  // Never with acr_values (none of our sign-ins send it): a new account couldn't finish a second factor.
+  const retried = !silent && !reauth && req.query.signup_retry === '1';
+  const signup = !silent && !reauth && !retried && req.query.signup === '1' && coreSignup() === 'open' && promptCreateUsable(d);
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
       browser_hash: sha(browser),
       verifier,
       nonce,
-      return_to: `${silent ? 'silent:' : reauth ? 'reauth:' : signup ? 'signup:' : ''}${safeReturn(req.query.return)}`,
+      return_to: `${silent ? 'silent:' : reauth ? 'reauth:' : signup ? 'signup:' : retried ? 'retried:' : ''}${safeReturn(req.query.return)}`,
       created_at: ts.toISOString(),
       expires_at: new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
     }),
@@ -152,8 +155,17 @@ async function completeLogin(req: Request, res: Response) {
   const silent = row.return_to.startsWith('silent:');
   const reauth = row.return_to.startsWith('reauth:');
   const signup = row.return_to.startsWith('signup:');
+  const retried = row.return_to.startsWith('retried:');
   const returnTo = safeReturn(
-    silent ? row.return_to.slice('silent:'.length) : reauth ? row.return_to.slice('reauth:'.length) : signup ? row.return_to.slice('signup:'.length) : row.return_to,
+    silent
+      ? row.return_to.slice('silent:'.length)
+      : reauth
+        ? row.return_to.slice('reauth:'.length)
+        : signup
+          ? row.return_to.slice('signup:'.length)
+          : retried
+            ? row.return_to.slice('retried:'.length)
+            : row.return_to,
   );
   /** A silent re-authorisation that needs the user: start the normal sign-in for the same page. */
   const interactive = () => {
@@ -164,12 +176,14 @@ async function completeLogin(req: Request, res: Response) {
   if (typeof q.error === 'string') {
     if (silent) return interactive(); // login_required, consent_required, interaction_required, …
     res.setHeader('Set-Cookie', clear);
-    // A core that lists `prompt=create` but refuses it (rolled back): stop sending it, and show the way that works,
-    // "Create your account" with the step to choose on the core's sign-in page, for the same page afterwards.
-    if (signup && q.error === 'invalid_request') {
+    // A core that lists `prompt=create` but refuses it (rolled back) redirects back with invalid_request. Matched on
+    // that and on our own login state saying this request carried `create` (state and browser checked above, and the
+    // issuer when the core names one), never on the description. Stop sending `create`, and start the normal sign-in
+    // once for the same page: that one is remembered as "retried:", so a second failure is the usual error below.
+    if (signup && q.error === 'invalid_request' && (q.iss === undefined || q.iss === s.issuer)) {
       promptCreateRefused();
       res.setHeader('Cache-Control', 'no-store');
-      return void res.redirect(302, `/login?mode=register&signup=explain&return=${encodeURIComponent(returnTo)}`);
+      return void res.redirect(302, `/api/auth/oidc/login?signup_retry=1&return=${encodeURIComponent(returnTo)}`);
     }
     return loginError(res, q.error === 'access_denied' ? 'access_denied' : 'login_failed');
   }

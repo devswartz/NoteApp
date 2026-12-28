@@ -535,11 +535,20 @@ the user picks "Create an account" on the core's login page and comes back signe
   * Someone the core already knows in that browser comes back signed in without seeing the sign-up page: the callback
     treats it as any sign-in.
   * Discovery is cached for 5 minutes (`DISCOVERY_TTL_MS`; the last answer stays in use while the core can't be read).
-  * A core that lists `create` but refuses it (rolled back) answers `invalid_request`. When that comes back to
-    `/auth/callback` for a request that carried `create`, the server stops sending it for 5 minutes, re-reads
-    discovery, and sends the person to `/login?mode=register&signup=explain&return=…`: "Create your account" with the
-    step to choose on the core's sign-in page, then the page they wanted. If the core shows its own error page instead
-    of redirecting, only the short cache and the switch help.
+  * A core that lists `create` but refuses it (rolled back) redirects back with `error=invalid_request`. When the
+    callback gets that for a login state that says the request carried `create` (state, browser cookie and, when
+    sent, `iss` checked first; the description text is not looked at), the server stops sending `create` for
+    5 minutes, re-reads discovery, and starts the normal sign-in once for the same page (`signup_retry=1`, remembered
+    in the login state as `retried:`). A second failure is the usual sign-in error: there is never a second retry,
+    and an `invalid_request` for a request without `create` is never retried. The native apps do the same (the core
+    library answers `oidc_create_refused`, the app starts once more).
+  * Sign-in and sign-up use no pushed authorization request (PAR); only the connector's authorization
+    (`server/mcpGateway/connect.ts`) does, and it never sends `create`.
+  * `acr_values` is never sent, by any of our sign-ins: a new account couldn't finish a second factor.
+  * A browser that already has a core session continues as that account without seeing the sign-up page. So after
+    every "Create account" round trip the app says "Signed in as <email>" with "Sign out" (web: a toast that stays
+    until dismissed, `src/components/SignedInAsNotice.tsx`; the native apps show the same text). `create login` is
+    not used: it shows the core's sign-in form without "Create an account".
 * **`CORE_PROMPT_CREATE=auto|off`** (default `auto`): the off switch. `off` (also `false`, `0`, `no`) never sends
   `prompt=create`, whatever discovery lists; `/auth/config` drops `signupDirect`, so web and apps use the explaining
   page and the normal sign-in. Takes a restart with the setting, not a release.

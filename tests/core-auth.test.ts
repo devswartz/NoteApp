@@ -709,6 +709,8 @@ test('sign-up entry: plain create without a refresh token, the off switch, and a
     // With offline_access the core gives a refresh token only with consent, and drops it for a bare `create`.
     resetCoreCache();
     assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'create consent');
+    // Never with a second-factor demand (a new account can't finish it); none of our sign-ins send one.
+    for (const q of ['signup=1', '', 'reauth=1', 'silent=1']) assert.equal((await authorize(q)).searchParams.has('acr_values'), false, q);
     // No refresh token asked for: plain `create`. Never together with `none`.
     process.env.OIDC_SCOPES = 'openid email profile';
     assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'create');
@@ -725,28 +727,53 @@ test('sign-up entry: plain create without a refresh token, the off switch, and a
     assert.equal((await config()).signupDirect, true);
     delete process.env.CORE_PROMPT_CREATE;
 
-    // A rolled-back core: lists `create`, refuses it. The person lands on "Create your account" (the step that works),
-    // not on an error, keeps the page they wanted, and `create` isn't sent again for a while.
+    // A rolled-back core: lists `create`, refuses it (redirect with invalid_request). The sign-in starts once more
+    // without `create`, for the same page, and the person comes back signed in; `create` isn't sent for a while.
+    const at = (u: string) => u.startsWith(`${PUBLIC}/login`) || u === `${PUBLIC}/notes`;
+    const start = (b: ReturnType<typeof browserFor>, email: string, q = 'signup=1') => b.navigate(`${PUBLIC}/api/auth/oidc/login?${q}&return=%2Fnotes&login_hint=${encodeURIComponent(email)}`, at);
     core.signup.refuse = true;
     core.signup.seen.length = 0;
     const acct = core.addAccount({ email: `refused-${crypto.randomUUID().slice(0, 8)}@church.example` });
     const b = browserFor();
-    const back = await b.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=%2Fnotes&login_hint=${encodeURIComponent(acct.email)}`, (u) => u.startsWith(`${PUBLIC}/login`) || u === `${PUBLIC}/notes`);
-    assert.equal(back.url, `${PUBLIC}/login?mode=register&signup=explain&return=%2Fnotes`);
-    assert.deepEqual(core.signup.seen, ['create consent']);
+    const done = await start(b, acct.email);
+    assert.equal(done.url, `${PUBLIC}/notes`, 'retried once, signed in on the page they wanted');
+    assert.deepEqual(core.signup.seen, ['create consent'], 'asked for the sign-up page once');
+    assert.equal((await cookieCall(b, 'GET', '/me')).status, 200);
     assert.ok(!('signupDirect' in (await config())), 'the apps stop going straight to sign-up');
     assert.equal((await authorize('signup=1')).searchParams.get('prompt'), 'consent');
-    // The page's button (still signup=1) now reaches the core's sign-in, and the person comes back signed in.
-    const done = await b.navigate(`${PUBLIC}/api/auth/oidc/login?signup=1&return=%2Fnotes&login_hint=${encodeURIComponent(acct.email)}`, (u) => u.startsWith(`${PUBLIC}/login`) || u === `${PUBLIC}/notes`);
-    assert.equal(done.url, `${PUBLIC}/notes`);
-    assert.deepEqual(core.signup.seen, ['create consent'], 'not asked again');
-    assert.equal((await cookieCall(b, 'GET', '/me')).status, 200);
+
+    // An answer naming another issuer is not acted on: the usual error, `create` still in use.
+    resetCoreCache();
+    core.signup.seen.length = 0;
+    core.signup.iss = 'https://evil.example';
+    assert.equal((await start(browserFor(), acct.email)).url, `${PUBLIC}/login?error=login_failed`);
+    assert.deepEqual(core.signup.seen, ['create consent']);
+    assert.equal((await config()).signupDirect, true);
+    core.signup.iss = '';
+
+    // The retry fails too: the normal sign-in error, and no third request.
+    resetCoreCache();
+    core.signup.seen.length = 0;
+    core.signup.refuse = 'all';
+    assert.equal((await start(browserFor(), acct.email)).url, `${PUBLIC}/login?error=login_failed`);
+    assert.deepEqual(core.signup.seen, ['create consent', 'consent'], 'one retry, never a second');
+
+    // invalid_request for a sign-in that didn't carry `create`: no retry.
+    resetCoreCache();
+    core.signup.seen.length = 0;
+    assert.equal((await start(browserFor(), acct.email, 'x=1')).url, `${PUBLIC}/login?error=login_failed`);
+    assert.deepEqual(core.signup.seen, ['consent']);
+    // …and asking for the retry by hand sends no `create` and is never retried either.
+    core.signup.seen.length = 0;
+    assert.equal((await start(browserFor(), acct.email, 'signup=1&signup_retry=1')).url, `${PUBLIC}/login?error=login_failed`);
+    assert.deepEqual(core.signup.seen, ['consent']);
   } finally {
     if (scopes === undefined) delete process.env.OIDC_SCOPES;
     else process.env.OIDC_SCOPES = scopes;
     delete process.env.CORE_PROMPT_CREATE;
     core.signup.promptCreate = false;
     core.signup.refuse = false;
+    core.signup.iss = '';
     core.signup.seen.length = 0;
     resetCoreCache();
     process.env.AUTH_MODE = 'both';

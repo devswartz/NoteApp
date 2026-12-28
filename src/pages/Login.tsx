@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { splitReturn, stashReturnHash } from '../openLink.ts';
+import { markCreateAccount, splitReturn, stashReturnHash } from '../openLink.ts';
 import { signIn } from '../store.ts';
 import { apiUrl, get, post, sameOriginApi } from '../api.ts';
 import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
@@ -38,23 +38,14 @@ export function Login() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const [urlMode] = useState(() => modeFromUrl(params.get('mode')));
-  // Back from a core that refused its sign-up page (server/identity/routes.ts completeLogin): the explaining page,
-  // whose button starts the normal sign-in, and afterwards the page the sign-up was for.
-  const [explainOnly] = useState(() => params.get('signup') === 'explain');
-  const [urlReturn] = useState(() => {
-    const r = params.get('return') ?? '';
-    return r.startsWith('/') && !r.startsWith('//') && !r.startsWith('/\\') && !r.startsWith('/login') ? r : null;
-  });
   const [mode, setMode] = useState<Mode>(urlMode);
   const [sent, setSent] = useState(false);
   const [form, setForm] = useState(() => ({ name: '', email: emailFromUrl(params.get('email')), password: '' }));
   // Take the email out of the address bar (and history) once it's in the form.
   useEffect(() => {
-    if (!params.has('mode') && !params.has('email') && !params.has('signup')) return;
+    if (!params.has('mode') && !params.has('email')) return;
     const next = new URLSearchParams(params);
     next.delete('mode');
-    next.delete('signup');
-    next.delete('return');
     next.delete('email');
     setParams(next, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -76,7 +67,7 @@ export function Login() {
     get<AuthConfigView & { signupOpen: boolean }>('/auth/config')
       .then((c) => {
         const kind = loginKind(c, sameOriginApi());
-        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, resetUrl: safeCoreUrl(c.passwordResetUrl), inviteOnly: coreSignupEntry(c) === 'invite', signup: explainOnly && coreSignupEntry(c) === 'direct' ? 'explain' : coreSignupEntry(c) });
+        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, resetUrl: safeCoreUrl(c.passwordResetUrl), inviteOnly: coreSignupEntry(c) === 'invite', signup: coreSignupEntry(c) });
         if (c.oidc && sameOriginApi()) setCore({ name: c.oidc.name });
         if (c.localPasswords === false && c.oidc) setPasswords(false);
         if (hasPendingInvite()) return;
@@ -87,7 +78,7 @@ export function Login() {
       .catch(() => {});
   }, []);
   /** Full-page navigation to the core's sign-in (`signup`: its sign-up page), back to where sign-in was needed afterwards. */
-  const toCore = (o: { signup?: boolean } = {}) => {
+  const toCore = (o: { signup?: boolean; create?: boolean } = {}) => {
     // Back to where sign-in was needed, else home. An AI app waiting for consent (/oauth/authorize → consent page →
     // here): straight back to its consent page, so the connection finishes after the core sign-in (MCP_AS=own).
     // The page that sent us to /login (router state.from, path+search+hash: /open links, /w/... links), else this page.
@@ -95,8 +86,10 @@ export function Login() {
     const ret = splitReturn((location.state as { from?: unknown } | null)?.from);
     const here = window.location.pathname + window.location.search;
     const pending = pendingOAuthPath();
-    const back = pending ?? ret?.back ?? urlReturn ?? (here.startsWith('/login') ? '/' : here);
+    const back = pending ?? ret?.back ?? (here.startsWith('/login') ? '/' : here);
     stashReturnHash(back, pending ? '' : ret?.hash ?? '');
+    // From "Create account": the app says afterwards which account is signed in (SignedInAsNotice).
+    if (o.signup || o.create) markCreateAccount();
     // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
     window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email), signup: o.signup }));
   };
@@ -151,7 +144,7 @@ export function Login() {
           <div data-testid="login-core-register">
             <p className="muted">{t(view.signup === 'direct' ? 'login.core.registerTextDirect' : 'login.core.registerText')}</p>
             {/* `direct`: the core opens on its sign-up page. Otherwise this starts the normal sign-in, whose page offers "Create an account". */}
-            <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore({ signup: view.signup === 'direct' })}>
+            <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore({ signup: view.signup === 'direct', create: true })}>
               {t('login.core.registerButton', { name: view.name })}
             </Button>
             {backToSignIn}

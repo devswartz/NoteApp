@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { coreLoginHref, coreSignupEntry, coreSignupInviteOnly, loginKind, safeCoreUrl } from '../src/pages/loginView.ts';
 import en from '../src/i18n/en.json' with { type: 'json' };
+import { markCreateAccount, takeCreateAccount } from '../src/openLink.ts';
 
 const local = { signupOpen: false };
 const both = { signupOpen: false, oidc: { name: 'Notivelo account' }, localPasswords: true };
@@ -75,4 +76,17 @@ test('Create account on the first screen: straight to the core when it can, the 
   assert.equal(en['login.core.createAccount'], 'Create account');
   assert.equal(en['login.core.inviteOnlyHint'], 'New here? Sign-up is by invitation: open the invite link from your email.');
   assert.ok(!/choose/.test(en['login.core.registerTextDirect']), 'no "choose on the next page" when the core opens on sign-up');
+});
+
+test('after "Create account" the app says once which account is signed in', () => {
+  const data = new Map<string, string>();
+  const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) };
+  assert.equal(takeCreateAccount(store, 1000), false, 'a plain sign-in says nothing');
+  markCreateAccount(store, 1000);
+  assert.equal(takeCreateAccount(store, 2000), true);
+  assert.equal(takeCreateAccount(store, 2000), false, 'once');
+  markCreateAccount(store, 1000);
+  assert.equal(takeCreateAccount(store, 1000 + 61 * 60_000), false, 'not for a sign-in long after');
+  assert.equal(en['login.signedInAs'], 'Signed in as {email}');
+  assert.equal(en['login.signedInAs.signOut'], 'Sign out');
 });

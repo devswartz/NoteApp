@@ -9,6 +9,7 @@ import { Toasts } from './components/Overlays.tsx';
 import { DeepLinks } from './components/DeepLinks.tsx';
 import { MentionCatchUp } from './components/sharing/MentionCatchUp.tsx';
 import { AppUpdates } from './components/AppUpdates.tsx';
+import { SignedInAsNotice } from './components/SignedInAsNotice.tsx';
 import { NewWindowsAppBanner } from './components/NewWindowsAppBanner.tsx';
 import { ConnectorReconnectBanner } from './components/ConnectorReconnect.tsx';
 import { Login } from './pages/Login.tsx';
@@ -74,6 +75,7 @@ function AppRoutes() {
           <Route path="*" element={<CheckEmail />} />
         </Routes>
         <Toasts />
+        <SignedInAsNotice />
         <AppUpdates />
         <NewWindowsAppBanner />
       </BrowserRouter>
@@ -123,6 +125,7 @@ function AppRoutes() {
       {user && <RestoreReturnHash />}
       {user && <DeepLinks />}
       {user && <MentionCatchUp />}
+      {user && <SignedInAsNotice />}
       <AppUpdates />
       <NewWindowsAppBanner />
       {user && <ConnectorReconnectBanner />}

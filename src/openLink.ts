@@ -45,6 +45,30 @@ export function stashReturnHash(back: string, hash: string, store: Store | null 
   }
 }
 
+const CREATE_KEY = 'noteapp.createAccount';
+
+/** Before the redirect to the core from "Create account": so the app can say afterwards which account is signed in. */
+export function markCreateAccount(store: Store | null = session(), now = Date.now()): void {
+  try {
+    store?.setItem(CREATE_KEY, String(now));
+  } catch {
+    /* storage unavailable: no notice */
+  }
+}
+
+/** After sign-in: true once, when this tab went to the core through "Create account" within the hour. */
+export function takeCreateAccount(store: Store | null = session(), now = Date.now()): boolean {
+  try {
+    const raw = store?.getItem(CREATE_KEY);
+    if (!raw) return false;
+    store!.removeItem(CREATE_KEY);
+    const at = Number(raw);
+    return Number.isFinite(at) && now - at >= 0 && now - at <= TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** After sign-in: the hash stashed for exactly this path+search, once (null when none, other page, or too old). */
 export function takeReturnHash(current: string, store: Store | null = session(), now = Date.now()): string | null {
   try {
