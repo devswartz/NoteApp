@@ -278,6 +278,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
+      # Optional: "[iosshot a,b]" in the head commit message installs the Debug simulator build on a per-run iPhone simulator,
+      # opens it in corpus mode in those look states (-lookState) and saves the SIMULATOR's own picture (simctl io; artifact
+      # ios-look-shots). That is the simulated iPhone's display, never the Mac's screen. A state without a picture fails the
+      # step. A first simulator boot on the Intel Mac can take about 25 min, later states about 15 s each.
+      - name: iPhone look shots on request
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ')
+        timeout-minutes: 45
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          STATES="$(printf '%s' "$MSG" | sed -n 's/.*\[iosshot \([^]]*\)\].*/\1/p' | head -n 1 | tr ',' ' ')"
+          OUT="$RUNNER_TEMP/ios-look-shots"; rm -rf "$OUT"; mkdir -p "$OUT"
+          UDID=""
+          for t in "iPhone 17" "iPhone 16" "iPhone 16e" "iPhone 15" \
+                   "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPhone")] | last | .name // empty')"; do
+            [ -n "$t" ] || continue
+            UDID="$(bash scripts/ci/apple-sim.sh create "$t" 2>/dev/null)" && { echo "iPhone: $t"; break; }
+          done
+          [ -n "$UDID" ] || { echo "::error::no iPhone simulator could be created"; exit 1; }
+          # No `bootstatus -b` (it hung on this Mac): wait for the Booted state with a limit.
+          xcrun simctl boot "$UDID" || true
+          state=""
+          for _ in $(seq 1 700); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::error::the iPhone simulator did not boot ($state)"; exit 1; }
+          sleep 10
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app"
+          fail=0
+          for state in $STATES; do
+            case "$state" in *[!a-z0-9-]*) echo "::error::not a look state name: $state"; fail=1; continue ;; esac
+            if xcrun simctl launch "$UDID" com.devswartz.notivelo -previewSignedIn YES -theme light -lookState "$state" > /dev/null; then
+              sleep 10
+              xcrun simctl io "$UDID" screenshot "$OUT/$state.png" || true
+            fi
+            xcrun simctl terminate "$UDID" com.devswartz.notivelo 2>/dev/null || true
+            [ -s "$OUT/$state.png" ] || { rm -f "$OUT/$state.png"; echo "::error::$state: no picture"; fail=1; }
+          done
+          ls -l "$OUT"
+          exit "$fail"
+      - name: iPhone look shots cleanup
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ')
+        run: bash scripts/ci/apple-sim.sh cleanup || true
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ')
+        with:
+          name: ios-look-shots
+          path: ${{ runner.temp }}/ios-look-shots/
+          if-no-files-found: ignore
+          retention-days: 5
+
       # The unsigned Debug Mac app as a download (universal: Apple silicon and Intel; right-click > Open the first time, as it is
       # not signed or notarised). There is no Mac TestFlight for prototype builds (docs/rewrite/status/apple.md).
       - name: Zip the Mac app
