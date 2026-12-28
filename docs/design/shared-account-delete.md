@@ -76,8 +76,12 @@ By the core's events, [core-account-erasure.md](core-account-erasure.md) (`serve
   apps). A cancel does not restore sessions.
 * Workspaces. In shared mode the card's preview (`deletionPreview` with `coreErasure`, `server/accounts.ts`) and the
   erasure (`deleteAccountWith` with `coreErasure`) use one rule, `coreErasurePlan`. A workspace not mapped to a core
-  organisation follows the local plan (`planOwned`, `server/data/accounts/repo.ts`): another owner = stays; else an
-  admin = handed over; else deleted. A mapped team workspace always stays and is never handed over locally: with other
+  organisation follows the local plan (`planOwned`, `server/data/accounts/repo.ts`) with one difference: another
+  owner = stays; else the longest-standing admin = handed over; else, with other people still in it, the
+  longest-standing member = handed over (viewers are never promoted; with only viewers left it stays without an owner,
+  the card lists it under "You leave", and one log line with the workspace id tells the operator to assign an owner);
+  with nobody else in it = deleted. So an erasure never deletes a workspace anyone else is still in, viewers included
+  (`tests/core-erasure-shared-workspaces.test.ts`). A mapped team workspace always stays and is never handed over locally: with other
   people in it and the person as its only owner, the core refuses the deletion at the confirm (admin or not), and the
   card names it under "Refused"; with nobody else in it, its organisation closes with the account and the card lists
   it as closed. A mapped personal workspace is deleted only when nobody else is in it. If an organisation is left

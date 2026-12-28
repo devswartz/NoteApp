@@ -20,6 +20,7 @@ import { closeUserEvents, publish } from './events.ts';
 import { coreWritesActive } from './identity/authority.ts';
 import type { AccountDeletionPreview } from '../shared/types.ts';
 import { sweepSoon } from './storage/files.ts';
+import { log } from './log.ts';
 
 export { DELETED_USER_ID };
 
@@ -85,12 +86,17 @@ export interface ErasureOwned extends repo.OwnedPlan {
   personal: boolean;
   /** Someone else is a member. */
   others: boolean;
+  /** Kept with nobody to own it (not mapped, only viewers left): the operator assigns an owner. */
+  ownerless?: boolean;
 }
 
 /**
- * The erasure's rule (DeleteAccountOptions.coreErasure). Not mapped to a core org, or another owner exists: the local
- * plan. Mapped: never a local handover; deleted only when it is the personal org's workspace and nobody else is in it,
- * else it stays (the core owns ownership, and closes an org of one).
+ * The erasure's rule (DeleteAccountOptions.coreErasure). An erasure never deletes a workspace anyone else is still in,
+ * viewers included. Another owner exists: it stays. Mapped to a core org: never a local handover; deleted only when it
+ * is the personal org's workspace and nobody else is in it, else it stays (the core owns ownership, and closes an org
+ * of one). Not mapped: the local plan (the longest-standing admin becomes owner; nobody else in it: deleted), except
+ * that where the local plan would delete it with people still in it, the longest-standing member becomes owner (as the
+ * core chooses an org's successor); viewers are never promoted, so with only viewers left it stays without an owner.
  */
 async function coreErasurePlan(exec: Db, userId: string, plan: repo.OwnedPlan[]): Promise<ErasureOwned[]> {
   const ids = plan.map((p) => p.id);
@@ -99,7 +105,12 @@ async function coreErasurePlan(exec: Db, userId: string, plan: repo.OwnedPlan[])
   const out: ErasureOwned[] = [];
   for (const p of plan) {
     const facts = { local: p.outcome, mapped: mapped.has(p.id), personal: personal.has(p.id), others: (await repo.otherMembersOf(exec, [p.id], userId)).length > 0 };
-    if (!facts.mapped || p.outcome === 'keep') out.push({ ...p, ...facts });
+    if (p.outcome === 'keep' || (!facts.mapped && !(p.outcome === 'delete' && facts.others))) out.push({ ...p, ...facts });
+    else if (!facts.mapped) {
+      const member = await repo.longestStandingMember(exec, p.id, userId);
+      if (member) out.push({ id: p.id, name: p.name, outcome: 'promote', newOwnerId: member.id, newOwnerName: member.name, ...facts });
+      else out.push({ id: p.id, name: p.name, outcome: 'keep', ownerless: true, ...facts });
+    }
     else out.push({ id: p.id, name: p.name, outcome: !facts.personal || facts.others ? 'keep' : 'delete', ...facts });
   }
   return out;
@@ -125,8 +136,9 @@ export async function deletionPreview(userId: string, opts: { coreErasure?: bool
         closingWorkspaces: owned.filter((p) => soleOwnerTeam(p) && !p.others).map(ref),
         deletedWorkspaces: owned.filter((p) => p.outcome === 'delete').map((p) => ({ ...ref(p), hasOthers: p.others })),
         transferredWorkspaces: owned.filter((p) => p.outcome === 'promote').map((p) => ({ ...ref(p), newOwnerName: p.newOwnerName! })),
-        sharedOwnership: owned.filter((p) => p.outcome === 'keep' && !soleOwnerTeam(p)).map(ref),
-        leftWorkspaces: left,
+        sharedOwnership: owned.filter((p) => p.outcome === 'keep' && !soleOwnerTeam(p) && !p.ownerless).map(ref),
+        // An unmapped workspace with only viewers left stays without an owner: for this person it is one they leave.
+        leftWorkspaces: [...left, ...owned.filter((p) => p.ownerless).map(ref)],
         privateNotebooks: n,
       };
     }
@@ -170,7 +182,8 @@ export interface DeleteAccountOptions {
    * core org are never handed over locally (the core owns ownership). Contract §5.3: only the account's personal org
    * (kind personal) is deleted, when nobody else is in it; a team org's workspace always stays (the user's membership
    * goes), even when they were its only member: the core closes such an org and org.closed starts the retention
-   * clock. Unmapped workspaces follow the local rules.
+   * clock. Unmapped workspaces follow the local rules, but are never deleted with anyone else still in them
+   * (coreErasurePlan).
    */
   coreErasure?: boolean;
   /** Runs last inside the deletion's transaction (the erasure task marks itself erased in the same commit). */
@@ -247,12 +260,17 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   const filePaths: string[] = [];
   let deletedWorkspaceMembers: string[] = [];
   const coreWrites = coreWritesActive();
+  let ownerless: string[] = [];
 
   await inTx(db, async (tx) => {
     await repo.ensureTombstone(tx, DELETED_USER_ID);
     let plan = await repo.planOwned(tx, userId);
     // Mapped workspaces: never a local handover; deleted only when nobody else is in them (coreErasurePlan).
-    if (opts.coreErasure) plan = await coreErasurePlan(tx, userId, plan);
+    if (opts.coreErasure) {
+      const owned = await coreErasurePlan(tx, userId, plan);
+      ownerless = owned.filter((p) => p.ownerless).map((p) => p.id);
+      plan = owned;
+    }
     // Core-first writes: no local ownership handover or deletion of a core org's workspace others still use (above).
     if (coreWrites && !opts.coreErasure) {
       const blocked = await coreBlockedWorkspaces(tx, userId, plan);
@@ -363,5 +381,7 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   for (const w of memberWorkspaces) publish({ type: 'members', workspaceId: w });
   if (deletedWorkspaceMembers.length) publish({ type: 'workspaces' }, { userIds: deletedWorkspaceMembers });
   if (newOwners.size) publish({ type: 'workspaces' }, { userIds: [...newOwners] });
+  // Kept with only viewers in it: nobody can manage it until the operator assigns an owner (id only, no names).
+  for (const id of ownerless) log.warn('account erasure left a workspace without an owner', { workspaceId: id });
   return counts;
 }

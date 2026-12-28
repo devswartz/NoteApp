@@ -220,7 +220,7 @@ test('shared preview = the erasure: every kind of owned workspace is listed as w
     db.prepare('DELETE FROM org_workspaces WHERE workspace_id = ?').run(id);
     db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, mapped_by) VALUES (?, ?, ?, ?, ?, 'kept')").run(crypto.randomUUID(), id, name, at(), kind);
   };
-  // Not mapped to the core: the local rules.
+  // Not mapped to the core: the local rules, except that an erasure never deletes one others are in (a member takes over).
   db.prepare('DELETE FROM org_workspaces WHERE workspace_id = ?').run(me.wsId);
   const uAlone = me.wsId;
   const uMembers = ws('Unmapped members', [[mate.user.id, 'member']]);
@@ -238,13 +238,17 @@ test('shared preview = the erasure: every kind of owned workspace is listed as w
   const p = await deletionPreview(me.user.id, { coreErasure: true });
   assert.deepEqual(ids(p.blockedWorkspaces), [tMembers, tAdmin].sort(), 'refused: only owner of a team org others use, admin or not');
   assert.deepEqual(ids(p.closingWorkspaces), [tAlone], 'a team org of one closes; it is not deleted here');
-  assert.deepEqual(ids(p.deletedWorkspaces), [uAlone, uMembers, pAlone].sort());
+  assert.deepEqual(ids(p.deletedWorkspaces), [uAlone, pAlone].sort());
   assert.deepEqual(
     Object.fromEntries(p.deletedWorkspaces.map((w) => [w.id, w.hasOthers])),
-    { [uAlone]: false, [uMembers]: true, [pAlone]: false },
-    'for everyone only when others are in it',
+    { [uAlone]: false, [pAlone]: false },
+    'an erasure never deletes a workspace others are in',
   );
-  assert.deepEqual(p.transferredWorkspaces.map((w) => [w.id, w.newOwnerName]), [[uAdmin, 'Adm']]);
+  assert.deepEqual(
+    Object.fromEntries(p.transferredWorkspaces.map((w) => [w.id, w.newOwnerName])),
+    { [uAdmin]: 'Adm', [uMembers]: 'Mate' },
+    'an admin takes over, else the longest-standing member',
+  );
   assert.deepEqual(ids(p.sharedOwnership), [tCoOwner, pShared].sort());
 
   // Without the option (password and reauth accounts): the local plan, as before, plus hasOthers.
