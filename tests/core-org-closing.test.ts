@@ -1,0 +1,174 @@
+// The 30-day wait of a shared-account deletion, seen from Notivelo (docs/design/shared-account-delete.md).
+// While an account waits for deletion the core sets the organisations it is alone in (the personal one included) to
+// `closing` and says so with `org.updated`; a cancel sets them back to `active` with another `org.updated`, and
+// GET /v1/accounts/{sub} answers status `deleting` in between. None of this may delete content, start the closed-org
+// retention clock or lock the workspace for good, and `active` must leave everything as it was.
+import { before, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
+import { startMockCore, type MockCore } from './fixtures/mockCore.ts';
+
+const PUBLIC = 'http://localhost:5173';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nv-core-closing-'));
+const KEY_FILE = path.join(tmp, 'notivelo-core.key');
+const SECRET_FILE = path.join(tmp, 'core_webhook_secret');
+const SECRET = crypto.randomBytes(32).toString('hex');
+const FAR = Date.now() + 400 * 86_400_000; // long after any retention period
+
+let core: MockCore;
+let app: TestApp;
+let db: typeof import('../server/db.ts').db;
+let admin: TestUser, solo: TestUser;
+let PERSONAL: string; // solo's personal workspace, mapped to a personal org with the same id
+let TEAM: string; // a team workspace solo is alone in
+let section: Record<string, string>;
+
+before(async () => {
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  fs.writeFileSync(KEY_FILE, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+  const jwk = { ...(crypto.createPublicKey(privateKey).export({ format: 'jwk' }) as Record<string, string>), kid: 'notivelo-core-2026-12', alg: 'ES256', use: 'sig' };
+  fs.writeFileSync(SECRET_FILE, `${SECRET}\n`);
+  core = await startMockCore({ appOrigin: PUBLIC, serviceJwk: jwk, unknownSubEmpty: true });
+  Object.assign(process.env, {
+    AUTH_MODE: 'both', // password sign-ups for the fixtures; oidc below
+    CORE_ISSUER: core.issuer,
+    OIDC_CLIENT_ID: core.webClientId,
+    OIDC_CLIENT_SECRET: core.webClientSecret,
+    OIDC_NATIVE_CLIENT_ID: core.nativeClientId,
+    CORE_API_URL: core.coreApi,
+    CORE_SERVICE_KEY_FILE: KEY_FILE,
+    CORE_WEBHOOK_SECRET_FILE: SECRET_FILE,
+  });
+  app = await startTestApp();
+  db = (await import('../server/db.ts')).db;
+  admin = await app.signUp('Admin'); // the first account: instance admin
+  solo = await app.signUp('Solo');
+  for (const u of [admin, solo]) db.prepare('UPDATE users SET external_sub = ? WHERE id = ?').run(u.user.id, u.user.id);
+  PERSONAL = solo.wsId;
+  TEAM = (await app.call('POST', '/workspaces', solo.token, { name: 'Solo team' })).data.id as string;
+  section = {};
+  for (const ws of [PERSONAL, TEAM]) {
+    const nb = (await app.call('POST', `/workspaces/${ws}/notebooks`, solo.token, { name: 'Notes', visibility: 'shared' })).data.id as string;
+    section[ws] = (await app.call('POST', `/notebooks/${nb}/sections`, solo.token, { name: 'Sec' })).data.id as string;
+    const page = (await app.call('POST', `/sections/${section[ws]}/pages`, solo.token, { title: 'Diary' })).data.id as string;
+    assert.equal((await app.call('POST', `/workspaces/${ws}/tasks`, solo.token, { title: 'on page', pageId: page })).status, 200);
+    assert.equal((await app.call('POST', `/workspaces/${ws}/tasks`, solo.token, { title: 'standalone' })).status, 200);
+  }
+  const ts = new Date().toISOString();
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, mapped_by) VALUES (?, ?, 'Solo', ?, 'personal', 'auto')").run(PERSONAL, PERSONAL, ts);
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, mapped_by) VALUES (?, ?, 'Solo team', ?, 'team', 'kept')").run(TEAM, TEAM, ts);
+  process.env.AUTH_MODE = 'oidc';
+  core.directory.upsertOrg({ id: PERSONAL, name: 'Solo', kind: 'personal' });
+  core.directory.upsertOrg({ id: TEAM, name: 'Solo team', kind: 'team' });
+  for (const org of [PERSONAL, TEAM]) core.directory.setMember(org, solo.user.id, { org_role: 'owner', display_name: 'Solo S' });
+});
+after(async () => {
+  await app.close();
+  await core.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const n = (sql: string, ...args: unknown[]) => Number((db.prepare(sql).get(...args) as { n: number }).n);
+const orgRow = (org: string) => db.prepare('SELECT org_status, closed_at FROM org_workspaces WHERE org_id = ?').get(org) as { org_status: string | null; closed_at: string | null };
+const role = (ws: string) => (db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(ws, solo.user.id) as { role: string } | undefined)?.role;
+/** Everything in a workspace that a deletion, a retention run or a lock would change. */
+const content = (ws: string) => ({
+  workspace: n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', ws),
+  name: (db.prepare('SELECT name FROM workspaces WHERE id = ?').get(ws) as { name: string } | undefined)?.name,
+  notebooks: n('SELECT COUNT(*) AS n FROM notebooks WHERE workspace_id = ?', ws),
+  pages: n('SELECT COUNT(*) AS n FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks b ON b.id = s.notebook_id WHERE b.workspace_id = ?', ws),
+  tasks: n('SELECT COUNT(*) AS n FROM tasks WHERE workspace_id = ?', ws),
+  members: db.prepare('SELECT user_id, role FROM workspace_members WHERE workspace_id = ? ORDER BY user_id').all(ws),
+});
+const setMode = (mode: string | null) => app.call('PUT', '/admin/workspace-authority', admin.token, { mode });
+const inbox = async () => (await import('../server/identity/webhookInbox.ts')).processInbox();
+const retention = async () => (await import('../server/identity/orgRetention.ts')).runClosedOrgRetention(FAR);
+/** The core changes an org's status and tells Notivelo with org.updated, as it does at a deletion request and at a cancel. */
+async function coreSetsStatus(status: 'closing' | 'active') {
+  for (const org of [PERSONAL, TEAM]) {
+    const o = core.directory.upsertOrg({ id: org, status });
+    const ev = core.webhookEvent({ type: 'org.updated', subject: org, org, data: { org_version: o.version, fields: ['status'] } });
+    assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, ev), 202);
+  }
+  await inbox();
+}
+const newPage = (ws: string, title: string) => app.call('POST', `/sections/${section[ws]}/pages`, solo.token, { title });
+
+test('local authority: org.updated closing, then active, is not applied at all', async () => {
+  assert.equal((await app.call('GET', '/admin/workspace-authority', admin.token)).data.mode, 'local');
+  const was = { [PERSONAL]: content(PERSONAL), [TEAM]: content(TEAM) };
+  await coreSetsStatus('closing');
+  for (const ws of [PERSONAL, TEAM]) {
+    assert.deepEqual(orgRow(ws), { org_status: null, closed_at: null }, 'core events are kept but not applied in local authority');
+    assert.deepEqual(content(ws), was[ws], 'nothing deleted, no role changed');
+    assert.equal(role(ws), 'owner');
+  }
+  assert.deepEqual(await retention(), [], 'the retention job never takes a closing org, however long it waits');
+  assert.equal((await newPage(PERSONAL, 'written during the wait')).status, 200, 'not locked in local authority');
+  was[PERSONAL] = content(PERSONAL);
+
+  await coreSetsStatus('active');
+  for (const ws of [PERSONAL, TEAM]) {
+    assert.deepEqual(orgRow(ws), { org_status: null, closed_at: null });
+    assert.deepEqual(content(ws), was[ws]);
+  }
+});
+
+test('core authority: closing is read-only while it lasts and deletes nothing; active gives everything back', async () => {
+  assert.equal((await setMode('core')).data.mode, 'core');
+  await (await import('../server/identity/orgSync.ts')).runDeltaSweep();
+  for (const ws of [PERSONAL, TEAM]) assert.equal(role(ws), 'owner');
+  assert.equal((await newPage(TEAM, 'before the request')).status, 200);
+  const was = { [PERSONAL]: content(PERSONAL), [TEAM]: content(TEAM) };
+
+  // Deletion requested at the core: both orgs go to closing.
+  await coreSetsStatus('closing');
+  for (const ws of [PERSONAL, TEAM]) {
+    assert.deepEqual(orgRow(ws), { org_status: 'closing', closed_at: null }, 'closing starts no retention clock');
+    assert.equal(role(ws), 'viewer', 'read-only while the org is closing');
+    assert.deepEqual({ ...content(ws), members: null }, { ...was[ws], members: null }, 'no content deleted');
+    assert.equal(content(ws).members.length, 1, 'the membership row stays');
+    assert.equal((await app.call('GET', `/workspaces/${ws}/tree`, solo.token)).status, 200, 'still readable');
+    assert.equal((await newPage(ws, 'refused')).status, 403, 'no writes while closing');
+  }
+  assert.deepEqual(await retention(), [], 'the retention job never takes a closing org, however long it waits');
+  for (const ws of [PERSONAL, TEAM]) assert.equal(content(ws).workspace, 1);
+
+  // Cancelled: both orgs are active again.
+  await coreSetsStatus('active');
+  for (const ws of [PERSONAL, TEAM]) {
+    assert.deepEqual(orgRow(ws), { org_status: 'active', closed_at: null });
+    assert.equal(role(ws), 'owner', 'the role is restored, not left at viewer');
+    assert.deepEqual(content(ws), was[ws], 'everything as it was before the request');
+    assert.equal((await newPage(ws, 'after the cancel')).status, 200, 'writable again');
+  }
+  assert.deepEqual(await retention(), []);
+
+  // A second request and cancel behave the same (no state left over from the first).
+  await coreSetsStatus('closing');
+  assert.equal(role(PERSONAL), 'viewer');
+  await coreSetsStatus('active');
+  assert.equal(role(PERSONAL), 'owner');
+  assert.deepEqual(orgRow(PERSONAL), { org_status: 'active', closed_at: null });
+  assert.equal((await setMode(null)).status, 200);
+});
+
+test('an account the core reports as `deleting` is never linked, created or erased by the account lookup', async () => {
+  const { resolveUnknownSub, resetUnknownSubCache } = await import('../server/identity/memberships.ts');
+  resetUnknownSubCache();
+  const users = n('SELECT COUNT(*) AS n FROM users');
+  const tasks = n('SELECT COUNT(*) AS n FROM core_account_deletions');
+  // An unknown sub in the wait: no account is made for it.
+  const waiting = core.addAccount({ email: 'waiting@example.test', status: 'deleting' });
+  assert.equal(await resolveUnknownSub(waiting.sub), null);
+  // A sub we know keeps its account whatever the core says about its status: only account.deleted erases.
+  core.addAccount({ sub: solo.user.id, email: 'solo-core@example.test', status: 'deleting' });
+  assert.equal(await resolveUnknownSub(solo.user.id), solo.user.id);
+  assert.equal(n('SELECT COUNT(*) AS n FROM users'), users);
+  assert.equal(n('SELECT COUNT(*) AS n FROM core_account_deletions'), tasks, 'no erasure task without account.deleted');
+  assert.equal(content(PERSONAL).workspace, 1);
+});

@@ -30,7 +30,7 @@ export interface MockMembership {
   org: string;
   org_kind?: 'team' | 'personal';
   org_name?: string;
-  status?: 'active' | 'suspended';
+  status?: 'active' | 'suspended' | 'deleting';
   org_role?: 'owner' | 'admin' | 'member' | 'guest';
   roles?: string[];
   membership_version?: number;
@@ -42,7 +42,7 @@ export interface MockAccount {
   email: string;
   email_verified: boolean;
   name: string;
-  status?: 'active' | 'suspended';
+  status?: 'active' | 'suspended' | 'deleting';
   verified_by?: 'mailbox_proof' | 'owner_attested' | 'imported_unproven';
   /** Served by GET /v1/memberships?sub= (contract §5). */
   memberships?: MockMembership[];

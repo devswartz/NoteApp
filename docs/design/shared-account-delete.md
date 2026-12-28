@@ -59,34 +59,43 @@ By the core's events, [core-account-erasure.md](core-account-erasure.md) (`serve
 * The `account.deleted` webhook (every authority mode), plus a poll of `GET /v1/deletions?status=open` at start-up and
   every 15 minutes. Access is revoked on receipt; then the data is erased and the erasure confirmed to the core.
 * `account.deletion_requested` and a cancel event are not handled: the webhook answers 202 and nothing changes. During
-  the 30 days Notivelo erases nothing, so there is nothing to undo on a cancel.
+  the wait Notivelo erases nothing, so there is nothing to undo on a cancel. Nothing counts days here: the core's
+  `final_at` is 30 days by default, an operator can bring it forward and a legal hold makes it later, so only the
+  `account.deleted` event (or an open entry in `/v1/deletions`) starts the erasure.
+* During the wait the core sets the organisations the person is alone in, the personal one included, to `closing`
+  (`org.updated`); a cancel sets them back to `active`. In local authority these events are stored and not applied. In
+  core authority `closing` caps every role in that workspace at viewer (`roleForCached`, `server/identity/orgSync.ts`),
+  so it is read-only for as long as it lasts; `active` gives the roles back. `closing` deletes nothing and does not
+  start the closed-organisation retention: `closed_at` is set only by status `closed`, and the retention job takes only
+  closed organisations (`server/identity/orgRetention.ts`). `GET /v1/accounts/{sub}` says `deleting` meanwhile; it is
+  read only to link an unknown subject, and anything but `active` links nothing. Tests: `tests/core-org-closing.test.ts`.
 * Sign-out happens at the confirm, by the core (core-v1.17.0, `core/service/src/accounts/lifecycle.ts`
   `requestDeletion` calls `revokeAll`; `oidc/revoke.ts`): every core session, grant and refresh token ends, and one
   back-channel logout per app is queued. Notivelo's `/api/auth/oidc/backchannel-logout` ends its web sessions and
   sockets on delivery. An access token already issued lasts until it expires (5 minutes on the web, 15 in the native
   apps). A cancel does not restore sessions.
-* Workspaces. The preview on the card (`deletionPreview`, `server/accounts.ts`) uses the local plan
-  (`planOwned`, `server/data/accounts/repo.ts`): another owner = stays; else an admin = handed over; else deleted for
-  everyone. The erasure (`deleteAccountWith` with `coreErasure`) uses that plan only for workspaces not mapped to a core
-  organisation. A mapped team workspace always stays and is never handed over locally; a mapped personal workspace is
-  deleted only when nobody else is in it. For mapped team organisations the core decides: the only owner of one with
-  other active members is refused at the confirm (admin or not); an organisation of one closes; if an organisation is
-  left without an owner at the 30 days, the core promotes the longest-standing admin, else member. So in shared mode
-  the card's "deleted for everyone" and "handed over" lists are right only for unmapped workspaces. Open: make the
-  preview follow the erasure's rule in shared mode.
+* Workspaces. In shared mode the card's preview (`deletionPreview` with `coreErasure`, `server/accounts.ts`) and the
+  erasure (`deleteAccountWith` with `coreErasure`) use one rule, `coreErasurePlan`. A workspace not mapped to a core
+  organisation follows the local plan (`planOwned`, `server/data/accounts/repo.ts`): another owner = stays; else an
+  admin = handed over; else deleted. A mapped team workspace always stays and is never handed over locally: with other
+  people in it and the person as its only owner, the core refuses the deletion at the confirm (admin or not), and the
+  card names it under "Refused"; with nobody else in it, its organisation closes with the account and the card lists
+  it as closed. A mapped personal workspace is deleted only when nobody else is in it. If an organisation is left
+  without an owner at `final_at`, the core promotes the longest-standing admin, else member. The card says "deleted
+  for everyone" only for a workspace other people are in; a workspace of one is listed as "deleted with your
+  account" (`hasOthers` in the preview).
 * `CORE_ACCOUNT_ERASURE=off`: tasks are still recorded and access is still revoked on receipt, but erasing and
   confirming wait. No overdue alert is raised while it is off.
 
-Open points, reported and not changed here:
+Notes, reported and not changed here:
 
-1. This relies on the core sending `account.deleted`, and listing a deletion as `open`, only after the 30 days. If
-   either happens at the request, Notivelo erases at once and a later cancel finds the data gone. To be confirmed by
-   the core's owners.
-2. Erasure by the core's event is not the same as the local delete. It does not apply the "core owns this workspace"
-   block; workspaces mapped to a team organisation always stay and are not handed over; only the personal
-   organisation's workspace is deleted. The lists on the delete card come from the local preview, so they can be wrong
-   for mapped workspaces.
-3. Erasure removes more than the local delete (the core subject's rows: grants, feed and metrics rows).
+1. Core v1.17.0 and v1.17.1 create `account.deleted` and the `/v1/deletions` entry only at `final_at`, never after a
+   cancel (compared in code by the core's owners). v1.16.4 was not checked, so this must not reach production before
+   core v1.17.0 does.
+2. Erasure by the core's event is not the same as the local delete: it does not apply the "core owns this workspace"
+   block, and it removes more (the core subject's rows: grants, feed and metrics rows).
+3. The app shows no "deletion pending" notice during the wait, and raises no alert when a deletion is overdue while
+   `CORE_ACCOUNT_ERASURE=off`.
 
 ## Native
 
