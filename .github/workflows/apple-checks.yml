@@ -136,6 +136,8 @@ jobs:
             for _ in $(seq 1 45); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
             if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; echo "::error::$name: the app wrote no picture within 45 s"; fi
             wait "$pid" 2>/dev/null || true
+            # The log is uploaded: no account name of this Mac in it.
+            sed -i '' -E 's#/Users/[^/]+#/Users/user#g' "$OUT/$name.log" 2>/dev/null || true
             if [ ! -s "$OUT/$name.png" ]; then
               rm -f "$OUT/$name.png"; echo "::error::$name: no picture (the screen is never captured instead)"; fail=1
             fi
