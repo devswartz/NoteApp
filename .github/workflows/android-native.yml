@@ -75,7 +75,7 @@ jobs:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
           # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
           cache-bin: false
-          key: android-native
+          key: android-native-trial1
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
