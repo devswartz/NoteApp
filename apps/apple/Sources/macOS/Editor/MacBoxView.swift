@@ -1502,7 +1502,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         if focusing || titleClickX != nil, let editorText = field.currentEditor() {
             let length = (field.stringValue as NSString).length
             let at = titleClickX.map {
-                TitleCaret.offset(in: field.stringValue, attributes: [.font: WebType.ui(16)], x: $0 - (textContainerInset.width + t.x))
+                TitleCaret.offset(in: field.stringValue, attributes: [.font: WebType.ui(16)], x: $0 - (textContainerInset.width + t.x), shown: t.width)
             } ?? length
             editorText.selectedRange = NSRange(location: min(at, length), length: 0)
         }
