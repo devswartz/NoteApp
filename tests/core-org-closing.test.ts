@@ -157,6 +157,45 @@ test('core authority: closing is read-only while it lasts and deletes nothing; a
   assert.equal((await setMode(null)).status, 200);
 });
 
+test('core authority, by poll alone (no webhook reaches us): closing deletes nothing; active gives everything back', async () => {
+  const { runDeltaSweep, ensureFreshMembership } = await import('../server/identity/orgSync.ts');
+  assert.equal((await setMode('core')).data.mode, 'core');
+  await runDeltaSweep();
+  for (const ws of [PERSONAL, TEAM]) assert.equal(role(ws), 'owner');
+  const was = { [PERSONAL]: content(PERSONAL), [TEAM]: content(TEAM) };
+  const events = n('SELECT COUNT(*) AS n FROM core_webhook_events');
+  /** The core changes the status and every webhook is lost: only the sweep and the point lookup see it. */
+  const polled = async (status: 'closing' | 'active') => {
+    for (const org of [PERSONAL, TEAM]) core.directory.upsertOrg({ id: org, status });
+    await runDeltaSweep();
+    for (const ws of [PERSONAL, TEAM]) await ensureFreshMembership(ws, solo.user.id, true);
+    await runDeltaSweep(); // a second poll with nothing new changes nothing
+  };
+
+  await polled('closing');
+  for (const ws of [PERSONAL, TEAM]) {
+    assert.deepEqual(orgRow(ws), { org_status: 'closing', closed_at: null }, 'closing starts no retention clock');
+    assert.equal(role(ws), 'viewer', 'read-only while the org is closing');
+    assert.deepEqual({ ...content(ws), members: null }, { ...was[ws], members: null }, 'no content deleted');
+    assert.equal(content(ws).members.length, 1, 'the membership row stays');
+    assert.equal((await app.call('GET', `/workspaces/${ws}/tree`, solo.token)).status, 200, 'still readable');
+  }
+  assert.deepEqual(await retention(), [], 'the retention job never takes a closing org, however long it waits');
+  for (const ws of [PERSONAL, TEAM]) assert.deepEqual({ ...content(ws), members: null }, { ...was[ws], members: null });
+
+  await polled('active'); // cancelled
+  for (const ws of [PERSONAL, TEAM]) {
+    assert.deepEqual(orgRow(ws), { org_status: 'active', closed_at: null });
+    assert.equal(role(ws), 'owner', 'the role is restored, not left at viewer');
+    assert.deepEqual(content(ws), was[ws], 'everything as it was before the request');
+    assert.equal((await newPage(ws, 'after the cancel, by poll')).status, 200, 'writable again');
+  }
+  assert.deepEqual(await retention(), []);
+  assert.equal(n('SELECT COUNT(*) AS n FROM core_webhook_events'), events, 'no webhook was involved');
+  assert.equal(n('SELECT COUNT(*) AS n FROM core_account_deletions'), 0, 'no erasure task without account.deleted');
+  assert.equal((await setMode(null)).status, 200);
+});
+
 test('an account the core reports as `deleting` is never linked, created or erased by the account lookup', async () => {
   const { resolveUnknownSub, resetUnknownSubCache } = await import('../server/identity/memberships.ts');
   resetUnknownSubCache();
@@ -171,4 +210,40 @@ test('an account the core reports as `deleting` is never linked, created or eras
   assert.equal(n('SELECT COUNT(*) AS n FROM users'), users);
   assert.equal(n('SELECT COUNT(*) AS n FROM core_account_deletions'), tasks, 'no erasure task without account.deleted');
   assert.equal(content(PERSONAL).workspace, 1);
+});
+
+test('shadow authority, by poll alone: closing and the cancel change no content, role or write access', async () => {
+  const { runDeltaSweep, ensureFreshMembership } = await import('../server/identity/orgSync.ts');
+  assert.equal((await setMode('shadow')).data.mode, 'shadow');
+  await runDeltaSweep();
+  const was = { [PERSONAL]: content(PERSONAL), [TEAM]: content(TEAM) };
+  for (const ws of [PERSONAL, TEAM]) assert.equal(role(ws), 'owner');
+  const events = n('SELECT COUNT(*) AS n FROM core_webhook_events');
+  const erasures = n('SELECT COUNT(*) AS n FROM core_account_deletions');
+  let written = 0;
+  /** The core changes the status and no webhook arrives: only the sweep and the point lookup see it. */
+  const polled = async (status: 'closing' | 'active') => {
+    for (const org of [PERSONAL, TEAM]) core.directory.upsertOrg({ id: org, status });
+    await runDeltaSweep();
+    for (const ws of [PERSONAL, TEAM]) await ensureFreshMembership(ws, solo.user.id, true);
+    await runDeltaSweep();
+    for (const ws of [PERSONAL, TEAM]) {
+      assert.equal(orgRow(ws).closed_at, null, `${status}: no retention clock`);
+      assert.equal(role(ws), 'owner', `${status}: the role is untouched in shadow`);
+      assert.deepEqual(content(ws), was[ws], `${status}: no content or member row changed`);
+      assert.equal((await app.call('GET', `/workspaces/${ws}/tree`, solo.token)).status, 200);
+      assert.equal((await newPage(ws, `shadow ${status} ${++written}`)).status, 200, `${status}: still writable`);
+      was[ws] = content(ws); // the page just written
+    }
+    assert.deepEqual(await retention(), [], `${status}: the retention job, 400 days ahead, takes nothing`);
+    for (const ws of [PERSONAL, TEAM]) assert.deepEqual(content(ws), was[ws]);
+    assert.equal(n('SELECT COUNT(*) AS n FROM core_account_deletions'), erasures, `${status}: no erasure task`);
+  };
+  try {
+    await polled('closing'); // deletion requested at the core
+    await polled('active'); // cancelled
+    assert.equal(n('SELECT COUNT(*) AS n FROM core_webhook_events'), events, 'no webhook was involved');
+  } finally {
+    assert.equal((await setMode(null)).status, 200);
+  }
 });
