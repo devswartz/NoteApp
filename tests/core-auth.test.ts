@@ -138,7 +138,7 @@ test('linking onto an account that never verified its email ends its earlier pas
   db.prepare('UPDATE users SET email_verified_at = NULL WHERE id = ?').run(id); // no SMTP in tests: sign-ups start verified
   const hashOf = () => (db.prepare('SELECT password_hash FROM users WHERE id = ?').get(id) as { password_hash: string }).password_hash;
   const before = hashOf();
-  const reset = signResetToken(id, before);
+  const reset = signResetToken(id, before, squat.user.email);
   assert.equal((await app.call('GET', '/me', squat.token)).status, 200);
 
   const acct = core.addAccount({ email: squat.user.email });
@@ -156,7 +156,7 @@ test('linking onto an account that never verified its email ends its earlier pas
   assert.equal(await (await import('../server/identity/accountDelete.ts')).deleteConfirmMethod(id), 'reauth');
   // The owner can still set a password of their own by email, and those tokens work.
   await new Promise((r) => setTimeout(r, 1100)); // iat is in whole seconds
-  assert.equal((await app.call('POST', '/auth/reset', undefined, { token: signResetToken(id, hashOf()), password: 'password789' })).status, 200);
+  assert.equal((await app.call('POST', '/auth/reset', undefined, { token: signResetToken(id, hashOf(), squat.user.email), password: 'password789' })).status, 200);
   const again = await app.call('POST', '/auth/login', undefined, { email: squat.user.email, password: 'password789' });
   assert.equal(again.status, 200);
   assert.equal((await app.call('GET', '/me', again.data.accessToken)).status, 200);

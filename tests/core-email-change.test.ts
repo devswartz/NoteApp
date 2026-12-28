@@ -29,6 +29,7 @@ before(async () => {
   fs.writeFileSync(KEY_FILE, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
   const jwk = { ...(crypto.createPublicKey(privateKey).export({ format: 'jwk' }) as Record<string, string>), kid: 'notivelo-core-2026-12', alg: 'ES256', use: 'sig' };
   fs.writeFileSync(SECRET_FILE, `${SECRET}\n`);
+  process.env.JWT_SECRET ??= crypto.randomBytes(48).toString('hex'); // known here, to sign a link the old way
   core = await startMockCore({ appOrigin: PUBLIC, serviceJwk: jwk, unknownSubEmpty: true });
   Object.assign(process.env, {
     AUTH_MODE: 'both',
@@ -273,6 +274,50 @@ test('a real conflict stays: the holder still has the address at the core', asyn
   const { resolveCoreUser } = await import('../server/identity/users.ts');
   await assert.rejects(resolveCoreUser({ sub: crypto.randomUUID(), email: p.old, emailVerified: true, name: 'X' }), (e: { status?: number; code?: string }) => e.status === 409);
   assert.equal(userOfEmail(p.old), p.id);
+});
+
+test('password-reset links are bound to the address: a link mailed to the old address ends with the change', async () => {
+  const { signResetToken } = await import('../server/auth.ts');
+  const jwt = (await import('jsonwebtoken')).default;
+  const hashOf = (id: string) => (db.prepare('SELECT password_hash FROM users WHERE id = ?').get(id) as { password_hash: string }).password_hash;
+  const reset = (token: string, password: string) => app.call('POST', '/auth/reset', undefined, { token, password });
+  const EXPIRED = 'This reset link is invalid or has expired. Ask for a new one.';
+
+  const p = await person('reset');
+  const hash = hashOf(p.id);
+  const oldLink = signResetToken(p.id, hash, p.old); // what POST /auth/forgot mails to the old address
+  const next = addr('reset-new');
+  p.acct.email = next;
+  assert.equal(await changed(p.acct.sub), 200);
+  const before = state(p.id);
+  const refused = await reset(oldLink, 'password456');
+  assert.equal(refused.status, 400);
+  assert.equal(refused.data.error, EXPIRED);
+  assert.equal(hashOf(p.id), hash, 'the password is unchanged');
+  assert.equal(state(p.id), before, 'sessions kept');
+  assert.equal((await me(p.b)).status, 200);
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: next, password: 'password456' })).status, 401);
+
+  // A fresh link, for the new address, works.
+  assert.equal((await reset(signResetToken(p.id, hashOf(p.id), next), 'password789')).status, 200);
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: next, password: 'password789' })).status, 200);
+
+  // No address change: a reset works as before, once.
+  const plain = await app.signUp('Plain Reset');
+  const link = signResetToken(plain.user.id, hashOf(plain.user.id), plain.user.email.toUpperCase()); // case does not matter
+  assert.equal((await reset(link, 'password456')).status, 200);
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: plain.user.email, password: 'password456' })).status, 200);
+  assert.equal((await reset(link, 'password000')).status, 400, 'a link works once');
+
+  // A link signed the old way (password hash only): the usual answer, not a 500.
+  const oldStyle = (id: string) =>
+    jwt.sign({ sub: id, typ: 'reset', pwf: crypto.createHash('sha256').update(hashOf(id)).digest('base64url').slice(0, 16) }, process.env.JWT_SECRET!, { expiresIn: 3600 });
+  for (const token of [oldStyle(plain.user.id), jwt.sign({ sub: plain.user.id, typ: 'reset' }, process.env.JWT_SECRET!, { expiresIn: 3600 })]) {
+    const r = await reset(token, 'password111');
+    assert.equal(r.status, 400);
+    assert.equal(r.data.error, EXPIRED);
+  }
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: plain.user.email, password: 'password456' })).status, 200);
 });
 
 test('shadow/core: the event goes through the inbox; a failed read is retried by the inbox’s own backoff', async () => {

@@ -419,7 +419,8 @@ Mapping a core identity (`sub`, plus `email`, `email_verified`, `name` from the 
 **The address follows the core.** For a linked account, `users.email` is updated to the core's address at
 sign-in (verified ID token) and on the webhook `account.email_changed`, which re-reads `GET /v1/accounts/{sub}`
 (the event's own data is not used). Only the address changes: never the `sub`, sessions, memberships or roles;
-outstanding email-verification links are dropped and invitations waiting for the new address are accepted.
+outstanding email-verification links are dropped, password-reset links mailed to the old address stop working (a
+reset link is bound to the password hash and the address; `server/auth.ts`), and invitations waiting for the new address are accepted.
 Nothing is stored without a verified, non-empty address from an active account. If another account already holds
 the new address, both stay as they are and one line is logged with the two user ids (no address). In rule 2's
 conflict (the address belongs to a user linked to another `sub`), the holder's account is read from the core once:
