@@ -470,7 +470,7 @@ impl Client {
         }
         let iss_ok = p
             .get("iss")
-            .map_or(true, |iss| iss == &pending.endpoints.issuer);
+            .is_none_or(|iss| iss == &pending.endpoints.issuer);
         if let Some(e) = p.get("error") {
             // A core that lists `prompt=create` but refuses it (rolled back) answers
             // invalid_request. Matched on our own record that this request carried `create`
