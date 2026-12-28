@@ -128,7 +128,10 @@ test('shared login: Delete account says the whole account goes and leaves for th
 
   // Still there: Notivelo deleted nothing, and refuses to when asked directly.
   expect((await page.request.get(`${appURL}/api/me`)).status()).toBe(200);
-  const refused = await page.request.delete(`${appURL}/api/auth/account`, { data: {}, headers: { origin: appURL } });
+  // A real write from our own page: own origin and the session's CSRF token (server/identity/csrf.ts).
+  const csrf = (await page.context().cookies(appURL)).find((c) => c.name === 'nv_csrf')?.value ?? '';
+  expect(csrf).not.toBe('');
+  const refused = await page.request.delete(`${appURL}/api/auth/account`, { data: {}, headers: { origin: appURL, 'x-csrf-token': csrf } });
   expect(refused.status()).toBe(409);
   expect(((await refused.json()) as { code: string }).code).toBe('delete_at_core');
   expect(core.accounts.has(acct.sub)).toBe(true);
