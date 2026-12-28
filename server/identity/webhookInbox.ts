@@ -16,6 +16,7 @@ import { fetchMember } from './coreDirectory.ts';
 import { applyChanges, endNow, markAppUninstalled, markOrgClosed, refreshOrg, runDeltaSweep, autoCreateWorkspace } from './orgSync.ts';
 import { revokeCore } from './sessions.ts';
 import { refreshEntitlements } from './memberships.ts';
+import { refreshCoreEmail } from './users.ts';
 import { storedEntitlementVersion } from './entitlements.ts';
 import { alert } from './serviceToken.ts';
 
@@ -30,6 +31,7 @@ export const INBOX_TYPES = new Set([
   'app.installed',
   'app.uninstalled',
   'account.suspended',
+  'account.email_changed',
   'entitlement.changed',
   'app.webhook_test',
 ]);
@@ -178,6 +180,11 @@ async function applyEvent(r: repo.InboxRow): Promise<'applied' | 'ignored'> {
     case 'account.suspended': {
       await revokeCore(subject, null, r.type);
       return 'applied';
+    }
+    case 'account.email_changed': {
+      // The event is only the trigger (no data.email needed). A core that can't be asked: the retry above.
+      const r = await refreshCoreEmail(subject);
+      return r === 'updated' ? 'applied' : 'ignored';
     }
     case 'entitlement.changed': {
       const id = subject;

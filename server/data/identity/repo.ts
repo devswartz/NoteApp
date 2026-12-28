@@ -30,6 +30,11 @@ export async function userLinkByEmail(exec: Db, email: string): Promise<{ id: st
   return first(exec, 'SELECT id, external_sub, email_verified_at FROM users WHERE email = ?', [email]);
 }
 
+/** The account's address follows the core's (server/identity/users.ts applyCoreEmail). The core verified it. */
+export async function setCoreEmail(exec: Db, userId: string, email: string, ts: string): Promise<void> {
+  await run(exec, 'UPDATE users SET email = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?', [email, ts, userId]);
+}
+
 /** Link `sub` to an unlinked account. True when it linked (false: someone linked it meanwhile). */
 export async function linkUser(exec: Db, userId: string, sub: string, ts: string): Promise<boolean> {
   const n = await run(exec, 'UPDATE users SET external_sub = ?, external_linked_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND external_sub IS NULL', [
