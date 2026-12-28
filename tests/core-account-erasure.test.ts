@@ -394,3 +394,74 @@ test('webhook validation and the lifecycle token guard', async () => {
   assert.deepEqual(formerMemberOrgIds([org]), []);
   assert.ok(!JSON.stringify(deletionNotice('del_1', crypto.randomUUID(), null, null, { [org]: former })).includes(former));
 });
+
+test('core order with other people in a team workspace: their content stays whole and nothing of the erased person is left', async () => {
+  const { u: tess, sub } = await linked('Tess');
+  const uma = await app.signUp('Uma');
+  const PERSONAL = crypto.randomUUID();
+  const TEAM = crypto.randomUUID();
+  const team = (await app.call('POST', '/workspaces', tess.token, { name: 'Team T' })).data.id as string;
+  await app.call('POST', `/workspaces/${team}/members`, tess.token, { email: uma.user.email, role: 'member' });
+  // Tess: a shared notebook (the team's, with a page each from Tess and Uma) and a private one only she sees.
+  const shared = (await app.call('POST', `/workspaces/${team}/notebooks`, tess.token, { name: 'Team notes', visibility: 'shared' })).data.id as string;
+  const ssec = (await app.call('POST', `/notebooks/${shared}/sections`, tess.token, { name: 'S' })).data.id as string;
+  assert.equal((await app.call('POST', `/sections/${ssec}/pages`, tess.token, { title: 'By Tess' })).status, 200);
+  assert.equal((await app.call('POST', `/sections/${ssec}/pages`, uma.token, { title: 'By Uma' })).status, 200);
+  const priv = (await app.call('POST', `/workspaces/${team}/notebooks`, tess.token, { name: 'Only Tess', visibility: 'private' })).data.id as string;
+  const psec = (await app.call('POST', `/notebooks/${priv}/sections`, tess.token, { name: 'P' })).data.id as string;
+  const ppage = (await app.call('POST', `/sections/${psec}/pages`, tess.token, { title: 'Secret' })).data.id as string;
+  // Uma: her own notebook, a page and a task.
+  const own = (await app.call('POST', `/workspaces/${team}/notebooks`, uma.token, { name: 'Uma notes', visibility: 'shared' })).data.id as string;
+  const osec = (await app.call('POST', `/notebooks/${own}/sections`, uma.token, { name: 'O' })).data.id as string;
+  assert.equal((await app.call('POST', `/sections/${osec}/pages`, uma.token, { title: 'Hers' })).status, 200);
+  assert.equal((await app.call('POST', `/workspaces/${team}/tasks`, uma.token, { title: 'hers' })).status, 200);
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, 'Tess', ?, 'personal', 'active', 'auto')").run(PERSONAL, tess.wsId, ts());
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, 'Team T', ?, 'team', 'active', 'created')").run(TEAM, team, ts());
+  for (const [org, kind] of [[PERSONAL, 'personal'], [TEAM, 'team']])
+    db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, ?, 'x', 'active', 'owner', '[]', 1, ?)").run(sub, org, kind, ts());
+  const pagesIn = (nb: string) => n('SELECT COUNT(*) AS n FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ?', nb);
+  const others = () => ({
+    sharedPages: pagesIn(shared),
+    ownPages: pagesIn(own),
+    tasks: n('SELECT COUNT(*) AS n FROM tasks WHERE workspace_id = ? AND created_by = ?', team, uma.user.id),
+    notebooks: n('SELECT COUNT(*) AS n FROM notebooks WHERE workspace_id = ? AND id != ?', team, priv),
+  });
+  const was = others();
+  assert.deepEqual({ sharedPages: was.sharedPages, ownPages: was.ownPages, tasks: was.tasks }, { sharedPages: 2, ownPages: 1, tasks: 1 });
+  assert.ok(was.notebooks >= 2, String(was.notebooks));
+
+  // What the core does at final_at, before account.deleted: the personal org closes, the team org gets a new owner
+  // (Uma, the longest-standing member) and Tess's memberships end with reason account_erased.
+  const { markOrgClosed } = await import('../server/identity/orgSync.ts');
+  const { applyMembershipEnded } = await import('../server/identity/membershipEnded.ts');
+  await markOrgClosed(PERSONAL, 99, ts());
+  db.prepare("UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ? AND user_id = ?").run(team, uma.user.id);
+  assert.equal(await applyMembershipEnded(team, tess.user.id), true);
+  assert.equal(await applyMembershipEnded(tess.wsId, tess.user.id), true);
+  db.prepare('DELETE FROM core_memberships WHERE sub = ?').run(sub);
+  assert.deepEqual(others(), was, 'the membership end alone takes nothing from the others');
+  assert.equal(n('SELECT COUNT(*) AS n FROM notebooks WHERE id = ?', priv), 1, 'her private notebook waits for the erasure');
+
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+  assert.equal((confirmsFor(d.id)[0].body as { result: string }).result, 'erased');
+
+  // The others lose nothing: the team workspace, the team notebook with both pages, Uma's notebook, page and task.
+  assert.deepEqual(others(), was);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', team), 1);
+  assert.equal(n("SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role = 'owner'", team, uma.user.id), 1);
+  assert.equal((await app.call('GET', `/workspaces/${team}/tree`, uma.token)).status, 200);
+  assert.equal((await app.call('POST', `/sections/${ssec}/pages`, uma.token, { title: 'After' })).status, 200, 'Uma still writes in the team notebook');
+  // Nothing of Tess is left: the account, her personal workspace, her private notebook and its page, any membership or grant.
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ? OR external_sub = ?', tess.user.id, sub), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', tess.wsId), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM notebooks WHERE id = ?', priv), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM pages WHERE id = ?', ppage), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE user_id = ?', tess.user.id), 0);
+  assert.equal(n("SELECT COUNT(*) AS n FROM notebook_grants WHERE principal_kind = 'user' AND principal_id = ?", tess.user.id), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM notebooks WHERE created_by = ?', tess.user.id), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE created_by = ?', tess.user.id), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM core_memberships WHERE sub = ?', sub), 0);
+  assert.equal((await app.call('GET', '/me', tess.token)).status, 401);
+});

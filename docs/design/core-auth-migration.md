@@ -315,6 +315,8 @@ CORE_WEBHOOK_SECRET=
 # CORE_PASSWORD_RESET_URL=https://id-preprod.example.com/recover
 # AUTH_MODE=oidc only: open (default) | invite; whether the core lets strangers sign up (§6).
 # CORE_SIGNUP=open
+# AUTH_MODE=oidc only: auto (default: follow the core's discovery) | off; off never sends prompt=create (§6).
+# CORE_PROMPT_CREATE=auto
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -521,6 +523,49 @@ the user picks "Create an account" on the core's login page and comes back signe
   sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
   on the next page they choose "Create an account".
 * The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* **"Create account" on the first screen (2026-12-28).** `/login` in AUTH_MODE=oidc shows a secondary button
+  "Create account" under "Sign in with …" (a new person saw only a sign-in before). What it does depends on the core:
+  * The core's discovery lists `create` in `prompt_values_supported` (OIDC "Initiating User Registration"):
+    `/auth/config` carries `signupDirect: true` and the button goes to `/api/auth/oidc/login?signup=1&return=…`. The
+    server adds `prompt=create` (`create consent` with `offline_access`, as the refresh token needs consent) to the
+    same authorization as any sign-in: same state, nonce, PKCE, browser cookie and `safeReturn`. The core shows its
+    sign-up page and then finishes the authorization, so the person lands signed in on the page they came from.
+    `/login?mode=register` then says "You'll create it on the next page" and its button sends `signup=1` too.
+  * It does not (core-v1.16 and older): no `signupDirect`; the button opens `/login?mode=register` as described above.
+    `signup=1` on the login route is then ignored (an unknown prompt is an error at the core), so nothing breaks in
+    either order of deployment.
+  * `CORE_SIGNUP=invite`: no button; the first screen says "New here? Sign-up is by invitation: open the invite link
+    from your email." `signup=1` is ignored and `signupDirect` is never sent. Nothing on this side opens a closed
+    sign-up; whether an account may be created is always the core's decision.
+  `/auth/config` never waits for the core: it answers from the cached discovery (`promptCreateKnown`,
+  `server/identity/core.ts`) and re-reads it in the background, so right after a start the button uses the explaining
+  page until the first read is in. `silent=1` and `reauth=1` win over `signup=1`. local and both are unchanged.
+  The native apps follow the server: they send `prompt=create` only while `/auth/config` says `signupDirect` (and the
+  core's discovery lists the value), so the switch below reaches them too (`rewrite/native`).
+  * What is sent: `prompt=create consent` when the scopes include `offline_access` (web and apps by default: the core
+    drops the refresh token for a bare `create`), plain `create` otherwise; never with `none`.
+  * Discovery lists `create` even while the core's sign-up is closed, so it never decides whether "Create account" is
+    offered: `CORE_SIGNUP` does.
+  * Someone the core already knows in that browser comes back signed in without seeing the sign-up page: the callback
+    treats it as any sign-in.
+  * Discovery is cached for 5 minutes (`DISCOVERY_TTL_MS`; the last answer stays in use while the core can't be read).
+  * A core that lists `create` but refuses it (rolled back) redirects back with `error=invalid_request`. When the
+    callback gets that for a login state that says the request carried `create` (state, browser cookie and, when
+    sent, `iss` checked first; the description text is not looked at), the server stops sending `create` for
+    5 minutes, re-reads discovery, and starts the normal sign-in once for the same page (`signup_retry=1`, remembered
+    in the login state as `retried:`). A second failure is the usual sign-in error: there is never a second retry,
+    and an `invalid_request` for a request without `create` is never retried. The native apps do the same (the core
+    library answers `oidc_create_refused`, the app starts once more).
+  * Sign-in and sign-up use no pushed authorization request (PAR); only the connector's authorization
+    (`server/mcpGateway/connect.ts`) does, and it never sends `create`.
+  * `acr_values` is never sent, by any of our sign-ins: a new account couldn't finish a second factor.
+  * A browser that already has a core session continues as that account without seeing the sign-up page. So after
+    every "Create account" round trip the app says "Signed in as <email>" with "Sign out" (web: a toast that stays
+    until dismissed, `src/components/SignedInAsNotice.tsx`; the native apps show the same text). `create login` is
+    not used: it shows the core's sign-in form without "Create an account".
+* **`CORE_PROMPT_CREATE=auto|off`** (default `auto`): the off switch. `off` (also `false`, `0`, `no`) never sends
+  `prompt=create`, whatever discovery lists; `/auth/config` drops `signupDirect`, so web and apps use the explaining
+  page and the normal sign-in. Takes a restart with the setting, not a release.
 * **`CORE_SIGNUP=open|invite`** (default `open`, as the core opens sign-up; set `invite` while it is invite-only).
   `/auth/config` carries `signup` only in AUTH_MODE=oidc. Config only: the core advertises no sign-up policy (discovery's
   `prompt_values_supported` only says whether `prompt=create` is understood, not whether sign-up is closed), so the server

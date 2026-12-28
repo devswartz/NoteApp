@@ -10,6 +10,8 @@ export interface AuthConfigView {
   passwordResetUrl?: string;
   /** AUTH_MODE=oidc only (CORE_SIGNUP): "invite" = the core only lets invitees create an account; absent/"open" = anyone. */
   signup?: 'invite' | 'open';
+  /** AUTH_MODE=oidc with open sign-up only: the core opens straight on its sign-up page (`prompt=create`). */
+  signupDirect?: boolean;
 }
 
 /**
@@ -30,6 +32,19 @@ export function coreSignupInviteOnly(c: AuthConfigView | null): boolean {
   return c?.signup === 'invite';
 }
 
+/**
+ * What "Create account" on the first screen does when the core is the only way in:
+ * - `direct`: straight to the core's sign-up page, back here signed in (the core understands `prompt=create`).
+ * - `explain`: the "Create your account" page first, whose button starts the core sign-in (an older core).
+ * - `invite`: no button, the invitation sentence (CORE_SIGNUP=invite: nothing here opens a closed sign-up).
+ */
+export type CoreSignupEntry = 'direct' | 'explain' | 'invite';
+
+export function coreSignupEntry(c: AuthConfigView | null): CoreSignupEntry {
+  if (coreSignupInviteOnly(c)) return 'invite';
+  return c?.signupDirect === true ? 'direct' : 'explain';
+}
+
 /** Only a plain https link to a core page is followed (the server already checks it; this keeps a bad value off the page). */
 export function safeCoreUrl(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 500) return null;
@@ -43,8 +58,8 @@ export function safeCoreUrl(v: unknown): string | null {
 
 /**
  * The core sign-in URL (server/identity/routes.ts beginLogin): back to `back` afterwards, `login_hint` an invitee's
- * address.
+ * address. `signup`: open the core on its sign-up page (the server sends it only when the core understands it).
  */
-export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string }): string {
-  return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}`;
+export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string; signup?: boolean }): string {
+  return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}${o.signup ? '&signup=1' : ''}`;
 }

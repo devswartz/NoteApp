@@ -29,11 +29,12 @@ import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
 import { authMode, coreSignup, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
+import { promptCreateKnown } from '../identity/core.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
-import { REAUTH_LOGIN_PATH, deleteConfirmMethod, reauthMaxAgeS, reauthValidUntil, requireRecentReauth } from '../identity/accountDelete.ts';
+import { REAUTH_LOGIN_PATH, deleteConfirmMethod, reauthMaxAgeS, reauthValidUntil, refuseSharedDelete, requireRecentReauth, sharedDeleteUrl } from '../identity/accountDelete.ts';
 import {
   acceptPendingInvites,
   consumeVerificationCode,
@@ -280,12 +281,15 @@ publicAuthRoutes.post(
  * instead of the password form (CORE_PASSWORD_RESET_URL; server/identity/config.ts), absent when off. Nothing in local
  * or both mode, so those answers stay as they were. Sign-up has no link: it starts an authorization, and the core's
  * login page offers "Create an account" (only when `signup` is "open"; with "invite" the core's invitation email does it).
+ * `signupDirect: true` (only with `signup: "open"`): the core understands `prompt=create`, so "Create account" opens
+ * its sign-up page at once (`/auth/oidc/login?signup=1`; native apps send the prompt themselves). Absent otherwise.
  */
-function oidcOnlyPages(): { passwordResetUrl?: string; signup?: 'invite' | 'open' } {
+function oidcOnlyPages(): { passwordResetUrl?: string; signup?: 'invite' | 'open'; signupDirect?: true } {
   if (localEnabled() || !oidcEnabled()) return {};
   const reset = corePasswordResetUrl();
-  // `signup`: CORE_SIGNUP, whether the core lets strangers create an account (invite-only by default).
-  return { ...(reset ? { passwordResetUrl: reset } : {}), signup: coreSignup() };
+  const signup = coreSignup();
+  // `signup`: CORE_SIGNUP, whether the core lets strangers create an account (open by default).
+  return { ...(reset ? { passwordResetUrl: reset } : {}), signup, ...(signup === 'open' && promptCreateKnown() ? { signupDirect: true as const } : {}) };
 }
 
 // What the sign-in page should offer. `signupOpen` is true when anyone may
@@ -399,9 +403,11 @@ async function updateProfile(exec: Db, req: Request) {
 authRoutes.get(
   '/auth/account/deletion-preview',
   h(async (req) => {
-    const preview = await deletionPreview(req.user.id);
     const deleteConfirm = await deleteConfirmMethod(req.user.id);
+    // shared: the lists follow the core erasure's rule, not the local one (server/accounts.ts coreErasurePlan).
+    const preview = await deletionPreview(req.user.id, { coreErasure: deleteConfirm === 'shared' });
     if (deleteConfirm === 'password') return { ...preview, deleteConfirm } satisfies AccountDeletionPreview;
+    if (deleteConfirm === 'shared') return { ...preview, deleteConfirm, sharedDeleteUrl: sharedDeleteUrl()! } satisfies AccountDeletionPreview;
     return {
       ...preview,
       deleteConfirm,
@@ -416,6 +422,8 @@ authRoutes.get(
 // wrong one, and rate limited like a password check. Accounts without a usable password (created by a Notivelo ID
 // sign-in) and every account in AUTH_MODE=oidc need a recent re-authentication at the core instead: 403
 // delete_reauth_required without one (server/identity/accountDelete.ts; docs/design/account-deletion-reauth.md).
+// Accounts on the shared login (deleteConfirm `shared`, once CORE_ACCOUNT_DELETE_APP is set) are never deleted here:
+// 409 delete_at_core with the core's page (docs/design/shared-account-delete.md).
 // Behind the verified-email gate like every other signed-in route: an unverified account can't reach it (and is
 // removed automatically instead). Sends no email.
 authRoutes.delete(
@@ -423,7 +431,10 @@ authRoutes.delete(
   h(async (req, res) => {
     const wait = takeAccountDelete(req, req.user.id);
     if (wait) return void refuse(res, wait);
-    if ((await deleteConfirmMethod(req.user.id)) === 'password') {
+    const method = await deleteConfirmMethod(req.user.id);
+    // On the shared login the whole account is deleted at the core; Notivelo erases its part on the core's event.
+    if (method === 'shared') refuseSharedDelete();
+    if (method === 'password') {
       const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
       const password = String(req.body?.password ?? '').slice(0, 1024);
       if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');

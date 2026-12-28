@@ -72,19 +72,73 @@ export const USER_FK_DECISIONS: { table: string; column: string; note: string }[
   { table: 'tags', column: 'created_by', note: 'tags are shared by the workspace and stay' },
 ];
 
-/** What deleting this account would do to workspaces and private notebooks (read-only). */
-export async function deletionPreview(userId: string): Promise<AccountDeletionPreview> {
+/**
+ * One owned workspace as the core's erasure treats it. `outcome` is what deleteAccount does with `coreErasure`;
+ * `local` is the local plan's outcome (planOwned). The erasure and the shared-login preview both read this, so what
+ * the card says and what happens can't drift apart.
+ */
+export interface ErasureOwned extends repo.OwnedPlan {
+  local: repo.OwnedPlan['outcome'];
+  /** Mapped to a core org (org_workspaces). */
+  mapped: boolean;
+  /** Mapped to the account's personal org (kind personal). */
+  personal: boolean;
+  /** Someone else is a member. */
+  others: boolean;
+}
+
+/**
+ * The erasure's rule (DeleteAccountOptions.coreErasure). Not mapped to a core org, or another owner exists: the local
+ * plan. Mapped: never a local handover; deleted only when it is the personal org's workspace and nobody else is in it,
+ * else it stays (the core owns ownership, and closes an org of one).
+ */
+async function coreErasurePlan(exec: Db, userId: string, plan: repo.OwnedPlan[]): Promise<ErasureOwned[]> {
+  const ids = plan.map((p) => p.id);
+  const mapped = new Set(await repo.mappedWorkspaceIds(exec, ids));
+  const personal = new Set(await repo.personalMappedWorkspaceIds(exec, ids));
+  const out: ErasureOwned[] = [];
+  for (const p of plan) {
+    const facts = { local: p.outcome, mapped: mapped.has(p.id), personal: personal.has(p.id), others: (await repo.otherMembersOf(exec, [p.id], userId)).length > 0 };
+    if (!facts.mapped || p.outcome === 'keep') out.push({ ...p, ...facts });
+    else out.push({ id: p.id, name: p.name, outcome: !facts.personal || facts.others ? 'keep' : 'delete', ...facts });
+  }
+  return out;
+}
+
+/**
+ * What deleting this account would do to workspaces and private notebooks (read-only). `coreErasure`: the account is
+ * deleted at the core (deleteConfirm `shared`), so the lists follow the erasure's rule (coreErasurePlan) and the
+ * core's own (docs/design/shared-account-delete.md): a mapped team workspace the user is the only owner of blocks the
+ * deletion while others are in it (the core refuses, 409 sole_owner) and closes with its org when they are alone.
+ */
+export async function deletionPreview(userId: string, opts: { coreErasure?: boolean } = {}): Promise<AccountDeletionPreview> {
   return withAccountScope(userId, async (db) => {
     const plan = await repo.planOwned(db, userId);
     const left = await repo.workspacesNotOwned(db, userId);
     const n = await repo.privateNotebookCount(db, userId);
+    const ref = (p: { id: string; name: string }) => ({ id: p.id, name: p.name });
+    if (opts.coreErasure) {
+      const owned = await coreErasurePlan(db, userId, plan);
+      const soleOwnerTeam = (p: ErasureOwned) => p.mapped && !p.personal && p.local !== 'keep';
+      return {
+        blockedWorkspaces: owned.filter((p) => soleOwnerTeam(p) && p.others).map(ref),
+        closingWorkspaces: owned.filter((p) => soleOwnerTeam(p) && !p.others).map(ref),
+        deletedWorkspaces: owned.filter((p) => p.outcome === 'delete').map((p) => ({ ...ref(p), hasOthers: p.others })),
+        transferredWorkspaces: owned.filter((p) => p.outcome === 'promote').map((p) => ({ ...ref(p), newOwnerName: p.newOwnerName! })),
+        sharedOwnership: owned.filter((p) => p.outcome === 'keep' && !soleOwnerTeam(p)).map(ref),
+        leftWorkspaces: left,
+        privateNotebooks: n,
+      };
+    }
     // Core-first writes only (additive): workspaces that block the deletion until handed over (coreBlockedWorkspaces).
     const blocked = coreWritesActive() ? await coreBlockedWorkspaces(db, userId, plan) : null;
+    const deleted: AccountDeletionPreview['deletedWorkspaces'] = [];
+    for (const p of plan) if (p.outcome === 'delete') deleted.push({ ...ref(p), hasOthers: (await repo.otherMembersOf(db, [p.id], userId)).length > 0 });
     return {
       ...(blocked ? { blockedWorkspaces: blocked } : {}),
-      deletedWorkspaces: plan.filter((p) => p.outcome === 'delete').map((p) => ({ id: p.id, name: p.name })),
-      transferredWorkspaces: plan.filter((p) => p.outcome === 'promote').map((p) => ({ id: p.id, name: p.name, newOwnerName: p.newOwnerName! })),
-      sharedOwnership: plan.filter((p) => p.outcome === 'keep').map((p) => ({ id: p.id, name: p.name })),
+      deletedWorkspaces: deleted,
+      transferredWorkspaces: plan.filter((p) => p.outcome === 'promote').map((p) => ({ ...ref(p), newOwnerName: p.newOwnerName! })),
+      sharedOwnership: plan.filter((p) => p.outcome === 'keep').map(ref),
       leftWorkspaces: left,
       privateNotebooks: n,
     };
@@ -197,18 +251,8 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   await inTx(db, async (tx) => {
     await repo.ensureTombstone(tx, DELETED_USER_ID);
     let plan = await repo.planOwned(tx, userId);
-    if (opts.coreErasure) {
-      // Mapped workspaces: never a local handover; deleted only when nobody else is in them (DeleteAccountOptions).
-      const mapped = new Set(await repo.mappedWorkspaceIds(tx, plan.map((p) => p.id)));
-      const personal = new Set(await repo.personalMappedWorkspaceIds(tx, plan.map((p) => p.id)));
-      const next: repo.OwnedPlan[] = [];
-      for (const p of plan) {
-        if (!mapped.has(p.id) || p.outcome === 'keep') next.push(p);
-        else if (!personal.has(p.id) || (await repo.otherMembersOf(tx, [p.id], userId)).length) next.push({ id: p.id, name: p.name, outcome: 'keep' });
-        else next.push({ id: p.id, name: p.name, outcome: 'delete' });
-      }
-      plan = next;
-    }
+    // Mapped workspaces: never a local handover; deleted only when nobody else is in them (coreErasurePlan).
+    if (opts.coreErasure) plan = await coreErasurePlan(tx, userId, plan);
     // Core-first writes: no local ownership handover or deletion of a core org's workspace others still use (above).
     if (coreWrites && !opts.coreErasure) {
       const blocked = await coreBlockedWorkspaces(tx, userId, plan);
