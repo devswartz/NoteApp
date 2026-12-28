@@ -76,10 +76,10 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 
 | Workflow | Jobs | Triggers |
 |---|---|---|
-| `rust.yml` | `rust`, `ink-wasm` (self-hosted Linux), `apple` (calls `apple-core.yml`: builds + Swift-tests the core once per key, macOS only if the key is new) | PR + push (core paths), dispatch |
+| `rust.yml` | `rust`, `ink-wasm` (self-hosted Linux), `apple` (calls `apple-core.yml`: builds + Swift-tests the core once per key, macOS only if the key is new; never on a PR) | PR + push to `rewrite/native`/`main` (core paths), dispatch |
 | `windows-core.yml` | `windows`, `windows-package` (the Windows runner PC) | dispatch, workflow_call only |
-| `android-core.yml` | `android`, `jvm` | PR + push (core paths), dispatch |
-| `licences.yml` | `cargo-deny`, `i18n-native`, `bdd-lint` | PR + push (licence paths), push to `main`/`rewrite/native`, dispatch |
+| `android-core.yml` | `android`, `jvm` | PR + push to `rewrite/native`/`main` (core paths), dispatch |
+| `licences.yml` | `cargo-deny`, `i18n-native`, `bdd-lint` | PR + push to `main`/`rewrite/native` (licence paths), dispatch |
 | `rewrite.yml` | `editor-suite` | PR into `rewrite/**`, push (editor paths), dispatch |
 
 ## How to run the slow suites on demand

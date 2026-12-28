@@ -9,7 +9,8 @@ name: Apple core
 # token through the GitHub API (scripts/ci/apple-core-fetch.sh), so it works the same once the repository is private.
 # A key that is already published is never built again (job `key` checks; `build` checks again after its wait for the build Mac).
 #
-# Reusable only (workflow_call): rust.yml calls it on Rust pushes and pull requests, apple-native.yml before its Apple job.
+# Reusable (workflow_call): rust.yml calls it on Rust pushes to rewrite/native and main and on its manual runs (never on a pull
+# request: rust.yml's merge rule), apple-native.yml before its Apple job.
 # Where it runs (self-hosted only, no GitHub-hosted runner: docs/ci/self-hosted-rewrite.md):
 #   - key / publish: [self-hosted, Linux, X64, notivelo-linux] (homelab Linux VM);
 #   - build: [self-hosted, macOS, notivelo-mac-build] (the build Mac, user `<service-user>`, LaunchDaemon; Xcode 26.3, x86_64 Rust host).

@@ -16,8 +16,9 @@ name: Apple native
 # Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
-# A head commit with [macrelease] also builds the ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md);
-# that is an artifact for screenshots, not a release, and does not start `checks`.
+# The ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md) is built ONLY on request: a manual
+# run with mac_release ticked, or a head commit with [macrelease]. It is an artifact for screenshots of the real Mac app, not a
+# release, and does not start `checks` (whose screenshots build their own app in apple-checks.yml and never used it).
 # Never submits anything to App Review. Signing: docs/APPLE-SIGNING-CI.md (Mac: manual, stored certificate + profile; iOS: manual
 # once its stored App Store profiles exist, until then the imported development certificate, never a new one).
 # Runners (docs/ci/self-hosted-rewrite.md): `apple` on the self-hosted GUI Mac [self-hosted, macOS, notivelo-mac, xcode-26]
@@ -49,6 +50,10 @@ on:
         description: With run_ui_tests, also the Mac/iPad screenshots and look side-by-sides (about 90 min; off = UI tests only, about 30 min)
         type: boolean
         default: true
+      mac_release:
+        description: Also build the ad-hoc universal Mac Release app (artifact notivelo-mac-release, for screenshots of the real Mac app; about 13 min)
+        type: boolean
+        default: false
   push:
     branches: ['rewrite/**']
     paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', '.github/workflows/apple-core.yml', 'scripts/ios-revoke-ci-certs.mjs', 'scripts/ci/apple-manual-signing.sh', 'scripts/ci/apple-signing.sh', 'scripts/ci/apple-unit-test.sh', 'scripts/ci/apple-scroll-test.sh', 'scripts/ci/apple-scroll-test-test.sh', 'tests/contracts/task-views.json']
@@ -272,10 +277,11 @@ jobs:
 
       # For screenshots of the real Mac app on the homelab Intel Mac (docs/rewrite/mac-screenshots.md): a Release build,
       # universal, ad-hoc signed (no team, no certificate), zipped with ditto. Same derived data as the Debug build (the packages and
-      # the core are reused). Only for a push to rewrite/native or main, a manual run, or a head commit with [macrelease]
-      # (to try it on another branch).
+      # the core are reused). Only on request: a manual run with mac_release ticked, or a head commit with [macrelease].
+      # It used to run on every manual run and every push to rewrite/native: 17 builds, 225 Mac minutes in two days
+      # (2026-12-26..28), a third of this job, and no job used them. The TestFlight archives below are separate and unchanged.
       - name: Mac Release build (ad-hoc, universal)
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/rewrite/native' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[macrelease]'))) }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mac_release) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[macrelease]')) }}
         working-directory: apps/apple
         run: |
           # No entitlements: the app's aps-environment is a restricted entitlement, and an ad-hoc signed app that carries one is killed
@@ -298,7 +304,7 @@ jobs:
           ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notivelo-mac-release.zip"
           ls -l "$RUNNER_TEMP/notivelo-mac-release.zip"
       - name: Upload the Mac Release app
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/rewrite/native' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[macrelease]'))) }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mac_release) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[macrelease]')) }}
         uses: actions/upload-artifact@v4
         with:
           name: notivelo-mac-release
