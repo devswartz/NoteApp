@@ -2,6 +2,8 @@
 // Rules and after-commit work (files, sockets, events) stay in server/accounts.ts. Same SQL and order as before.
 import { all, column, first, run } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
+import { runAsync } from '../../platform/db/dual.ts';
+import { filesStillUsed as searchFilesStillUsed } from '../files/purge.ts';
 
 const marks = (n: number) => Array(n).fill('?').join(',') || 'NULL';
 
@@ -104,6 +106,18 @@ export const filesOnPages = (exec: Db, ids: string[]) => all<FileRef>(exec, `SEL
 export const filesOfTemplates = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE template_id IN (${marks(ids.length)})`, ids);
 export const detachedFilesOf = (exec: Db, userId: string) => all<FileRef>(exec, 'SELECT id, ext FROM files WHERE created_by = ? AND workspace_id IS NULL', [userId]);
 export const deleteFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files WHERE id = ?', [id]);
+/**
+ * Which of these files anything that is left still names: the search of "Delete forever" (server/data/files/purge.ts),
+ * over every workspace and the open pages except `gonePages`. Throws when it can't be completed.
+ */
+export const filesStillUsed = (exec: Db, ids: string[], gonePages: string[]): Promise<Set<string>> => runAsync(exec, searchFilesStillUsed(ids, new Set(gonePages)));
+/**
+ * A file that stays after its uploader or its page went: no workspace (so its details are not listed to a whole
+ * workspace; its link keeps working where a page shows it) and the `detached_at` mark, which lets it go with the
+ * last page that uses it (purgeCandidates).
+ */
+export const keepFileDetached = (exec: Db, id: string, at: string) =>
+  run(exec, 'UPDATE files SET workspace_id = NULL, detached_at = COALESCE(detached_at, ?) WHERE id = ? AND page_id IS NULL', [at, id]);
 
 export const deletePageFts = (exec: Db, pageId: string) => run(exec, 'DELETE FROM pages_fts WHERE page_id = ?', [pageId]);
 export const deleteNotebookActivity = (exec: Db, notebookId: string) => run(exec, 'DELETE FROM activity WHERE notebook_id = ?', [notebookId]);

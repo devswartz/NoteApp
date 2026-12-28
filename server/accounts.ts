@@ -13,6 +13,7 @@ import { withAccountScope, type Db } from './data/db.ts';
 import * as repo from './data/accounts/repo.ts';
 import { rowToTask } from './data/tasks/repo.ts';
 import type { TaskRow } from './data/tasks/core.ts';
+import { log } from './log.ts';
 import { FILES_DIR } from './config.ts';
 import { accessChanged, HttpError } from './access.ts';
 import { closeRoom, closeUserCollab } from './collab.ts';
@@ -289,22 +290,25 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     const doomedTasks = (await repo.tasksInWorkspaces(tx, doomed)).filter((id) => !taskIds.has(id));
     counts.tasks_deleted = taskIds.size + doomedTasks.length;
 
-    // 3. Files whose bytes must go: in workspaces that are deleted, on deleted pages, copies owned by private templates,
-    //    and the user's detached files (no workspace: only the uploader could see them).
+    // 3. Files whose bytes must go: in workspaces that are deleted and copies owned by private templates. Files on
+    //    deleted pages and the user's detached files (no workspace: only the uploader sees their details) go too,
+    //    unless something that stays still shows them: decided in step 9, when everything else is gone.
     const privTemplates = await repo.privateTemplatesOf(tx, userId);
     const fileRows = new Map<string, string>();
     const collect = (rows: { id: string; ext: string }[]) => {
       for (const r of rows) fileRows.set(r.id, r.ext);
     };
     if (doomed.length) collect(await repo.filesInWorkspaces(tx, doomed));
-    if (pageIds.length) collect(await repo.filesOnPages(tx, pageIds));
     if (privTemplates.length) collect(await repo.filesOfTemplates(tx, privTemplates));
-    collect(await repo.detachedFilesOf(tx, userId));
-    counts.files_deleted = fileRows.size;
-    for (const [id, ext] of fileRows) {
+    const maybeFiles = new Map<string, string>();
+    for (const r of [...(pageIds.length ? await repo.filesOnPages(tx, pageIds) : []), ...(await repo.detachedFilesOf(tx, userId))])
+      if (!fileRows.has(r.id)) maybeFiles.set(r.id, r.ext);
+    const removeFile = async (id: string, ext: string) => {
       filePaths.push(path.join(FILES_DIR, id + ext));
       await repo.deleteFile(tx, id);
-    }
+      counts.files_deleted++;
+    };
+    for (const [id, ext] of fileRows) await removeFile(id, ext);
 
     // 4. Search index and activity entries about what goes (neither has a foreign key).
     for (const id of pageIds) await repo.deletePageFts(tx, id);
@@ -338,6 +342,24 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     await repo.clearAssignedBy(tx, userId); // losing their assignee below
     for (const d of USER_FK_DECISIONS) await repo.repointUser(tx, d.table, d.column, DELETED_USER_ID, userId);
     await repo.deleteUser(tx, userId);
+
+    // 9. The files left open in step 3. A page, task, comment or anything else that is left may still show one (a
+    //    picture copied to a shared page; a file "Delete forever" kept for another page): that one stays, now
+    //    "Deleted user"'s (step 8). The rest go. When the search can't be completed, all stay: wrongly keeping a
+    //    file is the lesser fault (docs/design/delete-forever-files.md).
+    if (maybeFiles.size) {
+      let used: Set<string> | null = null;
+      try {
+        used = await repo.filesStillUsed(tx, [...maybeFiles.keys()], pageIds);
+      } catch (e) {
+        log.warn('account deletion: file search failed, files kept', { candidates: maybeFiles.size, error: e instanceof Error ? e.name : 'unknown' });
+      }
+      const at = new Date().toISOString();
+      for (const [id, ext] of maybeFiles) {
+        if (used && !used.has(id)) await removeFile(id, ext);
+        else await repo.keepFileDetached(tx, id, at);
+      }
+    }
     if (opts.inTransaction) await opts.inTransaction(tx);
   });
 
