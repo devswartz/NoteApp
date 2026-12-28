@@ -59,8 +59,21 @@ By the core's events, [core-account-erasure.md](core-account-erasure.md) (`serve
 * The `account.deleted` webhook (every authority mode), plus a poll of `GET /v1/deletions?status=open` at start-up and
   every 15 minutes. Access is revoked on receipt; then the data is erased and the erasure confirmed to the core.
 * `account.deletion_requested` and a cancel event are not handled: the webhook answers 202 and nothing changes. During
-  the 30 days Notivelo does nothing, so there is nothing to undo on a cancel. The person stays signed in unless the
-  core ends the session.
+  the 30 days Notivelo erases nothing, so there is nothing to undo on a cancel.
+* Sign-out happens at the confirm, by the core (core-v1.17.0, `core/service/src/accounts/lifecycle.ts`
+  `requestDeletion` calls `revokeAll`; `oidc/revoke.ts`): every core session, grant and refresh token ends, and one
+  back-channel logout per app is queued. Notivelo's `/api/auth/oidc/backchannel-logout` ends its web sessions and
+  sockets on delivery. An access token already issued lasts until it expires (5 minutes on the web, 15 in the native
+  apps). A cancel does not restore sessions.
+* Workspaces. The preview on the card (`deletionPreview`, `server/accounts.ts`) uses the local plan
+  (`planOwned`, `server/data/accounts/repo.ts`): another owner = stays; else an admin = handed over; else deleted for
+  everyone. The erasure (`deleteAccountWith` with `coreErasure`) uses that plan only for workspaces not mapped to a core
+  organisation. A mapped team workspace always stays and is never handed over locally; a mapped personal workspace is
+  deleted only when nobody else is in it. For mapped team organisations the core decides: the only owner of one with
+  other active members is refused at the confirm (admin or not); an organisation of one closes; if an organisation is
+  left without an owner at the 30 days, the core promotes the longest-standing admin, else member. So in shared mode
+  the card's "deleted for everyone" and "handed over" lists are right only for unmapped workspaces. Open: make the
+  preview follow the erasure's rule in shared mode.
 * `CORE_ACCOUNT_ERASURE=off`: tasks are still recorded and access is still revoked on receipt, but erasing and
   confirming wait. No overdue alert is raised while it is off.
 

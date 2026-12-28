@@ -109,6 +109,7 @@ test('shared login: Delete account says the whole account goes and leaves for th
   await expect(card).toContainText(`You sign in to Notivelo with your ${PROVIDER}`);
   await expect(card).toContainText('in every app that uses it, not only Notivelo');
   await expect(card.getByTestId('delete-shared-how')).toContainText('type DELETE');
+  await expect(card.getByTestId('delete-shared-how')).toContainText('When you confirm, you are signed out everywhere');
   await expect(card.getByTestId('delete-shared-how')).toContainText('30 days later');
   await expect(card).toContainText('the only owner of an organisation');
   await page.screenshot({ path: test.info().outputPath('shared-delete-card.png'), fullPage: true });
