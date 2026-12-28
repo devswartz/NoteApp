@@ -67,9 +67,11 @@ pub struct TransferredWorkspace {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AccountDeletionPreview {
-    /// Owned with nobody to hand over to: deleted for everyone.
+    /// Owned with nobody to hand over to: deleted. See `DeletionWorkspace::has_others` for
+    /// "for everyone" or "only the account's own".
     pub deleted_workspaces: Vec<DeletionWorkspace>,
-    /// Owned, no other owner: the longest-standing admin becomes owner.
+    /// Owned, no other owner: handed over to `new_owner_name` (the longest-standing admin; on newer
+    /// servers a plain member when there is no admin). Say who, never "an admin".
     pub transferred_workspaces: Vec<TransferredWorkspace>,
     /// Owned together with another owner, who carries on.
     pub shared_ownership: Vec<DeletionWorkspace>,

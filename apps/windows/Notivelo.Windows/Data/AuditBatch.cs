@@ -110,7 +110,7 @@ public static class AuditRules
     public static IReadOnlyList<string> DeletionLines(DeletionPreviewInfo p)
     {
         var l = new List<string>();
-        foreach (var w in p.Deleted) l.Add($"“{w}” will be deleted for everyone: you are its only member who can run it.");
+        foreach (var w in p.Deleted) l.Add($"“{w}” will be deleted for everyone: there is nobody to hand it to.");
         foreach (var (name, owner) in p.Transferred) l.Add($"“{name}” will go to {owner}, who becomes its owner.");
         foreach (var w in p.SharedOwnership) l.Add($"“{w}” has another owner and carries on without you.");
         foreach (var w in p.Left) l.Add($"You will be removed from “{w}”.");

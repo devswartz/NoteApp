@@ -137,7 +137,7 @@ internal sealed partial class SettingsView
         // Delete account: the server's preview of what happens, your password, then the sign-in screen (App Review wants this in the app)
         var del = new StackPanel { Spacing = 10, Padding = new Thickness(20) };
         del.Children.Add(Ui.Text("Delete account", 15, B("Danger"), 700, lineHeight: 22));
-        var delText = Ui.Text("Permanently deletes your account. Workspaces only you run are deleted for everyone; the dialog shows what will happen to each.", 13, B("TextMuted"), lineHeight: 18).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, -6, 0, 0); });
+        var delText = Ui.Text("Permanently deletes your account. The dialog shows what will happen to each of your workspaces.", 13, B("TextMuted"), lineHeight: 18).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, -6, 0, 0); });
         del.Children.Add(delText);
         _ = SharedDeleteText(delText);
         var delBtn = Dialogs.Btn(_h(), "Delete account…", false, id: "settings-delete-account");
