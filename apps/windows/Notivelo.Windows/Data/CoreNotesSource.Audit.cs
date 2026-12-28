@@ -97,8 +97,10 @@ internal sealed partial class CoreNotesSource
     public async Task<AccountResult<DeletionPreviewInfo>> LoadDeletionPreview() => await Account(c =>
     {
         var p = c.AccountDeletionPreview();
-        return new DeletionPreviewInfo(p.DeletedWorkspaces.Select(w => w.Name).ToList(), p.TransferredWorkspaces.Select(w => (w.Name, w.NewOwnerName)).ToList(),
-            p.SharedOwnership.Select(w => w.Name).ToList(), p.LeftWorkspaces.Select(w => w.Name).ToList(), (int)p.PrivateNotebooks);
+        return new DeletionPreviewInfo(p.DeletedWorkspaces.Where(w => w.HasOthers != false).Select(w => w.Name).ToList(), p.TransferredWorkspaces.Select(w => (w.Name, w.NewOwnerName)).ToList(),
+            p.SharedOwnership.Select(w => w.Name).ToList(), p.LeftWorkspaces.Select(w => w.Name).ToList(), (int)p.PrivateNotebooks,
+            p.DeleteConfirm, p.SharedDeleteUrl, p.SharedProvider,
+            p.DeletedWorkspaces.Where(w => w.HasOthers == false).Select(w => w.Name).ToList(), p.ClosingWorkspaces.Select(w => w.Name).ToList(), p.BlockedWorkspaces.Select(w => w.Name).ToList());
     });
 
     public async Task<AccountResult<bool>> DeleteAccount(string password) => await Account(c =>

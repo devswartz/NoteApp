@@ -27,10 +27,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.look.Ic
@@ -107,20 +109,39 @@ private fun DeleteAccountCard(state: AppState, actions: ShellActions) {
     val p = pal()
     val k = bodyScale()
     val del = state.account.deletion
+    // An account on the shared login reads differently (the web's introShared, How: and Refused:), so the card asks the server.
+    LaunchedEffect(Unit) { actions.account.loadDeletionPreview() }
+    val shared = del.step.isShared
+    val provider = sharedProvider(del)
     SettingsCard(
         title = "Delete account",
-        description = "Permanently deletes your Notivelo account. This can’t be undone, and we can’t recover it for you.",
+        description = if (shared) stringResource(R.string.account_delete_introShared, stringResource(R.string.app_name), provider)
+        else "Permanently deletes your Notivelo account. This can’t be undone, and we can’t recover it for you.",
         danger = true,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Consequence("Deleted:", " your sign-in, your private notebooks with their pages, tasks, comments and files, your private tasks, reminders, notifications and devices, and any invitations you sent or received.")
             Consequence("Stays:", " what you shared with others in workspaces that continue: pages, tasks, comments and files. They show “Deleted user” as the author, and tasks assigned to you become unassigned.")
+            if (shared) {
+                Consequence(stringResource(R.string.account_delete_sharedHowLabel), " " + stringResource(R.string.account_delete_sharedHowText, provider))
+                val refused = del.preview?.blockedWorkspaces.orEmpty().map { it.name }
+                Consequence(
+                    stringResource(R.string.account_delete_sharedOwnerLabel),
+                    " " + stringResource(R.string.account_delete_sharedOwnerText) +
+                        if (refused.isEmpty()) "" else " " + stringResource(R.string.account_delete_sharedOwnerNames, DeletionText.names(refused)),
+                )
+            }
         }
         androidx.compose.foundation.layout.Box(Modifier.padding(top = 12.dp))
         SettingsButton("Delete account…", actions.account::openDeleteAccount, kind = ButtonKind.Danger, icon = Ic.trash)
     }
     if (del.open) DeleteAccountDialog(state, actions)
 }
+
+/** What the server calls the shared account ("Notivelo account" when it didn't say). */
+@Composable
+private fun sharedProvider(del: DeletionState): String =
+    del.preview?.sharedProvider?.takeIf { it.isNotBlank() } ?: stringResource(R.string.account_delete_sharedProvider)
 
 @Composable
 private fun Consequence(head: String, rest: String) {
@@ -146,26 +167,74 @@ private fun DeleteAccountDialog(state: AppState, actions: ShellActions) {
     val p = pal()
     val k = bodyScale()
     var password by rememberSaveable { mutableStateOf("") }
+    val step = del.step
+    val provider = sharedProvider(del)
+    val app = stringResource(R.string.app_name)
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     SettingsDialog(
-        title = "Delete your account?",
-        description = "This permanently deletes your Notivelo account and everything listed above. Enter your password to confirm.",
+        title = if (step.isShared) stringResource(R.string.account_delete_dialogTitleShared) else "Delete your account?",
+        description = if (step.isShared) stringResource(R.string.account_delete_dialogShared, provider, app)
+        else "This permanently deletes your Notivelo account and everything listed above. Enter your password to confirm.",
         onClose = actions.account::closeDeleteAccount,
         footer = {
             SettingsButton("Cancel", actions.account::closeDeleteAccount, enabled = !del.busy)
-            androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
-            SettingsButton("Delete my account", { actions.account.deleteAccount(password) }, kind = ButtonKind.Danger, enabled = password.isNotEmpty() && !del.busy)
+            when (step) {
+                // The server's page for the shared account, in the system browser; nothing is deleted here.
+                is DeleteStep.Shared -> {
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+                    SettingsButton(
+                        stringResource(R.string.account_delete_sharedButton, provider),
+                        {
+                            try {
+                                uriHandler.openUri(step.url)
+                            } catch (e: Exception) {
+                                // No browser to open it with; the dialog closes and the account is untouched.
+                            }
+                            actions.account.closeDeleteAccount()
+                        },
+                        kind = ButtonKind.Danger,
+                    )
+                }
+                DeleteStep.SharedUnavailable -> Unit
+                DeleteStep.Password -> {
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+                    SettingsButton("Delete my account", { actions.account.deleteAccount(password) }, kind = ButtonKind.Danger, enabled = password.isNotEmpty() && !del.busy)
+                }
+            }
         },
     ) {
-        val lines = del.preview?.let { DeletionText.lines(it) }.orEmpty()
+        // The web's order: deleted for everyone, deleted with the account, closed with it, then the rest.
+        val text = del.preview?.let { DeletionText.lines(it) }.orEmpty()
+        val everyone = if (del.preview?.let { DeletionText.forEveryone(it) }.orEmpty().isEmpty()) 0 else 1
+        val alone = del.preview?.let { DeletionText.alone(it) }.orEmpty()
+        val closing = del.preview?.closingWorkspaces.orEmpty().map { it.name }
+        val lines = buildList {
+            addAll(text.take(everyone))
+            if (alone.isNotEmpty()) {
+                add(stringResource(R.string.account_delete_wsDeletedAloneLabel) to " " + stringResource(R.string.account_delete_wsDeletedAloneText, DeletionText.names(alone)))
+            }
+            if (closing.isNotEmpty()) {
+                add(stringResource(R.string.account_delete_wsClosingLabel) to " " + stringResource(R.string.account_delete_wsClosingText, DeletionText.names(closing)))
+            }
+            addAll(text.drop(everyone))
+        }
         if (lines.isNotEmpty()) {
             Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((head, rest) in lines) Consequence(head, rest)
             }
         }
-        SettingsField(
-            "Password", password, { password = it }, secret = true, enabled = !del.busy, error = del.error,
-            ime = ImeAction.Done, onDone = { if (password.isNotEmpty() && !del.busy) actions.account.deleteAccount(password) },
-        )
+        when (step) {
+            DeleteStep.Password -> SettingsField(
+                "Password", password, { password = it }, secret = true, enabled = !del.busy, error = del.error,
+                ime = ImeAction.Done, onDone = { if (password.isNotEmpty() && !del.busy) actions.account.deleteAccount(password) },
+            )
+            DeleteStep.SharedUnavailable -> androidx.compose.material3.Text(
+                stringResource(R.string.account_delete_sharedUnavailable, provider, app),
+                color = p.danger,
+                style = com.notivelo.app.look.WebType.style(13f * k, 400, 1.45f),
+            )
+            is DeleteStep.Shared -> Unit
+        }
     }
 }
 

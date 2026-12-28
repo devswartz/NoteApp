@@ -100,6 +100,9 @@ impl Client {
 
     /// Delete the account (DELETE /auth/account with the password in the body). A wrong
     /// password is a 401 with code `wrong_password`. The caller must then sign out locally.
+    /// An account on the shared login is never deleted here: 409 with the server's code
+    /// `delete_at_core` (`DELETE_AT_CORE`), and nothing changes; it is deleted on the sign-in
+    /// service's page (`AccountDeletionPreview::usable_shared_delete_url`).
     pub fn delete_account(&self, password: &str) -> Result<(), ApiError> {
         let r: Result<Value, ApiError> = self.call(
             "DELETE",

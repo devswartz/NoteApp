@@ -32,6 +32,21 @@
   <data name="accessRequest_withdraw" xml:space="preserve"><value>Withdraw</value></data>
   <data name="accessRequest_withdrawRequest" xml:space="preserve"><value>Withdraw request</value></data>
   <data name="accessRequest_withdrawn" xml:space="preserve"><value>Request withdrawn</value></data>
+  <data name="account_delete_dialogShared" xml:space="preserve"><value>This deletes your {0} in every app that uses it, not only {1}, with everything listed on this page. You now leave {1} for your {0} page; nothing is deleted until you confirm there.</value></data>
+  <data name="account_delete_dialogTitleShared" xml:space="preserve"><value>Delete your whole account?</value></data>
+  <data name="account_delete_introShared" xml:space="preserve"><value>You sign in to {0} with your {1}, the same account you use for other apps we run. Deleting it deletes the whole account, in every app that uses it, not only {0}. After 30 days this can’t be undone, and we can’t recover it for you.</value></data>
+  <data name="account_delete_sharedButton" xml:space="preserve"><value>Continue to your {0}</value></data>
+  <data name="account_delete_sharedHowLabel" xml:space="preserve"><value>How:</value></data>
+  <data name="account_delete_sharedHowText" xml:space="preserve"><value>you leave this app for your {0} page. There you sign in again and type DELETE. When you confirm, you are signed out everywhere. The account is deleted 30 days later; until then you can cancel with the link in the email you get.</value></data>
+  <data name="account_delete_sharedOwnerLabel" xml:space="preserve"><value>Refused:</value></data>
+  <data name="account_delete_sharedOwnerNames" xml:space="preserve"><value>Right now that is: {0}.</value></data>
+  <data name="account_delete_sharedOwnerText" xml:space="preserve"><value>while you are the only owner of an organisation that other people still use. Make someone else an owner first.</value></data>
+  <data name="account_delete_sharedProvider" xml:space="preserve"><value>Notivelo account</value></data>
+  <data name="account_delete_sharedUnavailable" xml:space="preserve"><value>This account can only be deleted on your {0} page, and the address of that page couldn’t be loaded. Nothing was deleted. Try again later, or delete the account in {1} on the web.</value></data>
+  <data name="account_delete_wsClosingLabel" xml:space="preserve"><value>Workspaces closed when your account is deleted</value></data>
+  <data name="account_delete_wsClosingText" xml:space="preserve"><value>(nobody else is in them): {0}.</value></data>
+  <data name="account_delete_wsDeletedAloneLabel" xml:space="preserve"><value>Workspaces deleted with your account</value></data>
+  <data name="account_delete_wsDeletedAloneText" xml:space="preserve"><value>(nobody else is in them): {0}.</value></data>
   <data name="android_tasks_pickWorkspaces" xml:space="preserve"><value>Pick workspaces</value></data>
   <data name="android_tasks_scopeGone" xml:space="preserve"><value>This view’s workspaces are gone. Pick workspaces.</value></data>
   <data name="android_tasks_shareIn" xml:space="preserve"><value>Share in {0}</value></data>

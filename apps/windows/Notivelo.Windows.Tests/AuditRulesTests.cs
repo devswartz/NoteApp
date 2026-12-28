@@ -106,6 +106,33 @@ public class AuditRulesTests
         Assert.Contains("2 private notebooks", lines[4]);
         Assert.Empty(AuditRules.DeletionLines(new DeletionPreviewInfo(Array.Empty<string>(), Array.Empty<(string, string)>(), Array.Empty<string>(), Array.Empty<string>(), 0)));
         Assert.Contains("1 private notebook and everything in it", AuditRules.DeletionLines(p with { PrivateNotebooks = 1 })[4]);
+        // the workspaces nobody else is in, closed or refused are not "deleted for everyone": the dialog says them in the web's words
+        var more = p with { DeletedAlone = new[] { "Mine" }, Closing = new[] { "Drafts" }, Blocked = new[] { "Choir", "Club" } };
+        Assert.Equal(lines, AuditRules.DeletionLines(more));
+        Assert.Equal("“Choir”, “Club”", AuditRules.Names(more.Blocked));
+        Assert.Equal("", AuditRules.Names(p.Blocked));
+    }
+
+    [Fact]
+    public void A_shared_account_is_deleted_on_the_servers_page_and_never_with_the_password()
+    {
+        const string page = "https://id.example.test/account/delete?app=notivelo&return_to=https%3A%2F%2Fapp.example.test%2F";
+        var p = new DeletionPreviewInfo(Array.Empty<string>(), Array.Empty<(string, string)>(), Array.Empty<string>(), Array.Empty<string>(), 0);
+        // an older server, or a password account: as before
+        Assert.Equal(DeleteStep.Password, AuditRules.DeletionStep(p));
+        Assert.Equal(DeleteStep.Password, AuditRules.DeletionStep(p with { Confirm = "password" }));
+        Assert.Equal(DeleteStep.Password, AuditRules.DeletionStep(p with { Confirm = "reauth", SharedUrl = page }));
+        Assert.Null(AuditRules.SharedDeleteUri(p with { SharedUrl = page }));
+        // shared: the server's address, unchanged
+        var shared = p with { Confirm = "shared", SharedUrl = page };
+        Assert.Equal(DeleteStep.Shared, AuditRules.DeletionStep(shared));
+        Assert.Equal(page, AuditRules.SharedDeleteUri(shared)!.OriginalString);
+        // shared without an address that can be opened: said so, never the password form
+        foreach (var bad in new[] { null, "", "http://id.example.test/account/delete", "notivelo://account/delete", "/account/delete", "https://" })
+        {
+            Assert.Equal(DeleteStep.SharedUnavailable, AuditRules.DeletionStep(p with { Confirm = "shared", SharedUrl = bad }));
+            Assert.Null(AuditRules.SharedDeleteUri(p with { Confirm = "shared", SharedUrl = bad }));
+        }
     }
 
     [Fact]

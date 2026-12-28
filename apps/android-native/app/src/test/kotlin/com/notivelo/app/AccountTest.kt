@@ -4,6 +4,8 @@ import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.Phase
+import com.notivelo.app.ui.settings.DeleteStep
+import com.notivelo.app.ui.settings.DeletionRules
 import com.notivelo.app.ui.settings.DeletionText
 import com.notivelo.app.ui.settings.PasswordRules
 import com.notivelo.core.AccountDeletionPreview
@@ -57,6 +59,69 @@ class AccountBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
 class AccountTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private lateinit var backend: AccountBackend
+    private val sharedPage = "https://id.example.test/account/delete?app=notivelo&return_to=https%3A%2F%2Fapp.example.test%2F"
+
+    private fun sharedPreview(url: String?) = AccountDeletionPreview(
+        emptyList(), emptyList(), emptyList(), emptyList(), 0u,
+        deleteConfirm = "shared", sharedDeleteUrl = url, sharedProvider = "Notivelo account",
+    )
+
+    @Test
+    fun aSharedAccountOffersTheServersPageAndNeverThePassword() {
+        backend.preview = sharedPreview(sharedPage)
+        val m = model()
+        m.account.loadDeletionPreview()
+        // The card already knows, before the dialog opens.
+        assertEquals(DeleteStep.Shared(sharedPage), m.state.value.account.deletion.step)
+        assertFalse(m.state.value.account.deletion.open)
+        m.account.openDeleteAccount()
+        val d = m.state.value.account.deletion
+        assertTrue(d.open)
+        assertEquals(DeleteStep.Shared(sharedPage), d.step)
+        // No password is ever sent for it.
+        m.account.deleteAccount("secret")
+        assertTrue(backend.account.isEmpty())
+        assertEquals(Phase.SignedIn, m.state.value.phase)
+        m.account.closeDeleteAccount()
+        assertFalse(m.state.value.account.deletion.open)
+        assertTrue(m.state.value.account.deletion.step.isShared)
+    }
+
+    @Test
+    fun aSharedAccountWithoutAUsableAddressSaysSoAndKeepsThePasswordFormAway() {
+        for (bad in listOf(null, "", "http://id.example.test/account/delete", "notivelo://account/delete", "/account/delete")) {
+            assertEquals(bad.toString(), DeleteStep.SharedUnavailable, DeletionRules.step("shared", bad))
+        }
+        // An older server or a password account: as before.
+        assertEquals(DeleteStep.Password, DeletionRules.step(null, null))
+        assertEquals(DeleteStep.Password, DeletionRules.step("password", sharedPage))
+        assertEquals(DeleteStep.Password, DeletionRules.step("reauth", sharedPage))
+
+        backend.preview = sharedPreview(null)
+        val m = model()
+        m.account.openDeleteAccount()
+        assertEquals(DeleteStep.SharedUnavailable, m.state.value.account.deletion.step)
+        m.account.deleteAccount("secret")
+        assertTrue(backend.account.isEmpty())
+    }
+
+    @Test
+    fun aRefusalBecauseTheAccountIsSharedSwitchesToTheSharedPage() {
+        // The preview said nothing (an older answer), the server then refuses the password with delete_at_core.
+        backend.deleteFailure = BackendError.Other("Delete this account on its own page.", 409, "delete_at_core")
+        val m = model()
+        m.account.openDeleteAccount()
+        assertEquals(DeleteStep.Password, m.state.value.account.deletion.step)
+        backend.preview = sharedPreview(sharedPage)
+        m.account.deleteAccount("secret")
+        val d = m.state.value.account.deletion
+        assertTrue(d.open)
+        assertNull(d.error)
+        assertFalse(d.busy)
+        assertEquals(DeleteStep.Shared(sharedPage), d.step)
+        assertEquals(Phase.SignedIn, m.state.value.phase)
+    }
+
     private lateinit var store: MemoryStore
 
     @Before
@@ -175,6 +240,13 @@ class AccountTest {
         assertEquals(" “Team” to Ann.", lines[1].second)
         assertEquals(" “Theirs”, “Other”.", lines[3].second)
         assertTrue(DeletionText.lines(AccountDeletionPreview(emptyList(), emptyList(), emptyList(), emptyList(), 0u)).isEmpty())
+        // A workspace nobody else is in is deleted with the account, not "for everyone"; an older server doesn't say (= for everyone).
+        val mixed = p.copy(deletedWorkspaces = listOf(DeletionWorkspace("a", "Team", true), DeletionWorkspace("f", "Mine", false), DeletionWorkspace("g", "Old")))
+        assertEquals(listOf("Team", "Old"), DeletionText.forEveryone(mixed))
+        assertEquals(listOf("Mine"), DeletionText.alone(mixed))
+        assertTrue(DeletionText.lines(mixed)[0].second.endsWith(": “Team”, “Old”."))
+        val onlyMine = p.copy(deletedWorkspaces = listOf(DeletionWorkspace("f", "Mine", false)))
+        assertEquals("Handed over:", DeletionText.lines(onlyMine)[0].first)
     }
 
     @Test

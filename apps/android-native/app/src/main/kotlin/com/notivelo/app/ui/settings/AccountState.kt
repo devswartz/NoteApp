@@ -46,14 +46,51 @@ class ExportFile(val name: String, val bytes: ByteArray)
 @Immutable
 data class ExportState(val busy: Boolean = false, val file: ExportFile? = null)
 
-/** Delete account: the dialog (with what the server says would happen), the call in flight and the refusal (a wrong password). */
+/**
+ * Delete account: the dialog (with what the server says would happen), the call in flight and the refusal (a wrong password).
+ * [shared]: the server said the account is on the shared login (the preview's `deleteConfirm`, or DELETE refused with
+ * `delete_at_core`); it stays set, so the password form never comes back for this account.
+ */
 @Immutable
 data class DeletionState(
     val open: Boolean = false,
     val preview: AccountDeletionPreview? = null,
     val busy: Boolean = false,
     val error: String? = null,
-)
+    val shared: Boolean = false,
+) {
+    val step: DeleteStep get() = DeletionRules.step(if (shared) "shared" else preview?.deleteConfirm, preview?.sharedDeleteUrl)
+}
+
+/**
+ * How "Delete account" is confirmed. [Password]: here, with the password (older servers say nothing). [Shared]: the account is
+ * on the shared login and is deleted as a whole on the sign-in service's page, opened in the system browser with the server's
+ * address unchanged. [SharedUnavailable]: shared, but the server sent no address that can be opened; the dialog says so.
+ */
+sealed interface DeleteStep {
+    data object Password : DeleteStep
+    data class Shared(val url: String) : DeleteStep
+    data object SharedUnavailable : DeleteStep
+
+    val isShared: Boolean get() = this !is Password
+}
+
+object DeletionRules {
+    /** The server's error code when DELETE is refused because the account is on the shared login (409). */
+    const val DELETE_AT_CORE = "delete_at_core"
+
+    /** A shared account never gets the password form, and the app never builds the address: only the server's, only https. */
+    fun step(confirm: String?, url: String?): DeleteStep {
+        if (confirm != "shared") return DeleteStep.Password
+        val ok = url != null && try {
+            val u = java.net.URI(url)
+            u.scheme.equals("https", ignoreCase = true) && !u.host.isNullOrEmpty()
+        } catch (e: Exception) {
+            false
+        }
+        return if (ok) DeleteStep.Shared(url!!) else DeleteStep.SharedUnavailable
+    }
+}
 
 /** The Password card's checks, as the web's form states them. */
 object PasswordRules {
@@ -74,11 +111,17 @@ object PasswordRules {
 
 /** The sentences of "Delete account" for what [preview] says will happen to the user's workspaces; empty lists say nothing. */
 object DeletionText {
-    private fun names(list: List<String>) = list.joinToString(", ") { "“$it”" }
+    fun names(list: List<String>) = list.joinToString(", ") { "“$it”" }
+
+    /** Deleted for everyone: others are in them (also what an older server's list means). */
+    fun forEveryone(p: AccountDeletionPreview): List<String> = p.deletedWorkspaces.filter { it.hasOthers != false }.map { it.name }
+
+    /** Deleted with the account: nobody else is in them. */
+    fun alone(p: AccountDeletionPreview): List<String> = p.deletedWorkspaces.filter { it.hasOthers == false }.map { it.name }
 
     fun lines(p: AccountDeletionPreview): List<Pair<String, String>> = buildList {
-        if (p.deletedWorkspaces.isNotEmpty()) {
-            add("Workspaces deleted for everyone" to " (you own them and there is no admin to hand them to): ${names(p.deletedWorkspaces.map { it.name })}.")
+        if (forEveryone(p).isNotEmpty()) {
+            add("Workspaces deleted for everyone" to " (you own them and there is no admin to hand them to): ${names(forEveryone(p))}.")
         }
         if (p.transferredWorkspaces.isNotEmpty()) {
             add("Handed over:" to " " + p.transferredWorkspaces.joinToString(", ") { "“${it.name}” to ${it.newOwnerName}" } + ".")

@@ -40,6 +40,37 @@ enum L10n {
     static var accessRequestWithdraw: String { NSLocalizedString("accessRequest.withdraw", value: "Withdraw", comment: "") }
     static var accessRequestWithdrawRequest: String { NSLocalizedString("accessRequest.withdrawRequest", value: "Withdraw request", comment: "") }
     static var accessRequestWithdrawn: String { NSLocalizedString("accessRequest.withdrawn", value: "Request withdrawn", comment: "") }
+    static func accountDeleteDialogShared(provider: CustomStringConvertible, app: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.dialogShared", value: "This deletes your %1$@ in every app that uses it, not only %2$@, with everything listed on this page. You now leave %2$@ for your %1$@ page; nothing is deleted until you confirm there.", comment: ""), provider.description, app.description)
+    }
+    static var accountDeleteDialogTitleShared: String { NSLocalizedString("account.delete.dialogTitleShared", value: "Delete your whole account?", comment: "") }
+    static func accountDeleteIntroShared(app: CustomStringConvertible, provider: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.introShared", value: "You sign in to %1$@ with your %2$@, the same account you use for other apps we run. Deleting it deletes the whole account, in every app that uses it, not only %1$@. After 30 days this can’t be undone, and we can’t recover it for you.", comment: ""), app.description, provider.description)
+    }
+    static func accountDeleteSharedButton(provider: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.sharedButton", value: "Continue to your %1$@", comment: ""), provider.description)
+    }
+    static var accountDeleteSharedHowLabel: String { NSLocalizedString("account.delete.sharedHowLabel", value: "How:", comment: "") }
+    static func accountDeleteSharedHowText(provider: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.sharedHowText", value: "you leave this app for your %1$@ page. There you sign in again and type DELETE. When you confirm, you are signed out everywhere. The account is deleted 30 days later; until then you can cancel with the link in the email you get.", comment: ""), provider.description)
+    }
+    static var accountDeleteSharedOwnerLabel: String { NSLocalizedString("account.delete.sharedOwnerLabel", value: "Refused:", comment: "") }
+    static func accountDeleteSharedOwnerNames(names: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.sharedOwnerNames", value: "Right now that is: %1$@.", comment: ""), names.description)
+    }
+    static var accountDeleteSharedOwnerText: String { NSLocalizedString("account.delete.sharedOwnerText", value: "while you are the only owner of an organisation that other people still use. Make someone else an owner first.", comment: "") }
+    static var accountDeleteSharedProvider: String { NSLocalizedString("account.delete.sharedProvider", value: "Notivelo account", comment: "") }
+    static func accountDeleteSharedUnavailable(provider: CustomStringConvertible, app: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.sharedUnavailable", value: "This account can only be deleted on your %1$@ page, and the address of that page couldn’t be loaded. Nothing was deleted. Try again later, or delete the account in %2$@ on the web.", comment: ""), provider.description, app.description)
+    }
+    static var accountDeleteWsClosingLabel: String { NSLocalizedString("account.delete.wsClosingLabel", value: "Workspaces closed when your account is deleted", comment: "") }
+    static func accountDeleteWsClosingText(names: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.wsClosingText", value: "(nobody else is in them): %1$@.", comment: ""), names.description)
+    }
+    static var accountDeleteWsDeletedAloneLabel: String { NSLocalizedString("account.delete.wsDeletedAloneLabel", value: "Workspaces deleted with your account", comment: "") }
+    static func accountDeleteWsDeletedAloneText(names: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("account.delete.wsDeletedAloneText", value: "(nobody else is in them): %1$@.", comment: ""), names.description)
+    }
     static var androidTasksPickWorkspaces: String { NSLocalizedString("android.tasks.pickWorkspaces", value: "Pick workspaces", comment: "") }
     static var androidTasksScopeGone: String { NSLocalizedString("android.tasks.scopeGone", value: "This view’s workspaces are gone. Pick workspaces.", comment: "") }
     static func androidTasksShareIn(workspace: CustomStringConvertible) -> String {
