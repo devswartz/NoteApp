@@ -1,5 +1,5 @@
 // The module sign-out contract (src/modules/lifecycle.ts; `ModuleLifecycle` in @suite/contracts 0.3.0) with the real
-// @suite-app/slides-web 0.1.10 package: a deck closed with changes the server has not confirmed stays connected, so
+// @suite-app/slides-web 0.1.11 package: a deck closed with changes the server has not confirmed stays connected, so
 // the host asks through hasUnstoredWork() before it signs out or reloads for a new version, and calls dispose() before
 // the session ends.
 // The Slides BFF (/x/slides/*) is a stand-in in the browser (page.route, routeWebSocket). Its socket sends what a sync
@@ -24,6 +24,8 @@ interface Bff {
   deck: 'live' | 'trashed' | 'unshared';
   /** The workspace of the Slides session (the module switches it to the host's). */
   tenant: string;
+  /** No line: every request to the stand-in fails unanswered and every new socket drops. */
+  offline: boolean;
   /** Close every open socket the way a server does when the deck goes away, or the line drops (1006). */
   closeAll(code: number): Promise<void>;
 }
@@ -39,6 +41,7 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     conns: [],
     deck: 'live',
     tenant: ORG_A,
+    offline: false,
     closeAll: async (code) => {
       for (const c of [...bff.conns]) await c.ws.close({ code }).catch(() => {});
     },
@@ -57,6 +60,7 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
   });
   await page.route('**/x/slides/**', async (route) => {
     const req = route.request();
+    if (bff.offline) return route.abort('internetdisconnected').catch(() => {});
     const path = new URL(req.url()).pathname.slice('/x/slides'.length);
     bff.calls.push(`${req.method()} ${path}`);
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => {});
@@ -86,6 +90,7 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     bff.calls.push(`WS ${new URL(ws.url()).pathname.slice('/x/slides'.length)}`);
     ws.onClose(() => void (c.closedByPage = true));
     ws.onMessage(() => {}); // nothing the editor sends is ever confirmed
+    if (bff.offline) return void ws.close().catch(() => {});
     if (bff.deck !== 'live') return void ws.close({ code: 1008 }).catch(() => {});
     try {
       for (const f of FIRST_FRAMES) ws.send(Buffer.from(f));
@@ -386,4 +391,38 @@ test('module switch and workspace switch inside the app with an unconfirmed deck
   await expect.poll(() => bff.tenant).toBe(ORG_A);
   await expect.poll(() => bff.conns.length, { timeout: 60_000 }).toBeGreaterThan(sockets);
   expect([await marked(page), asked]).toEqual([true, []]);
+});
+
+// Slides 0.1.11: the copy a closed deck left in the tab opens without the server. Only while the Slides module stays on
+// the page: it asks for the session each time it is mounted (docs/combined-app/suite-packages.md, "Slides 0.1.11").
+test('offline: a closed deck with unconfirmed changes opens again; after leaving Slides it needs the server first', async ({ page, context, request }) => {
+  test.setTimeout(90_000);
+  const user = await createUser(request, 'Oda Offline');
+  const bff = await standInSlides(page);
+  await login(page, user);
+  await openDeck(page, user, bff);
+  const title = slides(page).getByText('Presentation title').first();
+  const listed = slides(page).getByText('Quarter review').first();
+
+  bff.offline = true;
+  await context.setOffline(true);
+  await bff.closeAll(1006);
+  // Back to the list and into the deck again: the kept copy opens, though the server cannot be asked about it.
+  await page.goBack();
+  await expect(title).toHaveCount(0);
+  await listed.click();
+  await expect(title).toBeVisible();
+
+  // Out of Slides and back while still offline: the module can't load its session, so no list and no deck.
+  await toNotes(page);
+  await views(page, 'Slides').click();
+  await expect(slides(page).getByRole('button', { name: /try again|retry/i })).toBeVisible();
+  await expect(title).toHaveCount(0);
+
+  // The line is back: the module loads again and the kept deck is still there.
+  bff.offline = false;
+  await context.setOffline(false);
+  await slides(page).getByRole('button', { name: /try again|retry/i }).click();
+  await listed.click();
+  await expect(title).toBeVisible();
 });
