@@ -377,3 +377,72 @@ test('known limit, as on main (today\'s behaviour, not a wish): a removed member
   clearPage(own.id);
   assert.equal(await opens(f, carl), 403, 'without the pasted link: no access');
 });
+
+// ───────── Review round 2, head 66302f0b (independent reviewer): a file kept earlier, whose last page goes with a workspace ─────────
+/** In Alice's own workspace: a file uploaded on one page, shown on a second; the first page is deleted for good, so the file is kept with the mark. */
+async function keptInSolo(alice: TestUser) {
+  const solo = await soloWorkspace(alice);
+  const sec = (db.prepare('SELECT section_id AS s FROM pages WHERE id = ?').get(solo.page) as { s: string }).s;
+  const first = (await app.call('POST', `/sections/${sec}/pages`, alice.token, { title: 'First' })).data.id as string;
+  const f = await upload(alice, solo.ws, first);
+  write(first, `scan ${f.url}`);
+  write(solo.page, `same scan ${f.url}`);
+  assert.equal((await app.call('DELETE', `/pages/${first}`, alice.token)).status, 200);
+  assert.equal((await app.call('DELETE', `/trash/page/${first}`, alice.token)).status, 200);
+  const r = db.prepare('SELECT workspace_id, page_id, detached_at FROM files WHERE id = ?').get(f.id) as { workspace_id: string | null; page_id: string | null; detached_at: string | null };
+  assert.ok(r && r.workspace_id === null && r.page_id === null && r.detached_at, 'kept for the second page, with the mark');
+  return { solo, f };
+}
+
+test('REVIEW R9 control: the account is deleted; a kept file that only a page of the person\'s own workspace named goes', async () => {
+  const s = await scene();
+  const { f } = await keptInSolo(s.alice);
+  await deleteAccount(s.alice);
+  assert.equal(exists('files', f.id), false, 'the file goes with the account');
+});
+
+test('REVIEW R9 a workspace deleted by its owner: a kept file that only a page of that workspace named goes with it', async () => {
+  const s = await scene();
+  const { solo, f } = await keptInSolo(s.alice);
+  assert.equal((await app.fetchFile(f.url, s.alice)).status, 200, 'before: the page shows it');
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}`, s.alice.token)).status, 200, 'Alice deletes the workspace');
+  files.clearFileReadCache();
+  assert.equal((await app.fetchFile(f.url, s.alice)).status, 403, 'nobody can open it any more, not its uploader either');
+  const left = db.prepare('SELECT workspace_id, page_id, created_by = ? AS still_alices, detached_at IS NOT NULL AS marked, name FROM files WHERE id = ?').get(s.alice.user.id, f.id);
+  assert.equal(left, undefined, `no page names it and nobody can open it, yet it stays stored: ${JSON.stringify(left)}`);
+});
+
+test('a workspace deleted by its owner: a kept file that a page of that workspace and a page elsewhere both show stays, and opens through the page that is left', async () => {
+  const s = await scene();
+  const { solo, f } = await keptInSolo(s.alice);
+  write(s.shared, `also here ${f.url}`);
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}`, s.alice.token)).status, 200);
+  assert.ok(row(f)?.detached_at, 'still kept, still marked');
+  await settled();
+  assert.equal(fs.existsSync(f.path), true, 'still stored');
+  assert.equal(await opens(f, s.bob), 200, 'through the shared page');
+  assert.equal(await opens(f, s.alice), 200);
+});
+
+test('account deletion: a kept file that someone else uploaded and only a page of the person\'s own workspace named goes with it; one a page elsewhere also shows stays', async () => {
+  const s = await scene();
+  const solo = await soloWorkspace(s.alice);
+  // Bob's two files on a shared page; Alice shows both on a page of her own workspace, one is also on another shared page.
+  const first = (await app.call('POST', `/sections/${s.sharedSection}/pages`, s.bob.token, { title: 'Bob\'s page' })).data.id as string;
+  const onlyAlice = await upload(s.bob, s.ws, first);
+  const alsoShared = await upload(s.bob, s.ws, first);
+  write(first, `${onlyAlice.url} ${alsoShared.url}`);
+  write(solo.page, `copied ${onlyAlice.url} ${alsoShared.url}`);
+  write(s.shared, `copied ${alsoShared.url}`);
+  assert.equal((await app.call('DELETE', `/pages/${first}`, s.bob.token)).status, 200);
+  assert.equal((await app.call('DELETE', `/trash/page/${first}`, s.bob.token)).status, 200);
+  for (const f of [onlyAlice, alsoShared]) assert.ok(row(f)?.detached_at, 'kept for the pages that show it');
+
+  await deleteAccount(s.alice);
+  assert.equal(exists('workspaces', solo.ws), false);
+  await assertGone(onlyAlice, 'only the deleted workspace named it');
+  assert.ok(row(alsoShared)?.detached_at, 'a page that stays shows it: kept');
+  await settled();
+  assert.equal(fs.existsSync(alsoShared.path), true, 'still stored');
+  assert.equal(await opens(alsoShared, s.bob), 200, 'and opens through that page');
+});

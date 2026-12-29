@@ -5,7 +5,9 @@
 //
 // Two steps around the workspace's DELETE, in the caller's transaction:
 //   1. holdWorkspaceFiles BEFORE: takes the files out of the workspace (files.workspace_id is ON DELETE CASCADE), so
-//      their rows outlive it.
+//      their rows outlive it. Also held: files kept earlier (the `detached_at` mark, no workspace any more) that the
+//      workspace's pages name. Such a file may have been kept only for one of these pages; nothing else would look at
+//      it again once they are gone.
 //   2. settleHeldFiles AFTER (when everything else the deletion removes is gone): one search over what is left. A file
 //      nothing names is deleted; one that is still named, and every file when the search can't be completed, stays
 //      without a workspace and with the `detached_at` mark (it goes with the last page that uses it: purgeCandidates).
@@ -13,12 +15,15 @@ import { all, column, run } from '../../platform/db/index.ts';
 import { runAsync } from '../../platform/db/dual.ts';
 import type { Db } from '../db.ts';
 import { log } from '../../log.ts';
-import { filesStillUsed } from './purge.ts';
+import { filesStillUsed, purgeCandidates } from './purge.ts';
 
 export type FileRef = { id: string; ext: string };
 
 export interface HeldFiles {
-  /** Uploads of the workspaces (page attachments, pictures, page-less uploads): decided by settleHeldFiles. */
+  /**
+   * Uploads of the workspaces (page attachments, pictures, page-less uploads), and files kept earlier that their
+   * pages name: decided by settleHeldFiles.
+   */
   files: FileRef[];
   /** Copies owned by the workspaces' templates: they go with their template (ON DELETE CASCADE), as before. */
   templateFiles: FileRef[];
@@ -41,6 +46,14 @@ export async function holdWorkspaceFiles(tx: Db, workspaceIds: string[]): Promis
     workspaceIds,
   );
   if (files.length) await run(tx, `UPDATE files SET workspace_id = NULL WHERE ${inWs} AND template_id IS NULL`, workspaceIds);
+  // Files kept earlier, whoever uploaded them, that these pages (their versions, comments, tasks) name: the same
+  // candidates as when the pages are deleted from the Trash. Still shown elsewhere, they stay (settleHeldFiles).
+  const have = new Set(files.map((f) => f.id));
+  const named = (await runAsync(tx, purgeCandidates(pageIds, ''))).filter((id) => !have.has(id));
+  for (let i = 0; i < named.length; i += 200) {
+    const part = named.slice(i, i + 200);
+    files.push(...(await all<FileRef>(tx, `SELECT id, ext FROM files WHERE id IN (${marks(part.length)}) AND detached_at IS NOT NULL AND workspace_id IS NULL AND page_id IS NULL`, part)));
+  }
   return { files, templateFiles, pageIds };
 }
 
