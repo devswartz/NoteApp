@@ -185,7 +185,15 @@ async function completeLogin(req: Request, res: Response) {
       res.setHeader('Cache-Control', 'no-store');
       return void res.redirect(302, `/api/auth/oidc/login?signup_retry=1&return=${encodeURIComponent(returnTo)}`);
     }
-    return loginError(res, q.error === 'access_denied' ? 'access_denied' : 'login_failed');
+    // access_denied: the person chose to go back (the core's "Back to the app" link, or a refused consent). Nothing
+    // went wrong, so no message: sign-in and sign-up end at the plain signed-out start screen, like the native apps.
+    // A step-up for deleting the account keeps its session (nothing was signed in) and goes back to the page it
+    // started from, where the dialog says the confirmation didn't happen. State and browser were checked above.
+    if (q.error === 'access_denied' && (q.iss === undefined || q.iss === s.issuer)) {
+      res.setHeader('Cache-Control', 'no-store');
+      return void res.redirect(302, reauth ? returnTo : '/login');
+    }
+    return loginError(res, 'login_failed');
   }
   // RFC 9207: when the core sends iss, it must be the issuer we started with (mix-up defence).
   if (q.iss !== undefined && q.iss !== s.issuer) {

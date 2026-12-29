@@ -10,8 +10,13 @@ const marks = (n: number) => Array(n).fill('?').join(',') || 'NULL';
 export interface OwnedPlan {
   id: string;
   name: string;
-  /** keep: another owner exists. promote: the longest-standing admin becomes owner. delete: nobody to hand it to. */
+  /**
+   * keep: another owner exists (or, with `ownerless`, only viewers are left). promote: the longest-standing admin
+   * becomes owner, else the longest-standing member. delete: nobody else is in it.
+   */
   outcome: 'keep' | 'promote' | 'delete';
+  /** Kept with nobody to own it: only viewers are left, and a viewer is never promoted. The operator assigns an owner. */
+  ownerless?: boolean;
   newOwnerId?: string;
   newOwnerName?: string;
 }
@@ -34,10 +39,22 @@ export async function planOwned(exec: Db, userId: string): Promise<OwnedPlan[]> 
        WHERE m.workspace_id = ? AND m.role = 'admin' AND m.user_id <> ? ORDER BY m.joined_at, m.user_id LIMIT 1`,
       [w.id, userId],
     );
-    out.push(admin ? { ...w, outcome: 'promote', newOwnerId: admin.id, newOwnerName: admin.name } : { ...w, outcome: 'delete' });
+    const heir = admin ?? (await longestStandingMember(exec, w.id, userId));
+    if (heir) out.push({ ...w, outcome: 'promote', newOwnerId: heir.id, newOwnerName: heir.name });
+    else if ((await otherMembersOf(exec, [w.id], userId)).length) out.push({ ...w, outcome: 'keep', ownerless: true });
+    else out.push({ ...w, outcome: 'delete' });
   }
   return out;
 }
+
+/** The longest-standing person with the member role (never a viewer), other than `userId`. */
+export const longestStandingMember = (exec: Db, workspaceId: string, userId: string) =>
+  first<{ id: string; name: string }>(
+    exec,
+    `SELECT m.user_id AS id, u.name FROM workspace_members m JOIN users u ON u.id = m.user_id
+     WHERE m.workspace_id = ? AND m.role = 'member' AND m.user_id <> ? ORDER BY m.joined_at, m.user_id LIMIT 1`,
+    [workspaceId, userId],
+  );
 
 export const workspacesNotOwned = (exec: Db, userId: string) =>
   all<{ id: string; name: string }>(
