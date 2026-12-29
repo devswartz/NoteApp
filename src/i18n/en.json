@@ -406,6 +406,8 @@
   "signOut.unsynced.message": "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.",
   "signOut.unsynced.locked": "Changes on locked pages can’t be kept and will be lost.",
   "signOut.unsynced.confirm": "Sign out",
+  "signOut.unsaved.title": "Some changes aren’t saved yet",
+  "signOut.unsaved.message": "A document you edited hasn’t finished saving. Sign out anyway? Those changes will be lost.",
   "notes.continuePage": "Continue: {title}",
   "notes.locked": "Locked",
   "notes.untitled": "Untitled",
