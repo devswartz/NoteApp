@@ -1,13 +1,17 @@
 // Public /privacy and /terms pages (legal/*.md): reachable signed out by plain URL, linked from the login screen.
 import { expect, test } from '@playwright/test';
 
+// The date each text was last changed (also in tests/legal.test.ts).
+const PRIVACY_DATE = '29 December 2026';
+const TERMS_DATE = '28 December 2026';
+
 test('/privacy and /terms open signed out, with headings and the contact address', async ({ page }) => {
   await page.goto('/privacy');
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'What we keep about you' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Deleting your data' })).toBeVisible();
-  await expect(page.getByText('Last updated: 28 December 2026')).toBeVisible();
+  await expect(page.getByText(`Last updated: ${PRIVACY_DATE}`)).toBeVisible();
   await expect(page.getByRole('link', { name: 'support@notiveloapp.com' }).first()).toBeVisible();
   await expect(page.locator('body')).not.toContainText('{{');
   await expect(page.locator('body')).not.toContainText('TODO');
@@ -41,9 +45,9 @@ test('the login screen links to the Privacy and Terms pages, and sign-up states 
 // The server sends the text in the HTML itself (server/legalPages.ts), so a reader without JavaScript (a store or
 // OAuth verification check, a search engine) sees it; the app then draws the same markup over it.
 const TEXTS = [
-  { path: '/privacy', title: 'Privacy Policy', dated: true },
-  { path: '/terms', title: 'Terms of Service', dated: true },
-  { path: '/support', title: 'Support', dated: false },
+  { path: '/privacy', title: 'Privacy Policy', dated: PRIVACY_DATE },
+  { path: '/terms', title: 'Terms of Service', dated: TERMS_DATE },
+  { path: '/support', title: 'Support', dated: '' },
 ];
 
 test('a plain GET of /privacy, /terms and /support has the text in the HTML; other pages get the empty shell', async ({ request }) => {
@@ -60,7 +64,7 @@ test('a plain GET of /privacy, /terms and /support has the text in the HTML; oth
     expect(html).toContain(`</article></div><!--/email_off--></div>`);
     expect(html).not.toContain('/cdn-cgi/l/email-protection');
     expect(html).toContain(`<h1>${title}</h1>`);
-    if (dated) expect(html).toContain('<p>Last updated: 28 December 2026</p>');
+    if (dated) expect(html).toContain(`<p>Last updated: ${dated}</p>`);
     expect(html).toContain('<a href="mailto:support@notiveloapp.com">support@notiveloapp.com</a>');
     expect(html).not.toContain('{{');
     expect(html).not.toMatch(/Owner (notes|checklist)/);
@@ -79,7 +83,7 @@ test('without JavaScript the pages show their text, styled, and their links work
   await page.goto('/terms');
   await expect(page).toHaveTitle('Terms of Service · Notivelo');
   await expect(page.getByRole('heading', { level: 1, name: 'Terms of Service' })).toBeVisible();
-  await expect(page.getByText('Last updated: 28 December 2026')).toBeVisible();
+  await expect(page.getByText(`Last updated: ${TERMS_DATE}`)).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Liability' })).toBeVisible();
   await expect(page.getByText('Questions about these terms:')).toBeVisible();
   // The app's stylesheet applies: the text sits in its card.

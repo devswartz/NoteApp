@@ -2,6 +2,27 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.127
+
+A web and server release; the desktop and App Store apps are unchanged.
+
+### Changed
+- "Delete forever" and "Empty Trash" now also remove the files and images that were uploaded to the pages they delete, unless the same file is still used somewhere else, for example on a copy of the page. Pages that leave the Trash by themselves after 60 days still leave their files stored (#647).
+- Deleting your account keeps the private notebooks that other people can open: they stay for those people. Only notebooks that nobody but you can open are removed, with your private templates. If nobody else could manage a notebook that stays, the people you gave edit access by name manage it from then on; if there are none, an owner or admin of the workspace can take it over. The delete-account window says so before you confirm (#660).
+- Deleting your account never deletes a workspace that other people are still in. If you were its only owner, the longest-standing admin becomes the owner, or else the longest-standing member; a workspace with only viewers left stays without an owner. This holds for the shared Notivelo account and for accounts with only a Notivelo password (#642, #643).
+- A file that another page still uses stays when an account or a workspace is deleted. Files that were left stored when their page was removed now go when the workspace they came from is deleted, or when the account of the person who uploaded them is (#661, #673).
+- Privacy Policy: updated for all of the above, dated 29 December 2026. In short: shared notebooks stay when an account is deleted; "Delete forever" also removes a page's files unless something else uses them; files left behind go with the workspace they came from. The Terms of Service are unchanged and keep their date, 28 December 2026.
+- Deleting a few pages or files for good makes other people wait less on a large database: the search for other uses of a file is now filtered by the database when few files are involved, and its time limit also ends a single slow step. When the time runs out the files are kept and decided later, as before (#676).
+- Signing out loads the page afresh, so nothing of the previous session stays in the open page. If Docs, Sheets, Slides or Files has work that isn't stored yet, Notivelo asks first. Slides now answers that question itself and is closed properly before the session ends (#664, #674, #677).
+- The Privacy, Terms and Support pages can be read without JavaScript, for example by a search engine or a store's review (#659, #663).
+
+### Fixed
+- An entry that was restored from the Trash at the very moment it was being deleted for good is no longer deleted (#671).
+- A file whose removal could not be decided at the time, because the check failed or the server stopped, is now decided again later instead of staying stored unnoticed (#675).
+- Files: downloading a file while an upload is running no longer makes the browser ask whether to leave the page (#670).
+- Slides: the browser now asks before you leave a deck with changes that aren't saved yet, also while offline or while a picture is uploading (#672).
+- Checks only: the Linux jobs no longer save a Rust cache nobody reads (#657).
+
 ## v1.5.126
 
 ### Changed

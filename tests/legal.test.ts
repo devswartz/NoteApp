@@ -25,28 +25,20 @@ test('privacy.md and terms.md render with headings and no leftover placeholders 
   assert.match(render(fs.readFileSync('legal/privacy.md', 'utf8')), /Settings → Profile → Delete account/);
 });
 
+// The date each text was last changed. A release that changes a text sets that text's date to the day it goes live
+// (the same dates are in tests/e2e/24-legal-pages.spec.ts). The shared sign-in records the newest of them as the
+// version a new account accepted, so it has to be told before the release.
+const LAST_UPDATED = { 'legal/privacy.md': '29 December 2026', 'legal/terms.md': '28 December 2026' };
+
 test('the published texts carry their date and no draft marker', () => {
-  for (const file of ['legal/privacy.md', 'legal/terms.md']) {
+  for (const [file, date] of Object.entries(LAST_UPDATED)) {
     const html = render(fs.readFileSync(file, 'utf8'));
-    assert.match(html, /Last updated: 28 December 2026/, file);
-    assert.doesNotMatch(html, /\[(WAITING|DRAFT|OPTION|DATE)|FILL IN/, file);
+    assert.ok(html.includes(`<p>Last updated: ${date}</p>`), `${file} is dated ${date}`);
+    assert.doesNotMatch(html, /\[(WAITING|DRAFT|OPTION|DATE|release date)|FILL IN/i, file);
   }
   const privacy = render(fs.readFileSync('legal/privacy.md', 'utf8'));
   assert.match(privacy, /href="https:\/\/id\.notiveloapp\.com\/account"/);
   assert.match(privacy, /signed out everywhere, within about 15 minutes/);
-});
-
-// "Files left stored before [release date] …" (legal/privacy.md): the date is the day the release with
-// files.from_workspace_id (migration 049) goes live, which isn't known when the text is written. The placeholder may
-// sit on main between releases, never in one: a release changes the version in package.json inside the pull request
-// that ships it (scripts/release-prep.mjs), and from then on this test fails until the date is written in. When the
-// date is in, delete this test. (An unrelated release merged before this text is: set LAST_RELEASED to it.)
-// Never raise LAST_RELEASED in the release that contains migration 049: there the placeholder must be filled in.
-test('the Privacy Policy’s [release date] placeholder is filled in by the release that ships it', () => {
-  const LAST_RELEASED = '1.5.126';
-  const pending = /\[release date\]/i.test(fs.readFileSync('legal/privacy.md', 'utf8'));
-  const version = (JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string }).version;
-  assert.ok(!pending || version === LAST_RELEASED, `legal/privacy.md still says [release date], and package.json is at ${version}: write the date this release goes live`);
 });
 
 // The store listings and the apps link to <web app>/privacy and <web app>/terms (docs/MOBILE.md): the addresses
