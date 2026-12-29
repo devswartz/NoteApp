@@ -208,9 +208,65 @@ open in a browser does not keep its files".
   than `PURGE_FILES_SEARCH_MS`): the savepoint is rolled back, **every candidate is kept and marked, the page deletion
   still succeeds**, and a warning is logged (`trash: file search failed, files kept`, with the count and
   `reason: timeout | error`). Because they are marked, they can still go with a later deletion of a page that names
-  them. Tested for a table error, a room error, a timeout and a bad gzip.
+  them. Tested for a table error, a room error, a timeout and a bad gzip. The decision is made again later
+  ("Decide again" below).
 - **Empty Trash / daily job stopped half-way** (crash or error between the page deletions and the single file
-  decision): the pages deleted so far are gone, their files stay, unmarked: orphans, the safe side.
+  decision): the pages deleted so far are gone and their files stay. They carry the `decide_after` mark, set in the
+  transaction that removed their pages, and are decided later ("Decide again" below).
+
+### Decide again (migration 050)
+
+A file decision can be lost in three ways: the search fails or runs out of time; the server stops between the commit
+that removed the pages and the file decision that follows it; or two deletions at the same moment each keep a file for
+a page the other one is removing. Before, such a file stayed stored for good, used or not. Now the decision is owed
+and made later.
+
+- **The mark.** `files.decide_after` (a time) and `files.decide_why` (`trash`, `expiry` or `deletion`).
+  - "Delete forever", Empty Trash and the daily job set it on their candidate files **in the transaction that removes
+    the pages** (`purgeRoot` → `markToDecide`), so a stop right after that commit leaves the files marked. The decision
+    that normally follows at once clears it (`deleteUnreferenced`: on an answer, the unused files are deleted and the
+    used ones lose the mark; on a failed search the mark stays).
+  - The four workspace deletions set it on **every file they keep** (`keepFileDetached`): after a failed search, and
+    also when the file was kept because a page elsewhere still names it. The second case costs one more look later and
+    covers two workspaces that name the same file being deleted at the same moment by two server processes.
+  - Nothing is marked while the kill switch is off, or by the daily job while its setting is off: those files are meant
+    to stay (§6).
+- **The job** (`decideAgain` in `server/data/files/purge.ts`, run by `server/data/files/decide.ts` at server start and
+  every hour). It takes the files whose mark is older than the grace time (twice `PURGE_FILES_SEARCH_MS` plus five
+  minutes, 6 minutes by default: longer than any decision still in flight can take), runs the search of §3 for all of
+  them at once in one transaction, deletes those nothing names (the delete repeats the conditions: still marked, no
+  page, an own content-addressed file) and clears the mark on those that are used, which get the `detached_at` mark
+  like every kept file. The storage sweep is asked to run when something was removed.
+- **Both settings are read when the job runs.** Kill switch off: the job does nothing and the marks wait. Daily-job
+  setting off: marks with `decide_why = 'expiry'` are taken off and the files stay untouched, exactly as if the page
+  had expired with the setting off. A mark from "Delete forever" or a workspace deletion is never downgraded to
+  `expiry`.
+- **Not ours to decide.** A marked file that has a page or template again, or a pre-042 disk file: the mark is taken
+  off, the file stays.
+- **Rooms.** The search counts links in open rooms. A room still open in this process for a page whose row is gone
+  (deleted by another process) is left out, or its file could never go.
+- **Who opens a file whose decision is owed.** Nobody on its own account: `fileVisible` treats `decide_after` like
+  `detached_at`, so the uploader does not get such a file back in the meantime. It opens through a page that shows it,
+  like every kept file. Both columns are left out of exports.
+- **When the search keeps failing.** Each run writes the warning `files: file search failed, decision left for the
+  next run`. Once the oldest mark is 24 hours old the line is an **error**, `files: kept files could not be decided
+  for 24 hours`, with counts only (`due`, `waiting`, `oldestHours`, `reason`): the line to alert on. A run that did
+  something writes `files: decided later` (a warning, `files: many files removed on a later decision`, from
+  `PURGE_FILES_WARN` removed files).
+- **Two server processes.** Each run does its own complete search inside its own transaction; the deletes are
+  conditional and repeatable, and rows are taken in id order, so two runs at once neither fail nor deadlock: one
+  deletes a row, the other finds it gone. Both can only delete a file that their own search found unused. Tests: two
+  runs stepped against each other on one connection, and two real Postgres sessions, ten rounds
+  (`tests/files-decide-again.test.ts`).
+- **Deploy and rollback.** The migration only adds two nullable columns and a partial index. The previous server
+  version names its columns when it writes `files` and never acts on these two, so it runs unchanged on the migrated
+  database. During a rollback the marks already set simply wait (the old version has no job) and are decided when the
+  new version runs again; in that time the old `fileVisible` does not know the mark, so a file that is marked but not
+  yet `detached_at` (a stop between the two commits) opens for its uploader, as it did before this change.
+- **Account erasure counts** (the confirmation sent to the core, contract §2.5) are unchanged: a file kept undecided
+  is not a new count there. The log lines above are the record.
+
+Tests: `tests/files-decide-again.test.ts` (each route, both settings, stops at each point, the 24-hour line, rooms).
 
 ## 6. Triggers and settings
 
@@ -239,7 +295,7 @@ do not matter. The server writes one line at start, `trash: file deletion settin
 
 
 - `PURGE_DELETES_FILES`: kill switch. Default on. `0` restores the behaviour before this change: rows and objects
-  stay, nothing is marked.
+  stay, nothing is marked, and the "Decide again" job (§5) does nothing while it is off.
 - `TRASH_EXPIRY_DELETES_FILES`: default off. `1` makes the daily 60-day purge remove files by the same rule: one search
   per run, for everything that expired that day. No effect while the kill switch is `0`. Pages that expired while it
   was off keep their files until the uploader's account or the workspace they came from is deleted (§7, "A whole
@@ -289,13 +345,39 @@ still show one of them (a picture copied there), so all four now go through `ser
    template as before. Held with them: the files that came from the workspace and were left stored when their page
    was removed for good (see "Files that remember their workspace" below). Also held: files kept earlier (marked, no page, no workspace), whoever uploaded them, that
    the workspace's pages, their versions, comments or tasks name (`purgeCandidates`, as for a page deleted from the
-   Trash). Such a file may have been kept only for one of these pages, and nothing else would look at it again;
+   Trash), or that its tasks without a page, its templates or its flow graphs (description, groups, nodes,
+   relationships, layout, history) name (`namedByWorkspaces`). Such a file may have been kept only for one of these,
+   and nothing else would look at it again. A flow history entry that can't be unpacked is skipped here, with a
+   warning (entry id and workspace id only): it must not stop the deletion, and a kept file that only this entry
+   names is then not held and simply stays;
 2. the workspace is deleted (its pages go, which sets the held files' `page_id` to NULL);
 3. `settleHeldFiles`, in the same transaction: the search of §3 over everything that is left (the deleted workspace's
    own pages and their open rooms excluded). A file nothing names is deleted. A file that is still named stays, with
    no workspace and the `detached_at` mark, so it goes later with the last page that names it. **When the search
    cannot be completed, every file of the workspace stays** (marked), and the deletion still succeeds; the warning
-   line is `<deletion>: file search failed, files kept`.
+   line is `<deletion>: file search failed, files kept`. Every file kept here, for either reason, is looked at once
+   more by the job (§5, "Decide again").
+
+**Cost of a large workspace.** The collection in step 1 reads every page of the workspace with its versions, comments
+and tasks, but only when at least one kept file exists anywhere; step 3 reads the rest of the database once. Both run
+inside the deletion's transaction, on the server's one connection, so their time is the time other requests wait.
+Measured by `tests/files-collection-cost.test.ts` (made-up data: three workspaces of 5,000 pages, each page a 2 KB
+document with three versions, 170 MB of documents in all; the test prints `COST` lines; run at full size with
+`COST_PAGES=5000`, the normal test run uses 300 pages and checks results only):
+
+| Step | SQLite (a development PC) | Postgres (a CI runner, one run) |
+|---|---|---|
+| Deleting a 5,000-page workspace with no kept file anywhere (no collection, no search) | about 1.0 s | 1.2 s |
+| The collection alone, 5,000 pages and 15,000 versions | about 0.5 s | 7.9 s |
+| One complete search of what is left (10,000 pages, 30,000 versions) | about 0.7 to 0.9 s | 12.1 s |
+| The whole deletion with collection and search | about 2.5 to 3.5 s | 24.6 s |
+| One run of the job, 20 files waiting, 5,000 pages left | about 0.3 to 0.5 s | 5.3 s |
+
+On Postgres the documents travel from the database to the server to be read, which is what makes the collection and
+the search slow there. The search has its time limit (`PURGE_FILES_SEARCH_MS`, 30 s; past it every file is kept and
+marked). **The collection has none**: with kept files in the database, deleting a very large workspace holds the one
+connection for roughly 1.6 s per 1,000 pages on these numbers, on top of the search. A limit is proposed, not built
+(section 8).
 
 **Files that remember their workspace** (`files.from_workspace_id`, migration 049). When a page is removed for good
 and its files stay stored (the daily job with its setting off, "Delete forever" with the kill switch off or after a
@@ -333,8 +415,8 @@ What this does and does not do:
 - The uploader of a kept file still sees it on every page they can open that shows it, also in Version history and
   after an undo puts the picture back. They lose it when no page or version they can open shows it; it is then also
   left out of their personal export (`server/userExport.ts` lists the uploads the person can still open).
-- When a search failed, files are marked although nothing may use them. Their uploader no longer opens them, and
-  nothing deletes them later (§8).
+- When a search failed, files are marked although nothing may use them. Their uploader no longer opens them; the
+  job decides them later (§5, "Decide again").
 - **Known limit, unchanged from before this change:** the link of a file is the key to it. Somebody who kept a file's
   link, for example a removed member, is shown the file again once they put that link on a page they can open. That
   is the rule that keeps a picture working after it is copied to another notebook or workspace, and it holds for
@@ -377,12 +459,21 @@ Could remove a file that is still wanted:
 
 Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
 
-- files whose last use was a template, a task, a comment or a Flow graph that is deleted later;
+- files whose last use was a template, a task, a comment or a Flow graph that is deleted later on its own (they go
+  when the workspace of that template, task or graph is deleted, §7);
 - files of a task deleted forever on its own;
 - pre-042 disk files; files of pages purged by the daily job while its setting is off, or while the kill switch is
   off: they stay until their uploader's account or the workspace they came from is deleted (those left before
   migration 049: only with the uploader's account, and for good when that was gone first);
-- the simultaneous case and the half-way Empty Trash in §5;
-- files of a whole workspace kept because the search failed, and never named by a page: nothing deletes them later;
+- two pages sharing a file, deleted forever at the same moment by two server processes (§5): each keeps the file for
+  the other's page and clears its mark. Workspace deletions at the same moment are covered ("Decide again");
 - a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then
-  keeps its files. The warning line is the signal.
+  keeps its files, and the job cannot decide them either. The error line after 24 hours is the signal.
+
+Time on the one connection (§7, "Cost of a large workspace"): the collection has no time limit. **Proposed, not
+built:** a workspace deletion does not collect at all. When kept files exist it marks them for the job
+(`decide_why = 'deletion'`) and the job, which already searches the whole database under the search's time limit,
+decides them within about an hour. The deletion then costs what it costs without kept files; the price is that such a
+file goes up to an hour later instead of at once, and that every kept file is searched for once more after each
+workspace deletion. The smaller alternative: give the collection the search's time limit and, past it, keep and mark
+as for a failed search.

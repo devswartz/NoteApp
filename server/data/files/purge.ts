@@ -12,7 +12,7 @@
 // workspaces still use.
 import { gunzipSync } from 'node:zlib';
 import { all, column, first, run, tx, type Q } from '../../platform/db/dual.ts';
-import { liveDocStates } from '../../collab.ts';
+import { liveDocStates, openPageIds } from '../../collab.ts';
 import { log } from '../../log.ts';
 
 // ── Settings (docs/DEPLOY_CONTRACT.md), read at each deletion ──
@@ -263,6 +263,160 @@ export function* purgeCandidates(pageIds: string[], trashId: string): Q<string[]
   return [...out];
 }
 
+/**
+ * Files kept earlier (the `detached_at` mark, no page) that something of these workspaces names besides their pages:
+ * their tasks (those without a page too), their templates and their flow graphs (nodes, relationships, layout,
+ * groups, history). All of that goes with the workspace, so a file kept only for it must be looked at again when the
+ * workspace is deleted (holdWorkspaceFiles); nothing else would. Same columns as the search (REFERENCE_COLUMNS).
+ */
+export function* namedByWorkspaces(workspaceIds: string[]): Q<string[]> {
+  if (!workspaceIds.length) return [];
+  const detached = new Set(yield* column<string>(`SELECT id FROM files WHERE detached_at IS NOT NULL AND page_id IS NULL AND ${OWN_FILE}`));
+  if (!detached.size) return [];
+  const out = new Set<string>();
+  const see = (v: string | Uint8Array | null | undefined) =>
+    eachFileId(v, (id) => {
+      if (detached.has(id)) out.add(id);
+    });
+  const inWs = `workspace_id IN (${marks(workspaceIds.length)})`;
+  const inGraph = `graph_id IN (SELECT id FROM flow_graphs WHERE ${inWs})`;
+  const places: [table: string, where: string][] = [
+    ['tasks', inWs],
+    ['templates', inWs],
+    ['flow_graphs', inWs],
+    ['flow_groups', inGraph],
+    ['flow_nodes', inGraph],
+    ['flow_edges', inGraph],
+    ['flow_layout', inGraph],
+    ['flow_revisions', inGraph],
+  ];
+  for (const [table, where] of places) {
+    const c = REFERENCE_COLUMNS[table];
+    const cols = [...(c.text ?? []), ...(c.blob ?? [])];
+    if (table === 'flow_revisions') {
+      // One at a time: each holds a whole graph, gzipped. One that can't be unpacked is skipped (not as in the
+      // search, where it keeps the files): this runs inside the deletion of the workspace, which a damaged entry
+      // must not stop. Skipping can only keep a file: one that only this entry names is not collected and stays.
+      const entries = yield* all<{ id: string; workspace_id: string }>(
+        `SELECT r.id, g.workspace_id FROM flow_revisions r JOIN flow_graphs g ON g.id = r.graph_id WHERE g.${inWs}`,
+        workspaceIds,
+      );
+      for (const { id, workspace_id } of entries) {
+        const r = yield* first<Record<string, unknown>>(`SELECT ${cols.join(', ')}, snapshot FROM flow_revisions WHERE id = ?`, [id]);
+        if (!r) continue;
+        for (const col of cols) see(r[col] as string | null);
+        if (!r.snapshot) continue;
+        let graph: Uint8Array;
+        try {
+          graph = gunzipSync(r.snapshot as Uint8Array);
+        } catch {
+          log.warn('workspace files: a flow history entry could not be unpacked, skipped', { entry: id, workspace: workspace_id });
+          continue;
+        }
+        see(graph);
+      }
+      continue;
+    }
+    for (const r of yield* all<Record<string, unknown>>(`SELECT ${cols.join(', ')} FROM ${table} WHERE ${where}`, workspaceIds))
+      for (const col of cols) see(r[col] as string | Uint8Array | null);
+  }
+  return [...out];
+}
+
+// ── A decision that is owed (migration 050): marked with the deletion, made again later if it was lost ──
+
+/** What set a `decide_after` mark. 'expiry' marks are acted on only while TRASH_EXPIRY_DELETES_FILES is on. */
+export type DecideWhy = 'trash' | 'expiry' | 'deletion';
+
+/**
+ * Marks files as "to be decided", in the transaction that removes their pages. The decision normally follows at once
+ * (deleteUnreferenced, which clears the mark). If it does not (the server stopped in between, or the search failed),
+ * the mark is still there, and decideAgain makes the decision later. An 'expiry' mark never replaces another: a file
+ * that Delete forever or a workspace deletion already owes a decision keeps that reason.
+ */
+export function* markToDecide(ids: string[], at: string, why: DecideWhy): Q<void> {
+  for (const part of chunks(ids, 200))
+    yield* run(`UPDATE files SET decide_after = ?, decide_why = ? WHERE id IN (${marks(part.length)})${why === 'expiry' ? ' AND decide_after IS NULL' : ''}`, [at, why, ...part]);
+}
+
+/** A mark younger than this is left alone: the deletion that set it may still be deciding (its search has a time limit). */
+export const decideGraceMs = () => 2 * searchBudgetMs() + 5 * 60_000;
+/** A failed search is logged as an error once the oldest waiting file has waited this long. */
+const DECIDE_OVERDUE_MS = 24 * 3600_000;
+
+export interface DecidedAgain {
+  /** Files looked at: marked longer ago than the grace time. */
+  due: number;
+  removed: number;
+  kept: number;
+  /** Marks taken off without a decision: the file has a page or a template again, is a pre-042 disk file, or came from the 60-day removal while that setting is off. */
+  released: number;
+  searchFailed: boolean;
+}
+const NOTHING_DECIDED: DecidedAgain = { due: 0, removed: 0, kept: 0, released: 0, searchFailed: false };
+
+/**
+ * Makes the decisions that are still owed (the `decide_after` mark): for all such files at once, the same search as
+ * at the deletion, read now (a link pasted since counts). A file nothing names is deleted, with the same guards; the
+ * rest stay, with the `detached_at` mark, and go with the last page that shows them. When the search fails the marks
+ * stay for the next run. Both settings are read now: with PURGE_DELETES_FILES off nothing is touched at all; marks of
+ * the 60-day removal are taken off, files untouched, while TRASH_EXPIRY_DELETES_FILES is off (the files stay, as that
+ * setting says).
+ * Safe to run in two server processes at once, and next to any deletion: every run does its own full search, and the
+ * deletes are guarded and repeatable. A room still open for a page that no longer exists is no use of a file.
+ */
+export function* decideAgain(at: Date = new Date(), graceMs: number = decideGraceMs()): Q<DecidedAgain> {
+  if (!purgeDeletesFiles()) return NOTHING_DECIDED;
+  let released = 0;
+  if (!expiryDeletesFiles()) released += yield* run("UPDATE files SET decide_after = NULL, decide_why = NULL WHERE decide_why = 'expiry' AND decide_after IS NOT NULL");
+  const cutoff = new Date(at.getTime() - graceMs).toISOString();
+  // Not ours to decide: it belongs to a page or a template again, or it is a pre-042 disk file (never removed here).
+  released += yield* run(`UPDATE files SET decide_after = NULL, decide_why = NULL WHERE decide_after <= ? AND NOT (page_id IS NULL AND ${OWN_FILE})`, [cutoff]);
+  const due = yield* column<string>(`SELECT id FROM files WHERE decide_after <= ? AND page_id IS NULL AND ${OWN_FILE}`, [cutoff]);
+  if (!due.length) return { ...NOTHING_DECIDED, released };
+  let removed = 0;
+  let kept = 0;
+  let searchFailed = false;
+  try {
+    [removed, kept] = yield* tx(function* () {
+      const open = new Set<string>();
+      for (const part of chunks(due, 200))
+        for (const id of yield* column<string>(`SELECT id FROM files WHERE id IN (${marks(part.length)}) AND decide_after IS NOT NULL AND page_id IS NULL AND ${OWN_FILE}`, part)) open.add(id);
+      if (!open.size) return [0, 0];
+      // A room left open for a page that is gone (deleted by another server process) must not keep its files.
+      const rooms = openPageIds();
+      const there = new Set<string>();
+      for (const part of chunks(rooms, 200)) for (const id of yield* column<string>(`SELECT id FROM pages WHERE id IN (${marks(part.length)})`, part)) there.add(id);
+      const used = yield* searchReferences(open, new Set(rooms.filter((id) => !there.has(id))));
+      let gone = 0;
+      let stay = 0;
+      // In id order: two server processes deciding the same files take the rows in the same order (no deadlock).
+      for (const id of [...open].sort()) {
+        if (!used.has(id)) gone += yield* run(`DELETE FROM files WHERE id = ? AND decide_after IS NOT NULL AND page_id IS NULL AND ${OWN_FILE}`, [id]);
+        else stay += yield* run('UPDATE files SET detached_at = COALESCE(detached_at, ?), decide_after = NULL, decide_why = NULL WHERE id = ? AND page_id IS NULL', [at.toISOString(), id]);
+      }
+      return [gone, stay];
+    });
+  } catch (e) {
+    searchFailed = true;
+    const oldest = yield* first<{ at: string | null; n: number }>('SELECT MIN(decide_after) AS at, COUNT(*) AS n FROM files WHERE decide_after IS NOT NULL');
+    const waiting = oldest?.at ? at.getTime() - Date.parse(oldest.at) : 0;
+    const fields = { due: due.length, waiting: Number(oldest?.n ?? 0), oldestHours: Math.floor(waiting / 3600_000), reason: e instanceof SearchTimeout ? 'timeout' : 'error', error: e instanceof Error ? e.name : 'unknown' };
+    // The error line is what an alert watches: files that should have been decided a day ago still are not.
+    if (waiting >= DECIDE_OVERDUE_MS) log.error('files: kept files could not be decided for 24 hours', fields);
+    else log.warn('files: file search failed, decision left for the next run', fields);
+  }
+  return { due: due.length, removed, kept, released, searchFailed };
+}
+
+/** One log line per run that did something: counts only. */
+export function logDecidedAgain(r: DecidedAgain): void {
+  if (!r.due && !r.released) return;
+  const fields = { due: r.due, removed: r.removed, kept: r.kept, released: r.released, searchFailed: r.searchFailed, warnAt: purgeFilesWarnAt() };
+  if (r.removed >= purgeFilesWarnAt()) log.warn('files: many files removed on a later decision', fields);
+  else log.info('files: decided later', fields);
+}
+
 // ── Is a file still used? One pass over everything, for all candidates at once ──
 
 /** For tests: called at fixed points of the search, to force an interleaving or a failure. */
@@ -373,7 +527,8 @@ export const addFilePurge = (a: FilePurge, b: FilePurge): FilePurge => ({
  * Deletes the candidates' `files` rows that nothing references any more, in one transaction (a savepoint inside the
  * caller's). Call AFTER the pages are deleted, so their own content, versions and comments no longer count.
  * `purgedPages` are the deleted pages: their rooms, if still open, are not a use. Never throws for a failed search:
- * the files are kept and the page deletion stands. Kept files get the `detached_at` mark.
+ * the files are kept and the page deletion stands. Kept files get the `detached_at` mark. The `decide_after` mark
+ * (markToDecide) is cleared when the search answered and stays when it failed.
  */
 export function* deleteUnreferenced(candidates: string[], purgedPages: ReadonlySet<string>, at: string): Q<FilePurge> {
   if (!candidates.length) return NO_FILES;
@@ -398,6 +553,10 @@ export function* deleteUnreferenced(candidates: string[], purgedPages: ReadonlyS
   // What stays is marked: only marked files can go later, with the last page that uses them.
   for (const part of chunks(candidates, 200))
     yield* run(`UPDATE files SET detached_at = ? WHERE id IN (${marks(part.length)}) AND page_id IS NULL AND detached_at IS NULL AND ${OWN_FILE}`, [at, ...part]);
+  // Decided: nothing is owed any more. After a failed search the mark stays, and decideAgain tries later.
+  if (!searchFailed)
+    for (const part of chunks(candidates, 200))
+      yield* run(`UPDATE files SET decide_after = NULL, decide_why = NULL WHERE id IN (${marks(part.length)}) AND decide_after IS NOT NULL`, part);
   return { candidates: candidates.length, removed, kept: candidates.length - removed, searchFailed };
 }
 

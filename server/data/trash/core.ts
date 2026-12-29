@@ -16,7 +16,7 @@ import { closeRoom, extractPage } from '../../collab.ts';
 import { getTask, keepPrivateWhenDetaching, rowToTask, type TaskRow } from '../tasks/core.ts';
 import { NOT_IN_TRASH, mayActOnTrashedTask, purgeTask, restoreTask, taskTrashRoot } from '../tasks/trash.ts';
 import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
-import { NO_FILES, deleteUnreferenced, expiryDeletesFiles, logFilePurge, purgeCandidates, purgeDeletesFiles, type FilePurge } from '../files/purge.ts';
+import { NO_FILES, deleteUnreferenced, expiryDeletesFiles, logFilePurge, markToDecide, purgeCandidates, purgeDeletesFiles, type DecideWhy, type FilePurge } from '../files/purge.ts';
 import { sweepSoon } from '../../storage/files.ts';
 import type { TrashItem, TrashKind } from '../../../shared/types.ts';
 
@@ -416,8 +416,8 @@ export function* purgeItem(kind: TrashKind, id: string, userId: string | null): 
  *   keep:  nothing (the kill switch, and the daily job unless its own setting is on);
  *   later: collects the candidates inside the entry's transaction, after the claim; the caller decides afterwards, in
  *          a transaction of its own, once for all its entries (purgeFilesOf). The search for other uses is never
- *          inside the transaction that holds an entry's locks. Stopped in between (a crash), the files stay stored,
- *          private to the uploader, as with 'keep': nothing is lost.
+ *          inside the transaction that holds an entry's locks. Stopped in between (a crash), the files stay stored
+ *          and carry the `decide_after` mark set with the deletion: the hourly job decides them (decideAgain).
  */
 type FilesMode = 'keep' | 'later';
 
@@ -464,7 +464,7 @@ function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
  * locked and is about to delete. So the files of an entry that was restored, or of a page or subsection restored out
  * of a section, are never candidates.
  */
-function* purgeRoot(root: Root, filesMode: FilesMode): Q<Purged | null> {
+function* purgeRoot(root: Root, filesMode: FilesMode, why: DecideWhy = 'trash'): Q<Purged | null> {
   // A task deleted on its own: its files stay (they belong to a page or to nobody).
   if (root.kind === 'task') return (yield* purgeTask(root.id, null)) ? { pages: [], candidates: [] } : null;
   const kind = root.kind;
@@ -498,6 +498,9 @@ function* purgeRoot(root: Root, filesMode: FilesMode): Q<Purged | null> {
     // Read before anything is deleted (afterwards the pages' content, which names the files, is gone) and after the
     // claim and the locks: only pages that really go are looked at.
     candidates = filesMode === 'keep' ? [] : yield* purgeCandidates(allPages, root.id);
+    // The decision is owed from here on, committed with the deletion: if it never comes (the server stops before
+    // purgeFilesOf, or the search fails), decideAgain makes it later (server/data/files/purge.ts).
+    yield* markToDecide(candidates, now(), why);
     // Tasks that went to Trash with these pages go with them for good (their history too). Tasks trashed on their own keep
     // their own entry (restoring one then gives a standalone task); live tasks (on pages trashed before tasks went with
     // their page) become standalone, as deleting always did.
@@ -610,7 +613,7 @@ export function* purgeExpired(at = new Date()): Q<number> {
   const filesMode: FilesMode = expiryDeletesFiles() ? 'later' : 'keep';
   for (const root of expired) {
     if (!(yield* rootOf(root.kind, root.id))) continue; // already taken by one above, or restored since
-    const d = yield* purgeRoot(root, filesMode);
+    const d = yield* purgeRoot(root, filesMode, 'expiry');
     if (!d) continue; // restored just now: it stays (its files too), the run goes on
     done.push(d);
     n++;

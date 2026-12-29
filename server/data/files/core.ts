@@ -20,6 +20,8 @@ export interface FileMeta {
   sha256?: string | null;
   /** Set when the file was kept after its page or workspace went for good (migration 048; purge.ts, workspaceFiles.ts). */
   detached_at?: string | null;
+  /** Set while the decision "delete or keep" is still owed for this file (migration 050; purge.ts decideAgain). */
+  decide_after?: string | null;
 }
 
 export interface NewFile {
@@ -61,6 +63,8 @@ export function* fileName(id: string): Q<string | undefined> {
  * would get the file back the moment its page or workspace is deleted. This takes away "I uploaded it" only: whoever
  * still has the file's link and puts it on a page they can open is shown the file, as for every file
  * (referencedInVisiblePage; docs/design/delete-forever-files.md §7, known limit).
+ * The same holds while a file waits for its decision (the `decide_after` mark): its page is gone, and whether it is
+ * deleted or kept for another page is not known yet.
  */
 export function* fileVisible(row: FileMeta, userId: string): Q<boolean> {
   // A file on a locked page (server/locks.ts): its owner only, on a sign-in that has it unlocked (pageAccess checks the
@@ -69,7 +73,7 @@ export function* fileVisible(row: FileMeta, userId: string): Q<boolean> {
   // Templates (13b) not ported yet: a synchronous read (never inside a transaction here).
   if (row.template_id) return !!(yield* visibleTemplate(row.template_id, userId));
   if (row.workspace_id) return (yield* access.roleIn(row.workspace_id, userId)) !== null;
-  if (row.detached_at) return false;
+  if (row.detached_at || row.decide_after) return false;
   return row.created_by === userId;
 }
 
