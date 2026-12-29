@@ -376,6 +376,8 @@ export async function startMockCore(opts: MockCoreOptions) {
     deleted_at: string;
     erase_by: string;
     former_member_ids: Record<string, string>;
+    /** Provisional (core 1.19.0): the erased account's personal org. Sent in the event and the list when set. */
+    personal_org_id?: string;
     status: 'open' | 'confirmed' | 'cancelled';
     confirmed_at?: string;
     confirmBody?: unknown;
@@ -398,6 +400,7 @@ export async function startMockCore(opts: MockCoreOptions) {
       deleted_at: p.deleted_at ?? deletedAt.toISOString(),
       erase_by: p.erase_by ?? new Date(deletedAt.getTime() + 72 * 3600_000).toISOString(),
       former_member_ids: p.former_member_ids ?? {},
+      ...(p.personal_org_id ? { personal_org_id: p.personal_org_id } : {}),
       status: p.status ?? 'open',
     };
     lifecycle.deletions.set(d.id, d);
@@ -414,6 +417,7 @@ export async function startMockCore(opts: MockCoreOptions) {
         deleted_at: d.deleted_at,
         erase_by: d.erase_by,
         former_member_ids: d.former_member_ids,
+        ...(d.personal_org_id ? { personal_org_id: d.personal_org_id } : {}),
         confirm_url: `${coreApi}/accounts/${encodeURIComponent(d.sub)}/deletions/${d.id}/confirm`,
       },
     });
@@ -433,7 +437,7 @@ export async function startMockCore(opts: MockCoreOptions) {
       const page = all.slice(offset, offset + limit);
       return (
         json(res, 200, {
-          deletions: page.map((d) => ({ id: d.id, sub: d.sub, deleted_at: d.deleted_at, erase_by: d.erase_by, former_member_ids: d.former_member_ids, status: d.status })),
+          deletions: page.map((d) => ({ id: d.id, sub: d.sub, deleted_at: d.deleted_at, erase_by: d.erase_by, former_member_ids: d.former_member_ids, ...(d.personal_org_id ? { personal_org_id: d.personal_org_id } : {}), status: d.status })),
           next_cursor: offset + limit < all.length ? String(offset + limit) : null,
         }),
         true

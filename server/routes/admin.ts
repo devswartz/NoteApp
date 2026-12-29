@@ -18,7 +18,7 @@ import * as identityRepo from '../data/identity/repo.ts';
 import { authorityProblem, localOnly, requestedAuthority, runtimeAuthority, setRuntimeAuthority, workspaceAuthority } from '../identity/authority.ts';
 import { sweepStatus } from '../identity/orgSync.ts';
 import { inboxStatus } from '../identity/webhookInbox.ts';
-import { deletionStatus } from '../identity/accountErasure.ts';
+import { deletionStatus, keptStatus } from '../identity/accountErasure.ts';
 import { closedOrgRetentionStatus } from '../identity/orgRetention.ts';
 import * as authorityRepo from '../data/coreAuthority/repo.ts';
 
@@ -110,6 +110,7 @@ async function authorityState() {
     sweep: sweepStatus(),
     inbox: await inboxStatus(),
     accountDeletions: await deletionStatus(), // core account.deleted tasks per status (no subs)
+    accountDeletionsKept: await keptStatus(), // erased but not confirmed: a workspace is kept (per reason, oldest since)
     closedOrgRetention: await closedOrgRetentionStatus(), // the last run's counts (kept: hold, 404 at the core, personal orgs) and the hold
     mismatches: await withSystemScope('admin stats', async (db) => Object.fromEntries((await authorityRepo.openMismatchCounts(db)).map((r) => [r.kind, Number(r.n)]))),
   };

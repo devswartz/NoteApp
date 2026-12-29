@@ -436,6 +436,11 @@ export function apiToken(s: OidcSettings): Promise<string> {
   // otherwise (a core that refuses client_credentials on the web client).
   const forceKey = coreServiceAuth() === 'private_key_jwt';
   if (!forceKey && (workspaceAuthority() === 'local' || !serviceKeyAvailable())) return serviceToken(s);
+  return keyToken(s);
+}
+
+/** The notivelo-core key token with the directory scopes, whatever WORKSPACE_AUTHORITY says. */
+function keyToken(s: OidcSettings): Promise<string> {
   return serviceKeyToken(
     s,
     async () => (await getDiscovery(s)).token_endpoint,
@@ -478,14 +483,20 @@ export function assertServiceTokenRequest(method: string, path: string, body: un
 /**
  * <method> <coreApi><path> with the service token. A 401 gets one new token and one retry; a second 401 fails closed
  * (CoreError 401) and raises an alert. Network errors throw CoreError status 0. Writes pass assertServiceTokenRequest
- * (`actorSub`: the acting user's sub) or throw ServiceWriteRefused unsent.
+ * (`actorSub`: the acting user's sub) or throw ServiceWriteRefused unsent. `key`: always the notivelo-core key token,
+ * also under WORKSPACE_AUTHORITY=local (the account erasure's org read: its tasks come through the key as well, and
+ * the legacy token may not read orgs).
  */
-export async function coreApiRequest(method: string, path: string, init: { body?: unknown; headers?: Record<string, string>; actorSub?: string | null } = {}): Promise<CoreApiResponse> {
+export async function coreApiRequest(
+  method: string,
+  path: string,
+  init: { body?: unknown; headers?: Record<string, string>; actorSub?: string | null; key?: boolean } = {},
+): Promise<CoreApiResponse> {
   assertServiceTokenRequest(method, path, init.body, init.actorSub);
   const s = oidcSettings();
   if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
   const send = async () => {
-    const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${await apiToken(s)}`, ...(init.headers ?? {}) };
+    const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${await (init.key ? keyToken(s) : apiToken(s))}`, ...(init.headers ?? {}) };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     let r: { status: number; text: string };
     try {

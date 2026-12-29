@@ -254,6 +254,8 @@ test('linked, owner alone: the team organisation’s workspace stays (it closes 
   assert.deepEqual(ids(p.deletedWorkspaces), [s.u.wsId]);
   assert.ok(ids(p.closingWorkspaces).includes(s.ws));
 
+  // The core closes the personal org before it sends account.deleted; the erasure reads that before it deletes.
+  core.directory.upsertOrg({ id: PERSONAL, name: 'Gwen', kind: 'personal', status: 'closed' });
   await erase(s.sub, s.u.user.id);
   assert.ok(exists(s.ws));
   assert.ok(!exists(s.u.wsId));

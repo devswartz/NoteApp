@@ -145,7 +145,7 @@ export async function applyChanges(
         const live = c.status === 'active' || c.status === 'suspended';
         const wrote = live
           ? await repo.storeMembership(tx, { sub: c.sub, org: c.org, status: c.status, org_role: c.org_role, membership_version: c.membership_version, display_name: c.display_name }, ts, !opts.fresh)
-          : await endCached(tx, c.sub, c.org, ts, c.membership_version, !opts.fresh);
+          : await endCached(tx, c.sub, c.org, ts, c.membership_version, !opts.fresh, c.org_role);
         if (!wrote) {
           // A repeat: still refresh synced_at so a full read knows it was listed.
           await repo.touchMembership(tx, c.sub, c.org, ts);
@@ -167,42 +167,66 @@ export async function applyChanges(
   return out;
 }
 
+/** The role of an ended membership nobody stated a role for. Never an access role: an ended row gives no access. */
+export const UNKNOWN_ROLE = 'unknown';
+const CORE_ROLES = new Set(['owner', 'admin', 'member', 'guest']);
+
+/**
+ * The role to record for a membership THE CORE SAID ENDED (membership.removed, an ended delta entry). `stated` is the
+ * event's own org_role when it carries one (planned for core 1.19.0 on membership.removed, provisional name; ordinary
+ * ended delta entries carry it, those ended by an account erasure do not). Without one: in the core only its owner can
+ * be a member of a personal org, so for an org mapped as personal here the ended membership was the owner's. Anything
+ * else is unknown, never "guest": the account erasure reads the role to decide whose a personal workspace is.
+ */
+async function endedRole(tx: Db, org: string, stated: unknown): Promise<{ role: string; stated: boolean }> {
+  const s = typeof stated === 'string' ? stated.trim().toLowerCase() : '';
+  if (CORE_ROLES.has(s)) return { role: s, stated: true };
+  return { role: (await repo.orgMap(tx, org))?.kind === 'personal' ? 'owner' : UNKNOWN_ROLE, stated: false };
+}
+
+/**
+ * Correct the role of an existing row the core says ended. A stated role replaces what is stored. The inferred owner
+ * (personal org) only replaces the stand-in "unknown": any other stored role may be one the core stated, and a stated
+ * role is never replaced by a guess. (Stand-in rows from before "unknown" existed say guest and stay guest.)
+ */
+async function noteEndedRole(tx: Db, sub: string, org: string, cur: { org_role: string }, r: { role: string; stated: boolean }): Promise<void> {
+  const have = (cur.org_role ?? '').toLowerCase();
+  if (r.role === UNKNOWN_ROLE || have === r.role) return;
+  if (r.stated || have === UNKNOWN_ROLE) await repo.setMembershipRole(tx, sub, org, r.role);
+}
+
 /** End a cached membership (creating an ended row if we never saw it, so its version is remembered). */
-async function endCached(tx: Db, sub: string, org: string, ts: string, version: number, newer: boolean): Promise<boolean> {
+async function endCached(tx: Db, sub: string, org: string, ts: string, version: number, newer: boolean, stated: unknown): Promise<boolean> {
   const cur = await repo.membershipRow(tx, sub, org);
-  if (!cur) return repo.storeMembership(tx, { sub, org, status: 'ended', org_role: 'guest', membership_version: version }, ts, newer);
+  const r = await endedRole(tx, org, stated);
+  if (!cur) return repo.storeMembership(tx, { sub, org, status: 'ended', org_role: r.role, membership_version: version }, ts, newer);
   if (newer && Number(cur.membership_version) >= version && version > 0) return false;
+  await noteEndedRole(tx, sub, org, cur, r);
   if (cur.status === 'ended' && Number(cur.membership_version) >= version) return false;
   return repo.endMembership(tx, sub, org, ts, version);
 }
 
 /**
  * A membership.removed or a 404: end it now, whatever version we hold (removals apply at once).
- *
- * `removed`: the core itself said this membership ended (membership.removed, whatever its reason). For a pair this
- * server never mirrored, the ended stand-in row then says `owner` when the org's mapping row says it is a personal
- * org: in the core a personal org has its owner as its only member, so the membership that ended there was the
- * owner's. The account erasure reads that role (data/accountDeletions/repo.ts personalOrgsOfOthers): with `guest`
- * there, an erased owner's workspace that another account created was taken for someone else's and kept. Not after a
- * 404 or an unlisted pair (that says nothing about who the owner is), not for an org with no mapping row or of
- * another kind (stand-in `guest`, as before), and never on a row that exists: its role stays what it was.
+ * `removed`: the core said a membership ended (membership.removed; `role` is the event's org_role, if any): the row
+ * records whose it was (endedRole). Without it (a lookup answered 404: "not a member, or the org is not visible")
+ * nothing says there ever was a membership, and a row made here carries the role "unknown".
  */
-export async function endNow(sub: string, org: string, version = 0, removed = false): Promise<void> {
+export async function endNow(sub: string, org: string, version = 0, removed?: { role?: unknown }): Promise<void> {
   const core = coreAuthority();
   const fx = newEffects();
   const ts = now();
   await withSystemScope(SYNC, (db) =>
     inTx(db, async (tx) => {
       const cur = await repo.membershipRow(tx, sub, org);
+      const r = removed ? await endedRole(tx, org, removed.role) : { role: UNKNOWN_ROLE, stated: false };
+      if (cur) await noteEndedRole(tx, sub, org, cur, r);
       if (cur && cur.status === 'ended' && Number(cur.membership_version) >= version) {
         if (core) await reconcilePair(tx, org, sub, ts, fx);
         return;
       }
       if (cur) await repo.endMembership(tx, sub, org, ts, version);
-      else {
-        const personal = removed && (await repo.orgMap(tx, org))?.kind === 'personal';
-        await repo.storeMembership(tx, { sub, org, status: 'ended', org_role: personal ? 'owner' : 'guest', membership_version: version }, ts, false);
-      }
+      else await repo.storeMembership(tx, { sub, org, status: 'ended', org_role: r.role, membership_version: version }, ts, false);
       if (core) await reconcilePair(tx, org, sub, ts, fx);
     }),
   );

@@ -33,8 +33,8 @@ stored, erased or confirmed, and the core's deletion stayed open.
    - every local account for the sub (`users.external_sub = sub`, or `users.id = sub` from the v1.1 import) is deleted
      with the normal account deletion (`deleteAccount`), with `coreErasure`: no "ask the core first" block (the account
      is already gone at the core), and workspaces mapped to a core org are never handed over locally. Contract §5.3:
-     only the account's **personal org** (`org_workspaces.kind = 'personal'`) is deleted with its content, when nobody
-     else is in it (and not one shown to be someone else's: "Personal orgs that are someone else's" below); a **team
+     only the account's **personal org** (`org_workspaces.kind = 'personal'`) is deleted with its content, and only
+     when the rule in "Whose personal org" below holds; a **team
      org's** workspace always stays (the account's membership goes), even when the account was
      its only member: the core closes such an org and `org.closed` starts Notivelo's 30-day retention clock. Content
      the account wrote in workspaces that stay is attributed to the "Deleted user" stand-in (as for any deletion);
@@ -67,11 +67,119 @@ stored, erased or confirmed, and the core's deletion stayed open.
    | 404, 400, 422                   | failed    | terminal; alert `core_deletion_confirm_refused`; sub kept for the operator |
    | network, 5xx, 429, 401, 403     | erased    | retried after 1, 2, 4 … 60 min with the same body; 403 raises `core_deletion_scope_missing` |
 
+   A task that keeps a workspace is **not confirmed** ("A task that keeps a workspace" below).
+
    A retry past `erase_by` raises `core_deletion_overdue` on every attempt; from the 4th attempt
    `core_deletion_retrying`. An erasure that throws is retried the same way (status stays `open`).
 
+   **Waiting for the core is not a failed attempt.** A task that waits because the core does not answer an org read,
+   or says the org is still open, is looked at again after 1 to 60 minutes (as long as it has waited so far, and no
+   later than the end of the 24 hours), with `attempts` unchanged and `last_error` beginning with `waiting:`. It
+   raises one alert, `core_deletion_waiting`, when the wait begins, and never `core_deletion_retrying`.
+
 The lifecycle token may only call `GET /v1/deletions` and the confirm (`assertLifecycleRequest`); the directory token's
 write guard (only `POST /v1/orgs`) is unchanged.
+
+## Whose personal org (the rule)
+
+A personal org's workspace is deleted by an account erasure only when all of this holds (the core's rule, plus
+Notivelo's own (d)). `decide` in `server/identity/accountErasure.ts` writes each decision on the task before anything
+is erased.
+
+| | what | read from |
+|---|---|---|
+| (a) | this org is the erased person's own | the org id is a key of the core's `former_member_ids` map (stored as `key:<org>`), **or** the membership mirror names the sub as owner, **or** it is the event's `personal_org_id` (provisional field, `pid:<org>`); and nothing says otherwise |
+| (b) | the org is of kind `personal` | a fresh `GET /v1/orgs/{id}` |
+| (c) | the org is `closed` | the same read |
+| (d) | nobody else is in the workspace, has a share in it or has work in it | `othersInWorkspace` (members, shares, work; [core-org-authority.md](core-org-authority.md) "Other people in the workspace") |
+
+The key alone proves nothing (team orgs are in the map too, also ones left long ago), and neither does "closed and
+personal" without (a). What happens otherwise:
+
+| case | workspace | task |
+|---|---|---|
+| not (a), and something names someone else: the mirror names another sub as owner, a living account that is not the sub's created the workspace, or the event names a different `personal_org_id` | stays, logged | confirmed as normal: not a kept record of this person |
+| the core says the org is of kind `team` | stays, logged | confirmed as normal |
+| nothing names an owner (no key, no mirror owner, no `personal_org_id`, no other creator), or the evidence conflicts (a key, but the mirror names another owner or the event another personal org) | stays: `kept:unknown:<org>` | accounts erased, **not confirmed**, alerted |
+| the core answers 404 for the org | stays: `kept:unknown:<org>` (404 never means closed) | the same |
+| the core's answer names no kind, or one we do not know (anything but `personal` and `team`) | stays: `kept:unknown:<org>` (a missing kind is never read as `team`) | the same |
+| the core does not answer (network, timeout, 5xx, 401, 403), or says the org is not closed | nothing is deleted yet, no account either | the whole task waits (not counted as failed attempts, see step 4) for 24 hours from when it was recorded (`received_at`); after that `kept:unknown:<org>` as above |
+| (a), (b), (c) hold but (d) does not | stays: `kept:shared:<org>`, mapping marked `personal_erased` | accounts erased, **not confirmed**, alerted |
+| all four hold | deleted with its content, counted in the confirm | confirmed |
+
+A workspace **with no org mapping** that the sub's accounts own alone (it can exist on a core-linked server: made
+before the link, or while workspaces could be made locally) follows (d) too. It has no org id, so it is recorded as
+`kept:shared:ws:<workspace id>` (or `clear:ws:<workspace id>`). (a) to (c) do not apply to it.
+
+**The map.** Of `former_member_ids` only the keys are stored, and of those only the ones that have a mapping row
+here, any number of them. A map that is not an object, or has a key that is not an id, counts as no map (half a map would read as "not in that org" for every key left out). Keys are only ever added:
+the core wipes the map to `{}` once the task is completed, so a later `{}` (a redelivery, the list) never removes a
+stored key. Because a key with no mapping row is not stored, "not a key" could be wrong if the mapping row appears
+while the task is open; so before "nothing names an owner" decides anything, the core's list is read once more (it
+carries the full map as long as the task is open) and the keys are taken again. If that read fails, the decision is
+made without it, which can only keep more.
+
+**The org read** is made outside any database transaction, with the `notivelo-core` key token whatever
+`WORKSPACE_AUTHORITY` says (in `local` mode the legacy token may not read orgs and got 403; the deletion tasks come
+through the key as well). A 403, like any failed read, is "no answer": wait, then unknown. It is never read as closed.
+
+**(d) and time.** (d) is asked in full, with every source of work, right before the deleting transaction of the
+**same attempt**, before any of the sub's accounts is deleted (after that the sub's own work names the "Deleted user"
+stand-in and could not be told from a former member's). The answer is written on the task as `clear:<org>`. A stored
+`clear:` is never enough by itself: every later attempt (a retry, a restart, the wait for the core) asks (d) in full
+again for each clear target and turns a hit into `kept:shared`, because someone may have been let in, have written
+and have left in between. Inside the deleting transaction only members and shares are looked at again (the full
+question reads tables of the whole instance and would hold the transaction open); a hit there rolls the transaction
+back, records `kept:shared` and decides everything again (at most three times per run).
+
+**(a) to (c) and time.** The same holds for the core's answer. "Fresh" means read in the attempt that deletes: in
+every attempt each org that is not already kept, a stored `clear:<org>` included, goes through (a) again and is read
+again at the core, and the answer is taken as for a new org (open or no answer: the task waits; 404, no kind, or
+conflicting ownership: `kept:unknown`; `team`: stays). A stored `clear:` that no longer holds is removed. The stored
+entry only remembers that (d) was asked before an account was deleted; no attempt deletes an org's workspace without
+its own "personal and closed" read. If the reads of one attempt took longer than 30 seconds together (one org
+answered slowly), all of them are made once more before anything is deleted; slow a second time, the attempt fails
+with nothing deleted and is retried.
+
+Known limits, accepted: a kept task whose deletion the core has cancelled or closed meanwhile keeps its daily alert
+until an operator decides on the kept workspace (no code for this now). Work whose author column is empty (the
+author's account was deleted) counts as someone else's where the column is emptied by an account's
+deletion: that only keeps more.
+
+- While none of the sub's accounts is deleted, work that names the stand-in or an account that no longer exists
+  counts as someone else's: it cannot be shown to be the sub's.
+- Once one of the sub's accounts is deleted (a sub with two accounts whose erasure stopped in between: the task
+  carries `begun:1`; or no account is left), the sub's own work names the stand-in, so the repeated question counts
+  living accounts only. A former member whose account was deleted before the first attempt was already counted then.
+- Known limit: an account of the sub deleted **here**, by the local deletion, while its task is open and another
+  account of the sub is left, is not marked `begun`; its work then counts as someone else's and the workspace is
+  kept. The safe direction.
+- Known gap: between the full question and the transaction (milliseconds, the same attempt) someone who is neither
+  a member nor holds a share could still save work. The ways to write without either are listed in
+  [core-org-authority.md](core-org-authority.md) "Writing without being a member".
+
+**Suite apps.** Flow graphs live in this database and are part of (d). Documents, sheets, slides and files of the
+other suite apps are stored by those apps and are not looked at here.
+
+## A task that keeps a workspace
+
+The core's confirmation can't be changed and the task never comes back, so a task with a `kept:` entry is **not
+confirmed**: the accounts and the sub's own rows are erased, the task stays `erased` and unconfirmed, `retained`
+stays empty, and an operator has to decide (the decision routes are a separate change; nothing deletes a kept
+workspace automatically, and the closed-org retention leaves it alone as long as the entry exists: counter
+`keptByErasure`).
+
+- `next_attempt_at` of such a task is the far-future sentinel `9999-12-31T00:00:00.000Z` (no new column), so the
+  runner never takes it for due. The confirm step does not rely on that time: it refuses while any `kept:` entry
+  exists, and the review puts the sentinel back if someone cleared it. **A server from before this change knows
+  neither**: if it runs again (a rollback) and someone resets that time by hand, it confirms the task.
+- Reviewed on every run (`reviewKept`): an entry whose workspace or org mapping is gone is dropped, and with none
+  left the task confirms as normal.
+- Alerts: `core_deletion_kept` when the task is first kept and then at most once a day (deletion id, the entries,
+  since when, `erase_by`; never the sub), and `core_deletion_overdue` with it once `erase_by` has passed. `attempts`
+  counts the alerts; `last_error` holds `kept: alerted <time>`.
+- `GET /api/admin/workspace-authority` shows `accountDeletionsKept`: the number of such tasks, how many entries are
+  `shared` and `unknown`, and since when the oldest is kept.
 
 ## Personal orgs closed first (event order)
 
@@ -90,26 +198,24 @@ said `erased`. Now the erasure looks for the sub's personal orgs (`kind = 'perso
 
 The org ids found are added to the task's `org_ids` (committed) **before** anything is erased: the account deletion
 re-points `created_by` to the stand-in, so a run that crashes after deleting the account still finds the workspace on
-the next attempt. In the transaction that marks the task erased, every such personal workspace still there with no
-other account in it, and not shown to be someone else's (next section), is deleted (files' rows, search index, activity, then the workspace with everything in it; file
+the next attempt. In the transaction that marks the task erased, every such personal workspace still there that the rule above
+allows is deleted (files' rows, search index, activity, then the workspace with everything in it; file
 bytes by the storage sweep) and its notebooks, pages, tasks and files are added to the confirm's counts. Either event
 order gives the same result: when `account.deleted` comes first the account deletion removes the workspace and the
 late `org.closed` finds nothing mapped (a no-op). `org_ids` is cleared with the sub when the task is confirmed or
 closed.
 
-A personal workspace **of the erased owner** that stays because another account is in it is marked in that same
-transaction: `org_workspaces.mapped_by = 'personal_erased'`. "Of the owner": the mirror names the sub as owner of the
-org, or one of the sub's accounts created a workspace Notivelo made for the org; a personal org the sub was only a
-member of is not marked, and neither is one taken out of the erasure as someone else's (next section). The mark holds no id of the erased person, sits on the mapping row (which the confirm and
-`purgeSub` do not touch), and is rolled back with the erasure when the transaction fails. It is what the closed-org
-retention reads later as proof that the owner's account was deleted, so that what the erased person left in a shared
-personal workspace can still go 30 days after the org closed, once nobody else is in the workspace, has a share in
-it or has work in it; until then the job keeps it and alerts ([core-org-authority.md](core-org-authority.md) "Closed
-orgs", step 3, "Other people in the workspace"). The orgs found to be the sub's own are recorded on the task before anything is erased, as
-`"owned:<org id>"` entries in the same `org_ids` array (no new column; a server from before this reads such an entry
-as an org id that matches nothing), and the mark is set from there: a sub with two accounts whose erasure stops after
-the first one would otherwise no longer be found to own a workspace that account created. A deletion made only in Notivelo (no `account.deleted` task) never writes it, and erasures finished
-before the mark existed left none: those workspaces are kept by the retention and reported.
+A personal workspace **of the erased owner** that stays because of someone else (`kept:shared:<org>`: (a), (b) and
+(c) hold, (d) does not) is marked in that same transaction: `org_workspaces.mapped_by = 'personal_erased'`. One kept
+as unknown, or taken out as someone else's, is not marked. The mark holds no id of the erased person, sits on the
+mapping row (which the confirm and `purgeSub` do not touch), and is rolled back with the erasure when the transaction
+fails. It is what the closed-org retention reads later as proof that the owner's account was deleted
+([core-org-authority.md](core-org-authority.md) "Closed orgs", step 3). The orgs found to be the sub's own by (a) are
+recorded on the task before anything is erased, as `"owned:<org id>"` entries in the same `org_ids` array (no new
+column; a server from before this reads such an entry as an org id that matches nothing): once the sub's mirror rows
+are purged, an operator's later decision could not know otherwise. A deletion made only in Notivelo (no
+`account.deleted` task) never writes the mark, and erasures finished before the mark existed left none: those
+workspaces are kept by the retention and reported.
 
 ## Personal orgs that are someone else's
 
@@ -118,74 +224,63 @@ that does no harm: the owner is in the workspace, so it is "someone else still u
 closes a personal org and ends its owner's membership although the owner's account exists, the owner is no longer in
 the workspace, and the erasure of the last guest then deleted the owner's content.
 
-So, before anything is erased, the personal orgs that stored rows show to be **someone else's** are taken out
-(`personalOrgsOfOthers`):
+So the personal orgs that stored rows show to be **someone else's** are left alone (first row of the table in
+"Whose personal org"): (a) does not hold, and
 
-1. the membership mirror names **another sub** as owner of the org. `membership.removed` ends a mirror row and keeps
-   its role, so the owner is still named after the core ended the membership; the role is compared in any letter
-   case; or
-2. the mirror does not name the erased sub as owner, and the workspace was **created by another account that still
-   exists** (not one of the sub's, not the "Deleted user" stand-in). Where the mirror names the erased sub as the
-   owner and nobody else, the core's statement wins over who created the workspace.
+1. the membership mirror names **another sub** as owner of the org (`membership.removed` ends a mirror row and keeps
+   its role, so the owner is still named after the core ended the membership; any letter case); or
+2. the workspace was **created by another account that still exists** (not one of the sub's, not the "Deleted user"
+   stand-in); or
+3. the event names a different org as the person's personal org (`personal_org_id`).
 
-For an org taken out, the erasure does what it does for a team org: the account, its membership, its mirror rows and
-its own data go; the workspace, its mapping, the other subs' mirror rows and the org's caches stay, whoever is left
-in the workspace. No `personal_erased` mark is written (the mark says "the owner was erased"). A warning is logged
-with the deletion id and the org id. The closed-org retention decides about the workspace later, on its own evidence
-([core-org-authority.md](core-org-authority.md) "Closed orgs").
+For such an org the erasure does what it does for a team org: the account, its membership, its mirror rows and its
+own data go; the workspace, its mapping, the other subs' mirror rows and the org's caches stay, whoever is left in
+the workspace. No `personal_erased` mark is written. A warning is logged with the deletion id and the org id, and the
+task is confirmed as normal. The closed-org retention decides about the workspace later, on its own evidence, and
+does not take such a task for a record of the owner's deletion (`personalOrgsOfOthers`;
+[core-org-authority.md](core-org-authority.md) "Closed orgs").
 
-Everything else is erased as before, **also a personal org nothing names an owner for**: it may be the account's own
-(a server that never mirrored the membership, a workspace whose creator is no longer recorded), and an erasure must
-not answer `erased` while the person's own workspace stays. Not used as a sign either way: a mirror row of the
-erased sub with another role, and the keys of `former_member_ids` (they say the account had a membership, not which
-role).
+A personal org **nothing names an owner for** is no longer deleted: it is unknown, kept and not confirmed. The same
+when the evidence conflicts (a key of the map, but another owner in the mirror).
 
-**The stand-in row of a membership never mirrored.** When `membership.removed` arrives for a sub and org this server
-holds no mirror row for, an ended row is stored so that the version is remembered. Its role is `owner` when the org's
-mapping row says the org is personal: in the core a personal org has its owner as its only member, so the membership
-that ended there was the owner's, whatever the reason of the event (`app_disabled` included). Without this the row
-said `guest`, and an erased owner whose workspace another, still existing account had created (an admin, an imported
-workspace) was taken for a guest of someone else's org by rule 2: the account went, the workspace stayed unmarked and
-the confirm said `erased`. The role is `guest` as before for a team org, for an org with no mapping row or a mapping
-row without a kind (nothing here says it is personal), and when the row is stored for another reason than the core's
-own `membership.removed`: a member lookup answered with 404, a pair the core no longer lists, an ended entry of the
-changes list. A row that exists keeps the role it has, also an ended `guest` row an older version stored.
+**The role of an ended membership.** When the core says a membership ended (`membership.removed`, an ended entry of
+the changes list) the mirror row records whose it was (`endedRole` in `server/identity/orgSync.ts`): the event's own
+`org_role` when it carries one (planned at the core, provisional name; absent when the membership ended by an
+account erasure); without one, `owner` when the org's mapping row here says the org is personal (in the core a
+personal org has its owner as its only member), whatever the reason of the event, `app_disabled` included; otherwise
+`unknown`, never `guest`. A row stored for another reason (a member lookup answered with 404, a pair the core no
+longer lists) says `unknown` as well. A stated role replaces what is stored; the inferred `owner` only replaces
+`unknown`. Rows an older version stored as `guest` stay `guest`: under the rule that can only make an org unknown
+(kept), no longer deleted.
 
-Both signs are read from rows that the erasure of the sub's own accounts does not change, so a resumed run takes out
-the same orgs.
+`app_disabled` is never a reason to delete content: access ends, the content and the account stay, and the closed-org
+retention does nothing for an org that is not closed. If the owner's account is erased while the app is switched off
+for a living personal org, the core answers 404 for the org: unknown, kept.
 
-**What this does not cover.** A live owner's workspace is still deleted by the erasure of its last guest when
-**both** signs are missing: no mirror row names the owner as owner, and the workspace does not name a living creator
-other than the erased account. The owner's mirror row is missing, or does not say owner, when this server never read
-the membership and the core's ending of it was stored as a `guest` stand-in (by a version before the stand-in rule
-above, or because the ending came by the changes list or a 404 and not as `membership.removed`, or the org had no
-mapping row of kind personal at that moment), or when the server ran with `workspace authority = local` afterwards (that mode's sync replaces all of a sub's rows with the memberships the core
-lists, which drops ended rows; shadow and core mode only end rows, and nothing sweeps ended rows away). The creator
-is missing when the workspace was made by someone else whose account is gone, or by the guest. For a workspace
-Notivelo made for the org (`personal_new`) the owner is the creator, so the second sign holds as long as the owner's
-account exists here.
+**Cases the earlier text listed as not covered**, and what the rule does with them now:
 
-Three more cases stay as they are:
-
-- **Rows already stored as `guest`.** The stand-in rule changes no existing row. An owner whose ended row says
-  `guest` is still read as "not named owner": their own erasure keeps the workspace, unmarked, when another living
-  account created it (and answers `erased`), and a guest's erasure deletes it when no living creator other than the
-  guest is named.
-- **No mirror row at all, and the org still open at the core.** The erasure does not read the org from the core
-  before it deletes a personal workspace, and does not look at the stored status either: with no owner named and no
-  living creator other than the erased account, the workspace of an org that is active at the core is deleted. The
-  core's rule (delete a personal org's content only on `account.deleted` for its owner and a fresh read that says
-  closed) is not met here yet; the read is planned as the next change.
-- **Two subs named as owner of one personal org.** The core never produces this. If stored rows say so, the org is
-  taken out for either of them (rule 1) and kept.
+- A live owner's workspace and the erasure of its last guest, with no row naming the owner: the guest's erasure has
+  no (a) unless the org is a key of the guest's map. With a key, (b) and (c) are asked: an org that is open at the
+  core is not deleted (wait, then unknown). Only an org the core closed although its owner lives (the wrong closing
+  this work started from), with a key in the guest's map, no mirror row for the owner, a workspace not created by a
+  living account other than the guest, and nothing of the owner's left that (d) sees, would still be deleted.
+- No mirror row at all and the org still open at the core: covered by (c): nothing is deleted while the core says
+  open; after 24 hours the workspace is kept as unknown.
+- Two subs named as owner of one personal org (the core never produces this): the evidence conflicts for both: kept.
 
 ## What is kept
 
 `core_account_deletions`: deletion id, status, result, integer counts, timestamps, attempts and the last error; the sub
-and `org_ids` (with its `owned:` entries) only while the task is open, erased (awaiting its confirm) or failed. No mapping from the sub to former
+and `org_ids` only while the task is open, erased (awaiting its confirm, or kept) or failed. `org_ids` is one JSON
+array: plain org ids (the personal orgs found), and tagged entries a server from before them reads as org ids that
+match nothing: `key:<org>` (a key of the core's map), `pid:<org>` (the event's `personal_org_id`), `owned:<org>` (the
+sub's own by (a)), `clear:<org>` / `clear:ws:<workspace>` ((d) found nobody else, when it was asked),
+`kept:shared:<org>` / `kept:shared:ws:<workspace>` / `kept:unknown:<org>` (kept, not confirmed), `begun:1` (one of
+the sub's accounts is already deleted). No mapping from the sub to former
 member ids (contract: forbidden): only the org ids are stored, never the former-member ids.
 
-`retained` is `[]`: Notivelo keeps nothing under a legal hold or retention policy. A team org's workspace the account
+`retained` is `[]`: Notivelo keeps nothing under a legal hold or retention policy, and a kept workspace is not
+reported there either (the core asked for that: such a task is left unconfirmed instead). A team org's workspace the account
 was the only member of is not retained data of the account: it is org content that stays until the core's
 `org.closed` and Notivelo's closed-org retention remove it (contract §5.3; the retention's own checks:
 [core-org-authority.md](core-org-authority.md) "Closed orgs").
@@ -193,9 +288,35 @@ was the only member of is not retained data of the account: it is org content th
 ## Operating it
 
 - `GET /api/admin/workspace-authority` shows `accountDeletions` (counts per status, no subs).
+- `accountDeletionsKept` there, and the alert `core_deletion_kept`: a task that keeps a workspace and waits for a
+  decision ("A task that keeps a workspace"). Do not reset its `next_attempt_at`.
+- The webhook route accepts bodies up to 256 KB (this route only; about 3,300 keys in the map, the core has no cap).
+  A larger event is refused with 413, one line is logged with the sizes only (`core webhook refused: body too
+  large`), and the task arrives through the list within 15 min.
 - `CORE_ACCOUNT_ERASURE=off` holds every task open (receipt and poll still record them) until it is unset.
 - The scope `core:accounts.lifecycle` must be granted to `notivelo-core` at the core (granted on staging and prod,
   2026-12-15). Without it the token request fails, the confirm is retried and `core_deletion_scope_missing` /
   `core_service_token_refused` alerts fire; the directory token is not affected.
 - Staging check: `core-admin accounts delete-request <synthetic sub> --now` at the core; the task should reach
   `confirmed` within seconds (or within 15 min via the poll).
+
+## Deleted in Notivelo itself (no task at the core)
+
+`DELETE /auth/account` for an account with no shared account, or for a linked one while `CORE_ACCOUNT_DELETE_APP` is
+off (part of a core rollback), and the clean-up of unverified accounts all go through `deleteAccount` in
+`server/accounts.ts`. A workspace that would be deleted with the account follows (d) there too: when someone else
+has a share or work in it (nobody else is a member, or it would be handed over), the account is deleted and the
+workspace stays with its content and nobody in it. The full question is asked before each attempt's transaction,
+only members and shares inside it; a workspace to delete that the question before did not cover makes the attempt
+start over. There is no task to hold, so one alert is raised per workspace: `account_deletion_workspace_kept` with
+the workspace id and the reason (`share` or `work`), no name, email or account id. Such a workspace has no member
+and no org mapping; nothing deletes it. The dialog's preview (`GET /auth/account/deletion-preview`) asks the same
+question and lists such a workspace among the ones the person leaves, not among the ones deleted.
+
+## Not done here
+
+- Notebook grants and page shares that ended with an `app_disabled` are not restored when the app is switched on
+  again.
+- The core sends no event and no task for a person it has no link to; an account here that was never linked is not
+  reached by an erasure at the core.
+- A closed **team** org's workspace is not part of any of this.

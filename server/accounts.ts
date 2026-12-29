@@ -23,6 +23,8 @@ import { closeUserEvents, publish } from './events.ts';
 import { coreWritesActive } from './identity/authority.ts';
 import type { AccountDeletionPreview } from '../shared/types.ts';
 import { sweepSoon } from './storage/files.ts';
+import { othersInWorkspace, type OthersReason } from './data/accountDeletions/repo.ts';
+import { alert } from './identity/serviceToken.ts';
 
 export { DELETED_USER_ID };
 
@@ -114,6 +116,85 @@ async function coreErasurePlan(exec: Db, userId: string, plan: repo.OwnedPlan[])
 }
 
 /**
+ * Check (d) in full for every workspace the deletion made here would delete, read right before its transaction: the
+ * instance-wide scans stay out of it. Inside, keepWhatOthersUse asks only for members and shares.
+ */
+async function othersBefore(db: Db, userId: string, coreErasure: boolean): Promise<Map<string, OthersReason | null>> {
+  let plan = await repo.planOwned(db, userId);
+  if (coreErasure) plan = await coreErasurePlan(db, userId, plan);
+  const out = new Map<string, OthersReason | null>();
+  for (const p of plan) if (p.outcome === 'delete') out.set(p.id, await othersInWorkspace(db, p.id, [userId], 'counts'));
+  return out;
+}
+
+/** What the account.deleted erasure decided before it deletes anything (server/identity/accountErasure.ts), by workspace id. */
+export interface ErasureRule {
+  /** May be deleted: shown to be the erased person's alone. Workspace id → its name on the task (the org id, or "ws:<workspace id>"). */
+  deletable: Map<string, string>;
+  /** Decided to stay, with everything in it. */
+  kept: Set<string>;
+  /** Every local account of the erased person. */
+  mine: string[];
+}
+
+/**
+ * Thrown in the deleting transaction, which rolls back: a workspace is not what the erasure decided on (someone else
+ * has come into it, or it was never decided on). The erasure records that (`target`, `reason`) and decides again.
+ */
+export class ErasureChanged extends Error {
+  readonly target: string | null;
+  readonly reason: OthersReason | null;
+  constructor(target: string | null, reason: OthersReason | null) {
+    super('account erasure: a workspace is not what was decided on');
+    this.target = target;
+    this.reason = reason;
+  }
+}
+
+/**
+ * Check (d), for every workspace the plan would delete (nobody else is a member): it stays, with everything in it,
+ * when someone else has a page or notebook shared with them in it or has work in it (othersInWorkspace). What happens
+ * to other people's work in a deleted person's workspace is not decided, so nothing deletes it; the account itself is
+ * deleted as normal. Such a workspace is left with nobody in it (`ownerless`). The same on every path: the preview,
+ * the deletion made here, and the core's erasure.
+ *   Without `rule` the question is asked for this one account, and work that names the "Deleted user" stand-in
+ *   counts as someone else's. The preview asks it here. The deletion asks it in full right before its transaction
+ *   (othersBefore, `before`) and here, inside it, only who is in the workspace or has a share: a workspace the full
+ *   answer does not cover is a PlanChanged (planned again).
+ *   With `rule` (the core's erasure) the full answer was made in the same attempt, before any account was deleted:
+ *   only a workspace it names deletable goes, after one more look for people who are in it or have a share; anything
+ *   else is an ErasureChanged.
+ */
+async function keepWhatOthersUse<T extends repo.OwnedPlan>(exec: Db, userId: string, plan: T[], rule?: ErasureRule, before?: Map<string, OthersReason | null>) {
+  const out: T[] = [];
+  const kept: { id: string; reason: OthersReason }[] = [];
+  const ids = new Set<string>();
+  for (const p of plan) {
+    if (p.outcome !== 'delete') {
+      out.push(p);
+      continue;
+    }
+    const target = rule?.deletable.get(p.id);
+    if (rule && target === undefined && !rule.kept.has(p.id)) throw new ErasureChanged(null, null);
+    if (!rule && before && !before.has(p.id)) throw new PlanChanged();
+    const why = rule
+      ? target === undefined
+        ? null
+        : await othersInWorkspace(exec, p.id, rule.mine, 'ignored', 'access')
+      : (before?.get(p.id) ?? (await othersInWorkspace(exec, p.id, [userId], 'counts', before ? 'access' : undefined)));
+    if (rule && why) throw new ErasureChanged(target!, why);
+    if (!why && (!rule || target !== undefined)) {
+      out.push(p);
+      continue;
+    }
+    out.push({ ...p, outcome: 'keep', ownerless: true });
+    ids.add(p.id);
+    if (why) kept.push({ id: p.id, reason: why });
+  }
+  return { plan: out, kept, ids };
+}
+
+/**
  * What deleting this account would do to workspaces and private notebooks (read-only). `coreErasure`: the account is
  * deleted at the core (deleteConfirm `shared`), so the lists follow the erasure's rule (coreErasurePlan) and the
  * core's own (docs/design/shared-account-delete.md): a mapped team workspace the user is the only owner of blocks the
@@ -121,11 +202,14 @@ async function coreErasurePlan(exec: Db, userId: string, plan: repo.OwnedPlan[])
  */
 export async function deletionPreview(userId: string, opts: { coreErasure?: boolean } = {}): Promise<AccountDeletionPreview> {
   return withAccountScope(userId, async (db) => {
-    const plan = await repo.planOwned(db, userId);
+    const local = await repo.planOwned(db, userId);
+    // A workspace that stays for what other people have in it (keepWhatOthersUse) is listed as one the person leaves.
+    const checked = await keepWhatOthersUse(db, userId, opts.coreErasure ? await coreErasurePlan(db, userId, local) : local);
+    const plan = checked.plan as repo.OwnedPlan[];
     const left = await repo.workspacesNotOwned(db, userId);
     // Private notebooks: the ones nobody else can open go; the ones shared with people or a group stay for them.
     const notebooks = await repo.privateNotebookPlan(db, userId);
-    const going = notebooks.filter((n) => !n.kept).map((n) => n.id);
+    const going = notebooks.filter((n) => !n.kept && !checked.ids.has(n.workspaceId)).map((n) => n.id);
     const nbFacts = {
       privateNotebooks: going.length,
       keptNotebooks: notebooks.length - going.length,
@@ -133,7 +217,7 @@ export async function deletionPreview(userId: string, opts: { coreErasure?: bool
     };
     const ref = (p: { id: string; name: string }) => ({ id: p.id, name: p.name });
     if (opts.coreErasure) {
-      const owned = await coreErasurePlan(db, userId, plan);
+      const owned = plan as ErasureOwned[];
       const soleOwnerTeam = (p: ErasureOwned) => p.mapped && !p.personal && !p.otherOwner;
       return {
         blockedWorkspaces: owned.filter((p) => soleOwnerTeam(p) && p.others).map(ref),
@@ -190,6 +274,8 @@ export interface DeleteAccountOptions {
    * (coreErasurePlan).
    */
   coreErasure?: boolean;
+  /** With `coreErasure`: what the erasure decided for each workspace it may delete or keeps (keepWhatOthersUse). */
+  erasure?: ErasureRule;
   /**
    * Runs inside the deletion's transaction, after the account is deleted and before its files are decided (the
    * erasure task marks itself erased in the same commit). Whatever it deletes (the core erasure: personal workspaces
@@ -256,8 +342,13 @@ export async function deleteAccountWith(db: Db, userId: string, opts: DeleteAcco
   return deleteAccountIn(db, userId, opts);
 }
 
+/** Test seam: runs between the full check (d) made before a deletion's transaction and that transaction. */
+export const accountDeletionHooks: { beforeTransaction?: () => void | Promise<void> } = {};
+
 /** The planned new owner was no longer a member at the handover (they left or deleted their own account meanwhile). */
 class HeirGone extends Error {}
+/** A workspace to delete that the full check before the transaction did not look at: planned again. */
+class PlanChanged extends HeirGone {}
 /** How often a deletion is planned afresh when the plan stopped being true under it, before it gives up. */
 const PLAN_ATTEMPTS = 3;
 
@@ -277,8 +368,9 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   const coreWrites = coreWritesActive();
   let ownerless: string[] = [];
   let unmanaged: string[] = []; // notebooks that stay for other people with nobody who can manage them
+  let keptForOthers: { id: string; reason: OthersReason }[] = []; // workspaces that stay for what other people have in them
 
-  const attempt = () => inTx(db, async (tx) => {
+  const attempt = (before?: Map<string, OthersReason | null>) => inTx(db, async (tx) => {
     // A fresh start for every attempt: the one before was rolled back.
     Object.assign(counts, { workspaces_deleted: 0, notebooks_deleted: 0, pages_deleted: 0, tasks_deleted: 0, files_deleted: 0 });
     for (const s of [memberWorkspaces, treeWorkspaces, newOwners]) s.clear();
@@ -297,6 +389,10 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
       const blocked = await coreBlockedWorkspaces(tx, userId, plan);
       if (blocked.length) throw coreBlockedError(blocked);
     }
+    // Check (d): a workspace other people have a share or work in stays, with everything in it (keepWhatOthersUse).
+    const checked = await keepWhatOthersUse(tx, userId, plan, opts.coreErasure ? opts.erasure : undefined, before);
+    plan = checked.plan;
+    keptForOthers = checked.kept;
     const doomed = plan.filter((p) => p.outcome === 'delete').map((p) => p.id);
     ownerless = plan.filter((p) => p.ownerless).map((p) => p.id);
 
@@ -306,7 +402,7 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     // 1. Private notebooks the user created that nobody else can open, and the pages in them (and the pages of
     //    workspaces that go). A private notebook someone else can open stays for them (repo.privateNotebookPlan).
     const nbs = await repo.privateNotebookPlan(tx, userId);
-    const nbIds = nbs.filter((n) => !n.kept).map((n) => n.id);
+    const nbIds = nbs.filter((n) => !n.kept && !checked.ids.has(n.workspaceId)).map((n) => n.id);
     const kept = nbs.filter((n) => n.kept);
     // "Someone else can open it" means someone else is in its workspace, and such a workspace is never deleted. If the
     // two plans ever disagree, stop before anything other people use is lost.
@@ -438,7 +534,10 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   });
   for (let n = 1; ; n++) {
     try {
-      await attempt();
+      // The core's erasure brings its own full answer (opts.erasure); every other deletion asks before each attempt.
+      const before = opts.coreErasure && opts.erasure ? undefined : await othersBefore(db, userId, !!opts.coreErasure);
+      await accountDeletionHooks.beforeTransaction?.();
+      await attempt(before);
       break;
     } catch (err) {
       if (!(err instanceof HeirGone)) throw err;
@@ -473,6 +572,8 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   if (newOwners.size) publish({ type: 'workspaces' }, { userIds: [...newOwners] });
   // Kept with only viewers in it: nobody can manage it until the operator assigns an owner (id only, no names).
   for (const id of ownerless) log.warn('account deletion left a workspace without an owner', { workspaceId: id });
+  // Kept for what other people have in it, with nobody in it now: the operator decides (ids only, nobody's name).
+  for (const k of keptForOthers) alert('account_deletion_workspace_kept', { workspaceId: k.id, reason: k.reason });
   // Left to people who can only read it, or to a group: an owner or admin of the workspace can take it over.
   for (const id of unmanaged) log.warn('account deletion left a notebook without a manager', { notebookId: id });
   return counts;
