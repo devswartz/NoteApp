@@ -76,6 +76,14 @@ stored, erased or confirmed, and the core's deletion stayed open.
    or says the org is still open, is looked at again after 1 to 60 minutes (as long as it has waited so far, and no
    later than the end of the 24 hours), with `attempts` unchanged and `last_error` beginning with `waiting:`. It
    raises one alert, `core_deletion_waiting`, when the wait begins, and never `core_deletion_retrying`.
+   The alert and `last_error` say why, so that a fault does not look like the expected wait: how many orgs the core
+   says are **not closed** (with the status it gave), and how many got **no usable answer** (with what came instead:
+   the HTTP status, `unusable` for a 200 that is another org's or not an org, `error` for no response). A 403 on the
+   org read also raises `core_deletion_scope_missing` (path `/orgs`), once per waiting task. A waiting task past
+   `erase_by` raises `core_deletion_overdue` on every look, as a failed attempt does. A real failure during the
+   erase still counts as a failed attempt (`attempts` up, `last_error` beginning with `erase:`); the wait that
+   follows it does not raise `core_deletion_waiting` a second time. That memory is `last_error` plus the running
+   process, so a restart right after such a failure says it once more.
 
 The lifecycle token may only call `GET /v1/deletions` and the confirm (`assertLifecycleRequest`); the directory token's
 write guard (only `POST /v1/orgs`) is unchanged.
@@ -141,7 +149,12 @@ its own "personal and closed" read. If the reads of one attempt took longer than
 answered slowly), all of them are made once more before anything is deleted; slow a second time, the attempt fails
 with nothing deleted and is retried.
 
-Known limits, accepted: a kept task whose deletion the core has cancelled or closed meanwhile keeps its daily alert
+Known limits, accepted: a core that answers every org read slowly (the reads of one attempt take more than 30
+seconds, twice) fails each attempt with "answered too slowly" and never reaches the 24-hour rule: the task stays
+open and alerts `core_deletion_retrying` from the fourth attempt, with nothing deleted. For a sub with several
+accounts the org reads are made once, before the first account is deleted, so an org re-opened at the core while the
+earlier accounts are being deleted (and whose event has not arrived here) is still deleted with the last one; for
+one account that window is milliseconds. A kept task whose deletion the core has cancelled or closed meanwhile keeps its daily alert
 until an operator decides on the kept workspace (no code for this now). Work whose author column is empty (the
 author's account was deleted) counts as someone else's where the column is emptied by an account's
 deletion: that only keeps more.

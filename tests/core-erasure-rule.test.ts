@@ -820,6 +820,99 @@ test('a waiting task: no attempt is counted, one alert (core_deletion_waiting), 
   assert.equal(kept, 1);
 });
 
+/** A held task whose org the core answers for with `answer` (null: the mock's own answer, closed). Runs the worker `runs` times. */
+async function waitsOn(name: string, answer: { status: number; body: unknown } | ((org: string) => { status: number; body: unknown }), runs = 3) {
+  const p = await personalOrg(name);
+  await closedInOrder(p);
+  core.directory.state.orgReads.set(p.org, typeof answer === 'function' ? answer(p.org) : answer);
+  const d = await held(p.sub, [p.org]);
+  delete process.env.CORE_ACCOUNT_ERASURE;
+  const e = await erasure();
+  let lines = '';
+  for (let i = 0; i < runs; i++) {
+    setTask(d.id, 'next_attempt_at = ?', past());
+    lines += (await logged(() => e.runDeletions())).lines;
+  }
+  return { p, d, e, lines, t: task(d.id)! };
+}
+const openAnswer = (org: string) => ({ status: 200, body: { id: org, kind: 'personal', name: 'x', status: 'active', version: 1 } });
+const alertLine = (lines: string, code: string, id: string) => lines.split('\n').filter((l) => l.includes(`"${code}"`) && l.includes(id));
+
+test('a waiting task says why: "not closed" with the status, or no usable answer with what came instead; a 403 raises core_deletion_scope_missing once', async () => {
+  const open = await waitsOn('Why: open', openAnswer);
+  assert.match(open.t.last_error ?? '', /^waiting: waiting for the core to report 1 personal org\(s\) closed: 1 not closed at the core \(status active\)$/);
+  const said = alertLine(open.lines, 'core_deletion_waiting', open.d.id);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /not closed at the core \(status active\)/);
+  assert.equal(count(open.lines, 'core_deletion_scope_missing'), 0);
+
+  const down = await waitsOn('Why: 503', { status: 503, body: { status: 503 } });
+  assert.match(down.t.last_error ?? '', /1 without a usable answer \(503\)$/);
+  assert.match(alertLine(down.lines, 'core_deletion_waiting', down.d.id)[0]!, /without a usable answer \(503\)/);
+  assert.equal(count(down.lines, 'core_deletion_scope_missing'), 0);
+
+  const other = await waitsOn('Why: another org', () => openAnswer(crypto.randomUUID()));
+  assert.match(other.t.last_error ?? '', /1 without a usable answer \(unusable\)$/);
+
+  const forbidden = await waitsOn('Why: 403', { status: 403, body: { type: 'about:blank', title: 'insufficient_scope', status: 403 } }, 5);
+  assert.match(forbidden.t.last_error ?? '', /1 without a usable answer \(403\)$/);
+  assert.equal(alertLine(forbidden.lines, 'core_deletion_waiting', forbidden.d.id).length, 1);
+  assert.equal(alertLine(forbidden.lines, 'core_deletion_scope_missing', forbidden.d.id).length, 1, 'once per waiting task, not on every look');
+  for (const w of [open, down, other, forbidden]) {
+    assert.deepEqual([w.t.status, w.t.attempts ?? 0], ['open', 0]);
+    assert.ok(exists(w.p.org) && userThere(w.p.u.user.id), 'nothing deleted while waiting');
+  }
+  // The 403 begins later in the wait: said then.
+  core.directory.state.orgReads.set(open.p.org, { status: 403, body: { status: 403 } });
+  setTask(open.d.id, 'next_attempt_at = ?', past());
+  const later = (await logged(() => open.e.runDeletions())).lines;
+  assert.equal(alertLine(later, 'core_deletion_scope_missing', open.d.id).length, 1);
+  assert.equal(alertLine(later, 'core_deletion_waiting', open.d.id).length, 0);
+});
+
+test('a waiting task past erase_by raises core_deletion_overdue on every look', async () => {
+  const w = await waitsOn('Overdue while waiting', openAnswer, 1);
+  assert.equal(alertLine(w.lines, 'core_deletion_overdue', w.d.id).length, 0, 'not before erase_by');
+  let overdue = 0;
+  for (let i = 0; i < 3; i++) {
+    setTask(w.d.id, 'erase_by = ?, next_attempt_at = ?', past(), past());
+    overdue += alertLine((await logged(() => w.e.runDeletions())).lines, 'core_deletion_overdue', w.d.id).length;
+  }
+  assert.equal(overdue, 3);
+  assert.deepEqual([task(w.d.id)!.status, task(w.d.id)!.attempts ?? 0], ['open', 0]);
+  assert.ok(exists(w.p.org));
+});
+
+test('a real failure during the erase counts as a failed attempt; the wait that follows it does not alert core_deletion_waiting again', async () => {
+  const w = await waitsOn('Fails in the wait', openAnswer, 2);
+  assert.equal(alertLine(w.lines, 'core_deletion_waiting', w.d.id).length, 1);
+  let lines = '';
+  const look = async () => {
+    setTask(w.d.id, 'next_attempt_at = ?', past());
+    lines += (await logged(() => w.e.runDeletions())).lines;
+  };
+  for (let round = 1; round <= 4; round++) {
+    // The core says closed, and the erase itself fails: a failed attempt.
+    core.directory.state.orgReads.delete(w.p.org);
+    w.e.erasureHooks.beforeErase = () => {
+      throw new Error('disk full');
+    };
+    await look();
+    const t = task(w.d.id)!;
+    assert.deepEqual([t.status, t.attempts], ['open', round]);
+    assert.match(t.last_error ?? '', /^erase: disk full/);
+    // Open again at the core: waiting, the count stays.
+    delete w.e.erasureHooks.beforeErase;
+    core.directory.state.orgReads.set(w.p.org, openAnswer(w.p.org));
+    await look();
+    assert.deepEqual([task(w.d.id)!.status, task(w.d.id)!.attempts], ['open', round]);
+    assert.match(task(w.d.id)!.last_error ?? '', /^waiting: /);
+  }
+  assert.equal(alertLine(lines, 'core_deletion_waiting', w.d.id).length, 0, 'said once, before the failures');
+  assert.equal(alertLine(lines, 'core_deletion_retrying', w.d.id).length, 1, 'the fourth failed attempt');
+  assert.ok(exists(w.p.org) && userThere(w.p.u.user.id));
+});
+
 // ── Between the decision and the deleting transaction ──
 
 /** `fn` runs once, between the erasure's decision and its deleting transaction. */

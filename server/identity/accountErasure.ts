@@ -34,7 +34,8 @@
 //     confirmed as normal. It is not a kept record of this person.
 //   - the core does not answer, or says the org is not closed: the whole task waits (nothing is deleted or confirmed)
 //     and is looked at again after 1 to 60 minutes, for 24 hours from when it was recorded (one alert,
-//     core_deletion_waiting; not counted as failed attempts). After that: unknown.
+//     core_deletion_waiting, which says "not closed" or "no usable answer" and with what; a 403 also raises
+//     core_deletion_scope_missing; not counted as failed attempts). After that: unknown.
 //   - unknown (nothing names an owner, the evidence conflicts, the core answers 404 or names no kind we know) or shared
 //     ((d) fails): the
 //     accounts and the sub's own rows are erased, the workspace is kept with a kept: entry on the task, and the task
@@ -183,7 +184,7 @@ async function handleTask(r: repo.DeletionRow): Promise<void> {
     try {
       await eraseTask(row);
     } catch (err) {
-      if (err instanceof NotYet) await waitLater(row, errText(err));
+      if (err instanceof NotYet) await waitLater(row, err);
       else await retryLater(row, `erase: ${errText(err)}`);
       return;
     }
@@ -211,7 +212,15 @@ export const erasureHooks: {
 } = {};
 
 /** The core has not said yet that a personal org is closed: nothing is deleted, the task is retried (WAIT_FOR_CORE_MS). */
-class NotYet extends Error {}
+class NotYet extends Error {
+  /** `noAnswer`: what the core gave instead of a usable answer, per kind ('403', '503', 'error', …). */
+  constructor(
+    message: string,
+    readonly noAnswer: string[] = [],
+  ) {
+    super(message);
+  }
+}
 
 interface Decided {
   userIds: string[];
@@ -291,6 +300,10 @@ async function decide(id: string, sub: string): Promise<Decided> {
   // if they are slow again, the attempt ends with nothing deleted and is retried.
   type Answer = 'closed' | 'waiting' | 'unknown' | 'team';
   const answers = new Map<string, Answer>();
+  // Why an org waits: 'status <what the core said>' for an answer that is not "closed", else what came instead of an
+  // answer (the HTTP status, or 'error'). An operator must be able to tell the expected wait from a fault.
+  const notClosed = new Map<string, string>();
+  const noAnswer = new Map<string, string>();
   const fresh = erasureHooks.readsFreshMs ?? READS_FRESH_MS;
   for (let pass = 1; ask.length; pass++) {
     const began = Date.now();
@@ -298,9 +311,12 @@ async function decide(id: string, sub: string): Promise<Decided> {
       let g: Awaited<ReturnType<typeof recheckOrg>> | null = null;
       try {
         g = await recheckOrg(e.org_id, { key: true });
-      } catch {
-        /* no answer: waiting */
+        noAnswer.delete(e.org_id);
+      } catch (err) {
+        noAnswer.set(e.org_id, err instanceof CoreError && err.status && err.status !== 200 ? String(err.status) : err instanceof CoreError && err.status === 200 ? 'unusable' : 'error');
       }
+      notClosed.delete(e.org_id);
+      if (g?.found && g.kind === 'personal' && g.status !== 'closed') notClosed.set(e.org_id, g.status ?? 'none');
       await erasureHooks.afterOrgRead?.(e.org_id, pass);
       if (!g) answers.set(e.org_id, 'waiting');
       else if (!g.found) answers.set(e.org_id, 'unknown'); // 404 never means closed
@@ -360,7 +376,15 @@ async function decide(id: string, sub: string): Promise<Decided> {
     }
     if (drop.length) await repo.swapEntries(db, id, drop, []);
     await repo.addEntries(db, id, add);
-    if (wait) throw new NotYet(`waiting for the core to report ${waiting.length} personal org(s) closed`);
+    if (wait) {
+      const uniq = (m: Map<string, string>) => [...new Set(waiting.flatMap((o) => (m.has(o) ? [m.get(o)!] : [])))].sort();
+      const open = waiting.filter((o) => notClosed.has(o)).length;
+      const parts = [
+        ...(open ? [`${open} not closed at the core (status ${uniq(notClosed).join(', ')})`] : []),
+        ...(waiting.length - open ? [`${waiting.length - open} without a usable answer (${uniq(noAnswer).join(', ')})`] : []),
+      ];
+      throw new NotYet(`waiting for the core to report ${waiting.length} personal org(s) closed: ${parts.join('; ')}`, uniq(noAnswer));
+    }
     const facts = repo.taskFacts(await repo.deletion(db, id));
     const rule: ErasureRule = { deletable: new Map(), kept: new Set(), mine: p.userIds };
     const orgs: repo.OwnershipEvidence[] = [];
@@ -577,20 +601,35 @@ async function retryLater(row: repo.DeletionRow, error: string): Promise<void> {
 /**
  * The task waits for the core to report a personal org closed (NotYet). That is an expected state, not a failed
  * attempt: `attempts` is not counted up and core_deletion_retrying is not raised. The next look comes after as long as
- * the task has waited so far (1 to 60 minutes), and no later than the end of the wait. One alert per waiting task
- * (core_deletion_waiting), remembered in last_error.
+ * the task has waited so far (1 to 60 minutes), and no later than the end of the wait.
+ *
+ * One core_deletion_waiting per waiting task. It and last_error say whether the core answered "not closed" (with the
+ * status) or gave no usable answer (with what came instead), so a fault at the core or in our key does not look like
+ * the expected wait. A 403 also raises core_deletion_scope_missing, once per task. Past erase_by, every look raises
+ * core_deletion_overdue, as a failed attempt does. What was already said is remembered in last_error and, because a
+ * real failure in between overwrites that, in this process (`told`): a restart after such a failure says it once more.
  */
-async function waitLater(row: repo.DeletionRow, why: string): Promise<void> {
+async function waitLater(row: repo.DeletionRow, why: NotYet): Promise<void> {
   const received = Date.parse(row.received_at);
   const until = received + WAIT_FOR_CORE_MS;
   const mins = Math.min(MAX_BACKOFF_MIN, Math.max(1, Math.floor((Date.now() - received) / 60_000)));
   const next = new Date(Math.max(Date.now() + 1000, Math.min(Date.now() + mins * 60_000, until))).toISOString();
-  const first = !(row.last_error ?? '').startsWith(WAITING);
-  await withSystemScope(SCOPE, (db) => repo.retryDeletion(db, row.deletion_id, row.attempts ?? 0, next, `${WAITING}: ${why}`));
-  log.info('core account deletion waits for the core', { deletionId: row.deletion_id, next });
-  if (first) alert('core_deletion_waiting', { deletionId: row.deletion_id, since: row.received_at, until: new Date(until).toISOString(), eraseBy: row.erase_by });
+  const before = row.last_error ?? '';
+  const text = `${WAITING}: ${errText(why)}`;
+  const first = !before.startsWith(WAITING) && !told.has(row.deletion_id);
+  const forbidden = why.noAnswer.includes('403');
+  const firstForbidden = forbidden && !(before.startsWith(WAITING) && /\b403\b/.test(before)) && !told.has(`${row.deletion_id}:403`);
+  await withSystemScope(SCOPE, (db) => repo.retryDeletion(db, row.deletion_id, row.attempts ?? 0, next, text));
+  log.info('core account deletion waits for the core', { deletionId: row.deletion_id, next, why: errText(why) });
+  if (first) alert('core_deletion_waiting', { deletionId: row.deletion_id, since: row.received_at, until: new Date(until).toISOString(), eraseBy: row.erase_by, why: errText(why) });
+  if (firstForbidden) alert('core_deletion_scope_missing', { deletionId: row.deletion_id, path: '/orgs' });
+  told.add(row.deletion_id);
+  if (forbidden) told.add(`${row.deletion_id}:403`);
+  if (row.erase_by && Date.parse(row.erase_by) <= Date.now()) alert('core_deletion_overdue', { deletionId: row.deletion_id, status: row.status, eraseBy: row.erase_by });
 }
 const WAITING = 'waiting';
+/** Waiting tasks this process has alerted about (deletion id, and deletion id + ':403'). */
+const told = new Set<string>();
 
 // ── The safety net: GET /v1/deletions?status=open ──
 
