@@ -89,13 +89,19 @@ Never candidates, whatever links to them:
 
 "Delete forever" (`purgeItem`), inside the purge transaction (`detachPagesTasks`), in this order:
 
-1. (before) collect the candidates;
+0. claim the Trash entry (a no-op `UPDATE ... WHERE id = ? AND trash_id = id AND deleted_at IS NOT NULL`, the first
+   statement of the transaction; a section purge then locks its sections and their pages). An entry that was restored
+   meanwhile is not claimed: nothing of it is changed, **no candidate is collected and no file is looked at**;
+   "Delete forever" answers 404, "Empty Trash" and the daily job skip it. A restore claims the same way, so a restore
+   and a purge of one entry never both go on;
+1. (before) collect the candidates, from the pages read after the claim and the locks;
 2. the steps that existed: tasks, search index, `UPDATE files SET workspace_id = NULL`, delete the page / section /
    notebook. The cascades remove the deleted pages' own versions, comments and shares, and set `files.page_id` to
    NULL, so what is left in the database is exactly "everything else";
 3. `deleteUnreferenced`, in a savepoint:
    1. keep only candidates that are still page-less (nothing attached them elsewhere meanwhile);
-   2. read the **open rooms first** (all except the deleted pages' own), **then the database** (§4, §5);
+   2. read the **open rooms first** (all except the deleted pages' own), **then the database**, then the open rooms
+      **a second time** (§4, §5);
    3. `DELETE FROM files` for the candidates nobody references (`... AND page_id IS NULL`);
 4. mark what was kept (`detached_at`).
 
@@ -181,6 +187,14 @@ open in a browser does not keep its files".
   after its table was read is missed: the same case as a paste right after the deletion. Not closed (§8).
 - **Restore before deletion:** a restored page is not in the Trash, so it cannot be purged; its files are untouched.
   A restore that commits while a purge of another page runs is simply "another page".
+- **Restore during the deletion of the same entry** (Postgres, two sessions; or between the entries of "Empty Trash"
+  and the daily job): the claim (§3, step 0) decides. The side that claims first goes on; the other waits for the row,
+  finds it no longer a Trash entry and changes nothing. A restored entry's files are never candidates, with either
+  setting. Tests: `tests/trash-restore-race.test.ts`, `tests/trash-restore-race-pg.test.ts` (two real Postgres
+  sessions), and "RESTORE" in `tests/trash-expiry-files.test.ts`.
+- **A paste while the tables are read:** a link pasted into an open page after the first room read and saved after
+  that page's row was read is caught by the second room read, as long as the room is still open then. Still missed:
+  the same paste when its room also closes before the second read (§8).
 - **Two pages sharing a file**, deleted one after the other in either order: the file survives the first deletion
   (and is marked) and goes with the second. At the same moment on Postgres: either the same result, or both
   transactions still see the other page and the file is kept for good (an orphan: the safe side). Never half gone.
@@ -264,7 +278,8 @@ Could remove a file that is still wanted:
 
 - A reference outside this database: a URL copied to another site or app, a browser clipboard, an offline device that
   pastes or syncs later, an editor's undo of a removed picture that no saved version holds. The picture is then broken.
-- The Postgres window in §5 (a paste that arrives after the room read and is saved after the table read).
+- The Postgres window in §5, narrowed by the second room read: a paste that arrives after the first room read, is
+  saved after its table was read, and whose room closes before the second room read.
 - A file URL typed as plain text in an **older saved version** of another page, split over several edits: the version
   is searched as bytes and a split id is not found. Current content is safe (`pages.text`); pictures and attachments
   are attribute values and are never split.
