@@ -337,6 +337,13 @@ delete route (rows cascade; uploads and template files removed) and records a te
      row. A live account that is still tied to an owner of the org in the mirror
      wins over the mark: kept, with the alert.
 
+   **Kept by the erasure.** A personal org whose workspace an `account.deleted` task kept and is not confirmed for
+   (a `kept:` entry on the task, `shared` or `unknown`; [core-account-erasure.md](core-account-erasure.md) "A task
+   that keeps a workspace") is left alone by this job as long as that entry exists, whatever the job itself would
+   find: counter `keptByErasure`, alert `closed_personal_org_kept_by_erasure`. The erasure asked its question before
+   the owner's account was deleted and could see what this job no longer can (work that now names the "Deleted
+   user" stand-in, an owner nothing names).
+
    Anything else is not evidence, and **an unknown owner means kept**: no owner row and no mark, a deleted creator
    (the "Deleted user" stand-in), a mapping row of kind `team` for an org the core calls personal. In particular:
    - an account deleted only in Notivelo, with no `account.deleted` from the core, never sets the mark (the person
@@ -410,6 +417,37 @@ delete route (rows cascade; uploads and template files removed) and records a te
    - False keeps are accepted: a notebook made by an administrator or an import in the owner's workspace names
      that account and keeps the workspace while the account exists.
 
+   **Writing without being a member.** The question's sources of work are author columns, so work is seen however
+   it got in. What matters is where only members and shares are looked at: inside the deleting transaction of an
+   account erasure or a local account deletion, which follows the full question of the same attempt by
+   milliseconds. Ways to save work with neither a `workspace_members` row nor a share row of one's own, from the
+   code:
+   - Public page links are read-only. Notebook grants exist for a user, a team or the workspace; a team's members
+     must be members of the workspace, and a grant alone gives a non-member nothing. There is no group or role that
+     reaches a workspace from outside.
+   - The AI connector (`/mcp`) and the task API act as the signed-in user and pass the same
+     checks; the suite gateway has no path into Notes content. No webhook or mail brings content in. Instance
+     admin routes write no content.
+   - **Imports (OneNote, Evernote)** check membership when they start and then write for up to 30 or 60 minutes.
+     Someone removed meanwhile keeps writing. What they wrote names them (`notebooks.created_by`,
+     `pages.created_by`), so the full question sees it; and each notebook they made gives them a `notebook_grants`
+     row that leaving does not remove, which the look for shares inside the transaction sees too.
+   - **An open page connection** is closed when membership or a share ends; on the paths that remove a member row
+     without that signal (the authority cutover) it can accept edits for up to about 30 seconds more, and edits
+     accepted before the close are saved a few seconds after it. They name the person (`pages.updated_by`, then
+     the version), so the full question sees them once saved.
+   - A request that passed its access check just before the person was removed can still commit.
+   - Rows can come to name someone who is not in the workspace without that person writing: a version made later
+     copies the page's last editor; a notebook moved in from another workspace brings its authors. The full
+     question counts them, which can only keep more.
+
+   So what the transaction's shorter look can miss is a write by someone removed moments before (a running
+   import that has not made a notebook yet, a page connection in its last seconds, a request already under way)
+   that is saved in the milliseconds between the full question and the transaction of the same attempt. Closing
+   that would need the full question inside the transaction (it reads tables of the whole instance while the
+   transaction holds its locks) or a lock that the ordinary write paths would have to take as well. The closed-org
+   job asks the full question inside its transaction and has only the gap described under "Limits" above.
+
    None of this applies to a **team** org: a closed team org is deleted when due, whoever is in it.
 4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due (and, for a
    personal org, the evidence and the question about other people again: evidence that went away since step 3, or
@@ -421,7 +459,7 @@ core answers `closed` for both. Protection against that case is the core's own f
 
 **Kept orgs.** Orgs whose 30 days have passed and whose content stays are counted on every run and shown to an
 instance admin at `GET /admin/workspace-authority` → `closedOrgRetention.lastRun` (counts only, no ids):
-`keptHeld`, `keptNotVisible` (404), `keptPersonal` (no evidence), `keptShared` (a personal org with other people in its workspace), `keptStaleVersion`, `keptCoreUnavailable`, with
+`keptHeld`, `keptNotVisible` (404), `keptPersonal` (no evidence), `keptShared` (a personal org with other people in its workspace), `keptByErasure` (a personal org kept by an account erasure that is not confirmed), `keptStaleVersion`, `keptCoreUnavailable`, with
 `notClosedAtCore`, `waiting`, `changedMeanwhile`, `clocksStarted`, `clockFailed`, `deleted`, `failed`. Each run that
 kept something logs one summary line: at `warn` (`closed org retention: content kept past its 30 days, needs a
 look`) when something was kept for a 404, for missing personal evidence, for other people in a personal workspace or for

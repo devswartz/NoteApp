@@ -145,8 +145,8 @@ async function applyEvent(r: repo.InboxRow): Promise<'applied' | 'ignored'> {
     }
     case 'membership.removed': {
       if (!org) return 'ignored';
-      // At once, no fetch. `true`: the core said so itself (a never-mirrored pair of a personal org is stored as its owner).
-      await endNow(subject, org, versionOf(data, 'membership_version'), true);
+      // At once, no fetch. The reason (removed, app_disabled, …) changes nothing: access ends, content stays.
+      await endNow(subject, org, versionOf(data, 'membership_version'), { role: data.org_role });
       return 'applied';
     }
     case 'org.updated': {

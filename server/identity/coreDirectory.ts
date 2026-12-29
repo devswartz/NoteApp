@@ -113,8 +113,8 @@ export async function fetchOrg(orgId: string): Promise<CoreOrg | null> {
  */
 export const ORG_STATUSES = ['active', 'suspended', 'closing', 'closed'] as const;
 export type OrgRecheck = { found: false } | { found: true; status: string | null; closedAt: string | null; org: CoreOrg };
-export async function recheckOrg(orgId: string): Promise<OrgRecheck> {
-  const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`);
+export async function recheckOrg(orgId: string, opts: { key?: boolean } = {}): Promise<OrgRecheck> {
+  const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`, { key: opts.key });
   if (r.status === 404) return { found: false };
   if (r.status !== 200 || !r.body || typeof r.body !== 'object') throw new CoreError(`core /orgs returned ${r.status}`, r.status, r.body);
   const body = r.body as Record<string, unknown>;
@@ -178,7 +178,11 @@ export async function fetchDeltaPage(token: string, cursor: string | null, limit
     const org = str(c.org);
     const sub = str(c.sub);
     if (!org || !sub) return [];
-    return [{ org, sub, status: str(c.status) ?? 'active', org_role: str(c.org_role) ?? 'guest', membership_version: num(c.membership_version), reason: str(c.reason), display_name: str(c.display_name) }];
+    const status = str(c.status) ?? 'active';
+    // No role on a live entry: the least one. On an ended entry (those ended by an account erasure carry none):
+    // unknown, never guest; orgSync endedRole decides what the mirror records.
+    const role = str(c.org_role) ?? (status === 'active' || status === 'suspended' ? 'guest' : 'unknown');
+    return [{ org, sub, status, org_role: role, membership_version: num(c.membership_version), reason: str(c.reason), display_name: str(c.display_name) }];
   });
   const orgs = (Array.isArray(b.orgs) ? (b.orgs as Record<string, unknown>[]) : []).flatMap((o) => {
     const id = str(o.id);

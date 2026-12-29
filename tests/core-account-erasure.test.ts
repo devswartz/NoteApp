@@ -66,6 +66,10 @@ async function until(fn: () => boolean, ms = 8000) {
   }
 }
 const ts = () => new Date().toISOString();
+/** The core's own answer for a personal org (GET /v1/orgs/{id}): closed. The erasure asks before it deletes its workspace. */
+const closedAtCore = (org: string) => core.directory.upsertOrg({ id: org, name: 'Personal', kind: 'personal', status: 'closed' });
+/** The task's kept: entries: workspaces the erasure keeps, and why the task is not confirmed. */
+const keptOf = (id: string) => (JSON.parse((db.prepare('SELECT org_ids FROM core_account_deletions WHERE deletion_id = ?').get(id) as { org_ids: string | null } | undefined)?.org_ids ?? '[]') as string[]).filter((e) => e.startsWith('kept:'));
 
 /** A Notivelo account linked to a fresh core sub. */
 async function linked(name: string): Promise<{ u: TestUser; sub: string }> {
@@ -97,6 +101,7 @@ test('account.deleted: the account and everything about the sub is erased, then 
   db.prepare("INSERT INTO core_webhook_events (id, type, received_at, subject, status, attempts) VALUES (?, 'membership.added', ?, ?, 'applied', 1)").run(`evt_${crypto.randomUUID()}`, ts(), sub);
   db.prepare("INSERT INTO core_webhook_events (id, type, received_at, org_id, subject, status, attempts) VALUES (?, 'entitlement.changed', ?, ?, ?, 'applied', 1)").run(`evt_${crypto.randomUUID()}`, ts(), PERSONAL, PERSONAL);
 
+  closedAtCore(PERSONAL); // the mirror names Erin as its owner, and the core says it is closed
   const d = core.addDeletion(sub, { former_member_ids: { [TEAM]: crypto.randomUUID() } });
   const ev = core.deletionEvent(d);
   assert.equal(await send(ev), 202, 'received');
@@ -176,6 +181,7 @@ async function withPersonalAndSoloTeam(name: string) {
 /** What the core does first for an account deletion (org.closed for the personal org, membership.removed for both). */
 function coreClosedPersonalOrg(sub: string, userId: string, personal: string, personalWs: string, team: string, teamWs: string) {
   db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(ts(), personal);
+  closedAtCore(personal);
   db.prepare('DELETE FROM core_memberships WHERE sub = ? AND org_id IN (?, ?)').run(sub, personal, team);
   db.prepare('DELETE FROM workspace_members WHERE user_id = ? AND workspace_id IN (?, ?)').run(userId, personalWs, teamWs);
   assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', personalWs), 0, 'the personal workspace has no member left');
@@ -268,9 +274,11 @@ test('core order: a file of the closed personal workspace that a page in another
   assert.equal(body.counts.files_deleted, 1, `only the file that went is counted: ${JSON.stringify(body.counts)}`);
 });
 
-test('core order without former_member_ids (redacted or poll): the personal workspace is still found through its creator', async () => {
+test('core order without former_member_ids (redacted or poll): the personal workspace is found through the owner\'s ended row in the mirror', async () => {
   const { u, sub, PERSONAL, TEAM, team, content } = await withPersonalAndSoloTeam('Pia');
   coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+  // membership.removed ends the mirror's row, it does not delete it: the role it had is still on it.
+  db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, 'personal', 'x', 'ended', 'owner', '[]', 2, ?)").run(sub, PERSONAL, ts());
   const d = core.addDeletion(sub, { former_member_ids: {} });
   assert.equal(await send(core.deletionEvent(d)), 202);
   await until(() => task(d.id)?.status === 'confirmed');
@@ -281,8 +289,24 @@ test('core order without former_member_ids (redacted or poll): the personal work
   assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', team), 1);
 });
 
+test('core order without former_member_ids and without a mirror row: the creator of the workspace alone does not show whose it is; the account goes, the workspace is kept and the task is not confirmed', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Pia the second');
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+  const d = core.addDeletion(sub, { former_member_ids: {} });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'erased');
+  assert.deepEqual(keptOf(d.id), [`kept:unknown:${PERSONAL}`]);
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', u.user.id), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 1);
+  await (await erasure()).runDeletions();
+  assert.equal(confirmsFor(d.id).length, 0, 'not confirmed while a workspace is kept');
+  core.lifecycle.deletions.get(d.id)!.status = 'cancelled'; // an operator waived it at the core: later tests' lists do not show it
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(d.id);
+});
+
 test('account.deleted first, org.closed after: the personal workspace is erased once, the late org.closed is a no-op', async () => {
   const { u, sub, PERSONAL, TEAM, team, content } = await withPersonalAndSoloTeam('Quinn');
+  closedAtCore(PERSONAL); // closed at the core already; only its org.closed event is late
   const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
   assert.equal(await send(core.deletionEvent(d)), 202);
   await until(() => task(d.id)?.status === 'confirmed');
@@ -318,6 +342,9 @@ test('a resumed erasure still finds the closed personal workspace (org ids recor
   await withSystemScope('test', async (h) => {
     await repo.insertDeletion(h, { id: d.id, sub, deletedAt: d.deleted_at, eraseBy: d.erase_by, source: 'webhook' }, ts());
     await repo.addOrgIds(h, d.id, (await repo.personalOrgsOf(h, sub, [u.user.id])).map((o) => o.org_id));
+    // What that run decided, written before it deleted anything: the sub's own, and nobody else in it.
+    await repo.addOwnedOrgIds(h, d.id, [PERSONAL]);
+    await repo.addEntries(h, d.id, [repo.clearEntry(PERSONAL)]);
   });
   const { deleteAccount } = await import('../server/accounts.ts');
   assert.equal(await deleteAccount(u.user.id), true);
@@ -448,7 +475,8 @@ test('webhook validation and the lifecycle token guard', async () => {
   const { formerMemberOrgIds, deletionNotice } = await erasure();
   const org = crypto.randomUUID();
   const former = crypto.randomUUID();
-  assert.deepEqual(formerMemberOrgIds({ [org]: former, 'bad key!': 'x' }), [org]);
+  assert.deepEqual(formerMemberOrgIds({ [org]: former }), [org]);
+  assert.deepEqual(formerMemberOrgIds({ [org]: former, 'bad key!': 'x' }), [], 'a malformed map counts as no map');
   assert.deepEqual(formerMemberOrgIds(null), []);
   assert.deepEqual(formerMemberOrgIds([org]), []);
   assert.ok(!JSON.stringify(deletionNotice('del_1', crypto.randomUUID(), null, null, { [org]: former })).includes(former));
@@ -476,6 +504,7 @@ test('core order with other people in a team workspace: their content stays whol
   assert.equal((await app.call('POST', `/workspaces/${team}/tasks`, uma.token, { title: 'hers' })).status, 200);
   db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, 'Tess', ?, 'personal', 'active', 'auto')").run(PERSONAL, tess.wsId, ts());
   db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, 'Team T', ?, 'team', 'active', 'created')").run(TEAM, team, ts());
+  closedAtCore(PERSONAL); // by the time account.deleted arrives the core has closed the personal org
   for (const [org, kind] of [[PERSONAL, 'personal'], [TEAM, 'team']])
     db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, ?, 'x', 'active', 'owner', '[]', 1, ?)").run(sub, org, kind, ts());
   const pagesIn = (nb: string) => n('SELECT COUNT(*) AS n FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ?', nb);

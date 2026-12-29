@@ -440,7 +440,18 @@ async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
   return 'done';
 }
 
-oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
+// The body limit of this route only: 256 KB. An account.deleted carries a map with a key for every org the account was
+// ever in (about 77 bytes each, no cap at the core), so this holds about 3,300 of them; a larger one is refused with
+// 413 and the deletion is picked up from the core's list instead (accountErasure.ts pollDeletions). A refusal is
+// logged with its sizes only: nothing of the body was read.
+const coreWebhookBody: express.RequestHandler = (req, res, next) =>
+  express.raw({ type: '*/*', limit: '256kb' })(req, res, (err?: unknown) => {
+    const e = err as { type?: string; length?: number; limit?: number } | undefined;
+    if (e?.type === 'entity.too.large') log.warn('core webhook refused: body too large', { bytes: e.length ?? null, limit: e.limit ?? null });
+    next(err);
+  });
+
+oidcRoutes.post('/core/webhooks', requireHonoured, coreWebhookBody, async (req, res) => {
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   // Secrets: the files (CORE_WEBHOOK_SECRET_FILE, .next, _previous) and the legacy CORE_WEBHOOK_SECRET (webhookInbox.ts).
   const secrets = webhookSecrets();
@@ -456,7 +467,7 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
   // deletion id), answered at once (2xx = received only), erased and confirmed by server/identity/accountErasure.ts.
   if (ev.type === 'account.deleted') {
     const data: Record<string, unknown> = ev.data && typeof ev.data === 'object' ? ev.data : {};
-    const n = deletionNotice(data.deletion_id, ev.subject, data.deleted_at, data.erase_by, data.former_member_ids);
+    const n = deletionNotice(data.deletion_id, ev.subject, data.deleted_at, data.erase_by, data.former_member_ids, data.personal_org_id);
     if (!n) return void res.status(400).json({ error: 'Invalid event: subject or deletion_id' });
     try {
       const r = await recordDeletion(n, 'webhook');

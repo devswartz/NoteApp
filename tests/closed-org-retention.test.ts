@@ -679,22 +679,33 @@ async function withGuest(name: string, mappedBy = 'personal_new', days = 40) {
   await closesPersonal(p, days);
   return { ...p, guest };
 }
-/** The same after account.deleted for the owner was carried out and confirmed: the task names nobody any more. */
-async function leftByErasure(name: string, mappedBy = 'personal_new', days = 40) {
+const keptBy = (id: string) => {
+  const r = db.prepare('SELECT org_ids FROM core_account_deletions WHERE deletion_id = ?').get(id) as { org_ids: string | null } | undefined;
+  return (JSON.parse(r?.org_ids ?? '[]') as string[]).filter((e) => e.startsWith('kept:'));
+};
+/**
+ * The same after account.deleted for the owner was carried out: the account is gone, the workspace is kept for the
+ * guest, and the task holds a kept: entry and is NOT confirmed (docs/design/core-account-erasure.md).
+ * `confirmedBefore` (the default) then rewrites the task as a server before the kept: entries left it: confirmed, naming
+ * nobody. Such rows exist, and for them the mark and the checks of the retention job are all there is.
+ */
+async function leftByErasure(name: string, mappedBy = 'personal_new', days = 40, confirmedBefore = true) {
   const p = await withGuest(name, mappedBy, days);
   const id = await sendDeletion(p.sub, [p.org]);
-  await until(() => taskStatus(id) === 'confirmed');
+  await until(() => taskStatus(id) === 'erased');
   assert.ok(exists(p.org), 'the erasure leaves a workspace someone else is in');
   assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', p.u.user.id), 0, 'the owner\'s account is gone');
-  assert.equal(n('SELECT COUNT(*) AS n FROM core_account_deletions WHERE deletion_id = ? AND sub IS NULL AND org_ids IS NULL', id), 1, 'the confirmed task names no person and no org');
-  assert.equal(n('SELECT COUNT(*) AS n FROM core_memberships WHERE sub = ?', p.sub), 0, 'and the mirror holds nothing of the owner');
-  return p;
+  assert.deepEqual(keptBy(id), [`kept:shared:${p.org}`], 'the task holds the workspace it kept');
+  assert.equal(core.lifecycle.confirms.filter((c) => c.id === id).length, 0, 'and is not confirmed at the core');
+  assert.equal(n('SELECT COUNT(*) AS n FROM core_memberships WHERE sub = ?', p.sub), 0, 'the mirror holds nothing of the owner');
+  if (confirmedBefore) db.prepare("UPDATE core_account_deletions SET status = 'confirmed', confirmed_at = ?, sub = NULL, org_ids = NULL, next_attempt_at = NULL WHERE deletion_id = ?").run(ts(), id);
+  return { ...p, deletionId: id };
 }
 const MARK = 'personal_erased';
 /** The guest leaves the workspace (they made nothing in it): from then on it is the erased owner's alone. */
 const leaves = (p: { org: string; guest: TestUser }) => db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(p.org, p.guest.user.id);
 
-test('personal org the erasure kept (a guest is in it): marked in the erasure, kept while the guest is in it, deleted when due once it is the owner\'s alone', async () => {
+test('personal org an earlier erasure kept and confirmed (a guest is in it): marked in the erasure, kept while the guest is in it, deleted when due once it is the owner\'s alone', async () => {
   const p = await leftByErasure('Owner erased', 'personal_new', 10);
   assert.equal(mapping(p.org)?.mapped_by, MARK, 'the erasure left its mark on the mapping: a fixed word, no id of the person');
   const r = db.prepare('SELECT * FROM org_workspaces WHERE org_id = ?').get(p.org) as Record<string, unknown>;
@@ -719,6 +730,30 @@ test('personal org the erasure kept (a guest is in it): marked in the erasure, k
   assert.deepEqual(await retention(Date.now() + 21 * DAY), [p.org], 'the owner\'s alone now: it goes, with the task long confirmed');
   assert.ok(!exists(p.org));
   assert.equal(n('SELECT COUNT(*) AS n FROM core_ignored_orgs WHERE org_id = ?', p.org), 0);
+});
+
+test('personal org the erasure kept, its task unconfirmed: the job leaves it, also when due and the guest has left; it goes once no task holds it', async () => {
+  const p = await leftByErasure('Kept by the task', 'personal_new', 10, false);
+  assert.equal(mapping(p.org)?.mapped_by, MARK);
+  assert.deepEqual(await retention(Date.now() + 19 * DAY), [], '29 days: not yet');
+  assert.equal((await lastRun()).lastRun.keptByErasure, 0, 'not due is not "kept"');
+  const run = await logged(() => retention(Date.now() + 21 * DAY));
+  assert.deepEqual(run.out, []);
+  assert.match(run.lines, /closed_personal_org_kept_by_erasure/);
+  assert.ok(!run.lines.includes(p.guest.user.id) && !run.lines.includes(p.sub), 'the alert names no person');
+  const counts = async () => (({ keptByErasure, keptShared, keptPersonal }) => ({ keptByErasure, keptShared, keptPersonal }))((await lastRun()).lastRun);
+  assert.deepEqual(await counts(), { keptByErasure: 1, keptShared: 0, keptPersonal: 0 });
+  assert.doesNotMatch((await logged(() => retention(Date.now() + 21 * DAY))).lines, /closed_personal_org_kept_by_erasure/, 'alerted at most once a day');
+  // The guest leaves: the automatic step for "nobody else is left" is off. The entry stays, and so does the workspace.
+  leaves(p);
+  assert.deepEqual(await retention(Date.now() + 400 * DAY), [], 'still held by the task');
+  assert.ok(exists(p.org));
+  assert.deepEqual(await counts(), { keptByErasure: 1, keptShared: 0, keptPersonal: 0 });
+  assert.deepEqual(keptBy(p.deletionId), [`kept:shared:${p.org}`], 'the entry is not dropped on its own');
+  assert.equal(taskStatus(p.deletionId), 'erased');
+  // A task that is closed or confirmed holds nothing; here the entry is taken off by hand.
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(p.deletionId);
+  assert.deepEqual(await retention(Date.now() + 21 * DAY), [p.org]);
 });
 
 test('personal org the erasure kept, mapping not made by Notivelo (imported): the mirror named the erased owner, marked and deleted when due', async () => {
@@ -750,14 +785,16 @@ test('the erasure rolled back (a failure in its last transaction) leaves no mark
   assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', p.u.user.id), 0);
   assert.equal(mapping(p.org)?.mapped_by, MARK, 'the mark is committed with the erasure');
   assert.ok(exists(p.org));
-  // Erased, not confirmed yet (the task still names the sub): the same rule, 30 days from the closing.
+  assert.deepEqual(keptBy(id), [`kept:shared:${p.org}`]);
+  // Erased and not confirmed: the task holds the workspace.
   assert.deepEqual(await retention(Date.now() + 19 * DAY), []);
-  assert.deepEqual(await retention(Date.now() + 21 * DAY), [], 'due, but the guest is in it');
-  assert.equal((await lastRun()).lastRun.keptShared, 1);
+  assert.deepEqual(await retention(Date.now() + 21 * DAY), [], 'due, but the erasure kept it');
+  assert.equal((await lastRun()).lastRun.keptByErasure, 1);
   leaves(p);
+  assert.deepEqual(await retention(Date.now() + 21 * DAY), [], 'the guest gone changes nothing while the task holds it');
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
   assert.deepEqual(await retention(Date.now() + 19 * DAY), [], 'still 30 days from the closing');
   assert.deepEqual(await retention(Date.now() + 21 * DAY), [p.org]);
-  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
 });
 
 test('account.deleted for a GUEST of a personal workspace does not mark the owner\'s org', async () => {

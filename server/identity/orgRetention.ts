@@ -27,7 +27,7 @@ import { now } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withOrgScope, withSystemScope, type Db } from '../data/db.ts';
 import * as repo from '../data/coreAuthority/repo.ts';
-import { othersInWorkspace, personalOwnerDeleted, type OthersReason } from '../data/accountDeletions/repo.ts';
+import { orgKeptByTask, othersInWorkspace, personalOwnerDeleted, type OthersReason } from '../data/accountDeletions/repo.ts';
 import * as wsRepo from '../data/workspaces/repo.ts';
 import { templateFilePaths } from '../data/templates/repo.ts';
 import { holdWorkspaceFiles, settleHeldFiles } from '../data/files/workspaceFiles.ts';
@@ -68,6 +68,8 @@ export interface RetentionRun {
   keptPersonal: number;
   /** Kept: a personal org whose workspace someone other than its erased owner is in, has a share in or has work in. */
   keptShared: number;
+  /** Kept: a personal org whose workspace an account.deleted task kept and has not been confirmed for (a kept: entry). */
+  keptByErasure: number;
   /** Kept until the next run: the core gave no usable answer (unreachable, an error, no status or one it does not have). */
   keptCoreUnavailable: number;
   /** Kept, nothing applied: the core says "not closed" with a version below the stored one (also for rows without a clock). */
@@ -221,6 +223,7 @@ export async function runClosedOrgRetention(at = Date.now()): Promise<string[]> 
     keptNotVisible: 0,
     keptPersonal: 0,
     keptShared: 0,
+    keptByErasure: 0,
     keptCoreUnavailable: 0,
     keptStaleVersion: 0,
     notClosedAtCore: 0,
@@ -253,9 +256,9 @@ export async function runClosedOrgRetention(at = Date.now()): Promise<string[]> 
   }
   // One line per run while anything is kept. A warning when somebody has to look: a 404, a personal org without
   // evidence or with other people's work in it, or a version that went backwards do not end by themselves.
-  if (run.keptHeld + run.keptNotVisible + run.keptPersonal + run.keptShared + run.keptCoreUnavailable + run.keptStaleVersion + run.clockFailed > 0) {
-    const counts = { held: run.keptHeld, notVisible: run.keptNotVisible, personal: run.keptPersonal, shared: run.keptShared, staleVersion: run.keptStaleVersion, coreUnavailable: run.keptCoreUnavailable, clockFailed: run.clockFailed };
-    if (run.keptNotVisible + run.keptPersonal + run.keptShared + run.keptStaleVersion > 0) log.warn('closed org retention: content kept past its 30 days, needs a look', counts);
+  if (run.keptHeld + run.keptNotVisible + run.keptPersonal + run.keptShared + run.keptByErasure + run.keptCoreUnavailable + run.keptStaleVersion + run.clockFailed > 0) {
+    const counts = { held: run.keptHeld, notVisible: run.keptNotVisible, personal: run.keptPersonal, shared: run.keptShared, byErasure: run.keptByErasure, staleVersion: run.keptStaleVersion, coreUnavailable: run.keptCoreUnavailable, clockFailed: run.clockFailed };
+    if (run.keptNotVisible + run.keptPersonal + run.keptShared + run.keptByErasure + run.keptStaleVersion > 0) log.warn('closed org retention: content kept past its 30 days, needs a look', counts);
     else log.info('closed org retention: content kept past its 30 days', counts);
   }
   return done;
@@ -277,6 +280,11 @@ const othersIn = (db: Db, workspaceId: string) => othersInWorkspace(db, workspac
 function keptShared(d: Due, run: RetentionRun, reason: OthersReason) {
   run.keptShared++;
   warnDaily('closed_personal_org_shared', d, 'closed personal org: other people are in its workspace or have work in it, content kept', { reason });
+}
+
+function keptByErasure(d: Due, run: RetentionRun) {
+  run.keptByErasure++;
+  warnDaily('closed_personal_org_kept_by_erasure', d, 'closed personal org: kept by an account erasure that is not confirmed, content kept');
 }
 
 /** One due org. True when its workspace was deleted. */
@@ -322,6 +330,12 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
     warnDaily('closed_personal_org_kept', d, 'closed personal org: no record that its owner was deleted, content kept');
     return false;
   }
+  // The erasure itself kept this workspace and its task is not confirmed (a kept: entry): it stays until that entry
+  // goes. What the erasure saw (work that names the "Deleted user" stand-in, an owner nothing names) is not visible here.
+  if (personal && (await withSystemScope(SCOPE, (db) => orgKeptByTask(db, d.org_id)))) {
+    keptByErasure(d, run);
+    return false;
+  }
   // The owner's erasure is on record, but the workspace is not theirs alone: nothing here deletes other people's work.
   const others = personal ? await withSystemScope(SCOPE, (db) => othersIn(db, d.workspace_id)) : null;
   if (others) {
@@ -336,6 +350,7 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
       if (!(await repo.claimClosedDue(tx, d.org_id, d.workspace_id, closedAt, cutoff))) return null;
       if (personal && !(await personalOwnerDeleted(tx, d.org_id, d.workspace_id))) return null;
       // Asked again where the deletion happens: someone let in, or work saved, since the check above.
+      if (personal && (await orgKeptByTask(tx, d.org_id))) return { byErasure: true };
       const since = personal ? await othersIn(tx, d.workspace_id) : null;
       if (since) return { shared: since };
       const members = await wsRepo.memberIds(tx, d.workspace_id);
@@ -348,11 +363,15 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
       return { members, files: [...templateFiles, ...gone.map((f) => path.join(FILES_DIR, f.id + f.ext))] };
     }),
   );
+  if (out?.byErasure) {
+    keptByErasure(d, run);
+    return false;
+  }
   if (out?.shared) {
     keptShared(d, run, out.shared);
     return false;
   }
-  if (!out) {
+  if (!out?.files || !out.members) {
     run.changedMeanwhile++;
     log.info('closed org: changed since the check, nothing deleted', { workspaceId: d.workspace_id });
     return false;
