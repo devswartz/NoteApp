@@ -210,6 +210,14 @@ open in a browser does not keep its files".
   `reason: timeout | error`). Because they are marked, they can still go with a later deletion of a page that names
   them. Tested for a table error, a room error, a timeout and a bad gzip. The decision is made again later
   ("Decide again" below).
+- **The time limit** is one budget per deletion, shared by the collection of kept files (§2, §7) and the search. It is
+  checked before every statement, and on Postgres the time left is also the statement timeout of each of these
+  statements (set inside the savepoint with `set_config(…, true)`, never above the connection's own, put back when the
+  search ends and by the rollback when it fails), so one slow statement ends when the time is up. When the
+  **collection** runs out of time (`trash: looking for kept files took too long, files kept`), the deletion goes on
+  with the files attached to its pages and the kept files found so far, the search that follows fails at once, and so
+  all of them are kept and marked. A kept file the collection had not reached is not marked: it stays stored, as it
+  would have before kept files were collected at all. Tests: `tests/files-search-routes.test.ts`.
 - **Empty Trash / daily job stopped half-way** (crash or error between the page deletions and the single file
   decision): the pages deleted so far are gone and their files stay. They carry the `decide_after` mark, set in the
   transaction that removed their pages, and are decided later ("Decide again" below).
@@ -231,8 +239,8 @@ and made later.
     covers two workspaces that name the same file being deleted at the same moment by two server processes.
   - Nothing is marked while the kill switch is off, or by the daily job while its setting is off: those files are meant
     to stay (§6).
-- **The job** (`decideAgain` in `server/data/files/purge.ts`, run by `server/data/files/decide.ts` at server start and
-  every hour). It takes the files whose mark is older than the grace time (twice `PURGE_FILES_SEARCH_MS` plus five
+- **The job** (`decideAgain` in `server/data/files/purge.ts`, run by `server/data/files/decide.ts`: the first run 15
+  seconds after the server starts listening, so that it never delays the start, then every hour). It takes the files whose mark is older than the grace time (twice `PURGE_FILES_SEARCH_MS` plus five
   minutes, 6 minutes by default: longer than any decision still in flight can take), runs the search of §3 for all of
   them at once in one transaction, deletes those nothing names (the delete repeats the conditions: still marked, no
   page, an own content-addressed file) and clears the mark on those that are used, which get the `detached_at` mark
@@ -248,13 +256,18 @@ and made later.
 - **Who opens a file whose decision is owed.** Nobody on its own account: `fileVisible` treats `decide_after` like
   `detached_at`, so the uploader does not get such a file back in the meantime. It opens through a page that shows it,
   like every kept file. Both columns are left out of exports.
+- **When the search runs out of time,** the job waits longer before it tries again: after one such run an hour, then
+  2, 4, 8 and 16 hours, then 24 hours (`nextDecideDelayMs`). A search that cannot finish holds the database connection
+  for its whole time limit, so it must not be repeated every hour. Any run that does not time out puts the wait back
+  to an hour. The count is kept in memory: a restart begins again with the run after start.
 - **When the search keeps failing.** Each run writes the warning `files: file search failed, decision left for the
   next run`. Once the oldest mark is 24 hours old the line is an **error**, `files: kept files could not be decided
   for 24 hours`, with counts only (`due`, `waiting`, `oldestHours`, `reason`): the line to alert on. A run that did
   something writes `files: decided later` (a warning, `files: many files removed on a later decision`, from
   `PURGE_FILES_WARN` removed files).
 - **Two server processes.** Each run does its own complete search inside its own transaction; the deletes are
-  conditional and repeatable, and rows are taken in id order, so two runs at once neither fail nor deadlock: one
+  conditional and repeatable, and rows are taken in id order (also by `deleteUnreferenced`, `markToDecide` and
+  `settleHeldFiles`; the rows inside one multi-row statement are locked in the order the database finds them), so two runs at once neither fail nor deadlock: one
   deletes a row, the other finds it gone. Both can only delete a file that their own search found unused. Tests: two
   runs stepped against each other on one connection, and two real Postgres sessions, ten rounds
   (`tests/files-decide-again.test.ts`).
@@ -291,7 +304,7 @@ How the two on/off settings are read, so that a value nobody planned for can nev
 
 Spaces around the value, upper or lower case and one pair of surrounding quotes (`"0"`, as some env files pass them on)
 do not matter. The server writes one line at start, `trash: file deletion settings`, with the values in force
-(`deleteForeverRemovesFiles`, `trashExpiryRemovesFiles`, `warnAt`, `searchMs`): check it after changing a setting.
+(`deleteForeverRemovesFiles`, `trashExpiryRemovesFiles`, `warnAt`, `searchMs`, `search`): check it after changing a setting.
 
 
 - `PURGE_DELETES_FILES`: kill switch. Default on. `0` restores the behaviour before this change: rows and objects
@@ -309,7 +322,11 @@ do not matter. The server writes one line at start, `trash: file deletion settin
   The backup job has its own stop: when 20 or more files and over 25 % of the files it knows vanish in one run, it
   holds until a person releases it. A large Empty Trash in a small installation can trip that hold; our warning line
   is then the explanation.
-- `PURGE_FILES_SEARCH_MS`: default `30000`. The longest one search may take before the files are kept instead.
+- `PURGE_FILES_SEARCH_MS`: default `30000`. The longest one deletion may spend on its collection and its search
+  together before the files are kept instead (§5).
+- `PURGE_FILES_SEARCH`: `auto` (default), `filter`, `read` or `old`: how the search reads the database (§7). The result
+  is the same on every value. `old` is the search as it was before the setting existed, kept as a switch back and as
+  the reference the others are compared with.
 
 ## 7. Cost and locks
 
