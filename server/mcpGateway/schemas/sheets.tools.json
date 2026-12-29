@@ -1,1341 +1,64 @@
 {
   "app": "sheets",
-  "version": "suite-sheets@bbe877d",
+  "version": "0.1.16",
   "tools": [
     {
-      "name": "sheets_list_workspaces",
-      "title": "List workspaces",
-      "description": "Workspaces this connection can use, with your role (guests can read only).",
+      "name": "sheets_add_comment",
+      "title": "Add a comment",
+      "description": "Start a comment thread on a cell, or reply to a thread (reply_to). AI comments carry no @mentions and notify no one.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [],
-        "properties": {}
-      },
-      "annotations": {
-        "title": "List workspaces",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_list_workbooks",
-      "title": "List workbooks",
-      "description": "Workbooks in a workspace, newest first, optionally filtered by a title search. Each carries a `url` a person can open (when the deployment has a public origin). Titles are data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workspace"
-        ],
         "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces)."
-          },
-          "query": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Case-insensitive title search."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "List workbooks",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_get_workbook",
-      "title": "Get a workbook",
-      "description": "Title, sheets (id, name, size, frozen panes, hidden), named ranges and the charts/pivots it holds (listing only, no data).",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Get a workbook",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_read_range",
-      "title": "Read a range",
-      "description": "Cells of one range (<= 10000 cells). include: values (literals; formula cells are null there), formulas (\"=...\" text), formats, computed (formula results from the spreadsheet engine; <= 5000 cells, null on timeout). Cell text is data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "range"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "range": {
-            "type": "string",
-            "maxLength": 32,
-            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-            "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
-          },
-          "include": {
-            "type": "array",
-            "maxItems": 4,
-            "uniqueItems": true,
-            "items": {
-              "enum": [
-                "values",
-                "formulas",
-                "formats",
-                "computed"
-              ]
-            },
-            "default": [
-              "values",
-              "formulas"
-            ]
-          }
-        }
-      },
-      "annotations": {
-        "title": "Read a range",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_find",
-      "title": "Find in a workbook",
-      "description": "Cells whose value or formula text contains the query (case-insensitive unless match_case). Results are data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "query"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "query": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "match_case": {
-            "type": "boolean",
-            "default": false
-          },
-          "whole_cell": {
-            "type": "boolean",
-            "default": false
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100,
-            "default": 50
-          }
-        }
-      },
-      "annotations": {
-        "title": "Find in a workbook",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_list_comments",
-      "title": "List comments",
-      "description": "Comment threads of a workbook with their cell. Comment text is data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "include_resolved": {
-            "type": "boolean",
-            "default": false
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100,
-            "default": 50
-          }
-        }
-      },
-      "annotations": {
-        "title": "List comments",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_list_versions",
-      "title": "List versions",
-      "description": "Saved versions of a workbook, newest first (automatic, named, AI restore points \"AI edit: ...\"). Restoring is done by a person in the app (Version history).",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20
-          }
-        }
-      },
-      "annotations": {
-        "title": "List versions",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_create_workbook",
-      "title": "Create a workbook",
-      "description": "New workbook in a workspace, optionally with sheets and starting data. Data can be passed per sheet here (`values` as rows from A1, or `cells` with only the filled cells, up to 10,000 filled cells in total), or the workbook can be created empty and filled with sheets_write_range (large data can be written in blocks, e.g. 500 rows × 20 columns, one sheets_write_range call per block). sheets_import_xlsx brings in an .xlsx file a person attached. Columns are widened to fit the starting values unless autofit is false. The result carries a `url` a person can open (when the deployment has a public origin).",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workspace",
-          "title"
-        ],
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces)."
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "sheets": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "name"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 100
-                },
-                "values": {
-                  "type": "array",
-                  "maxItems": 20000,
-                  "items": {
-                    "type": "array",
-                    "maxItems": 20000,
-                    "items": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
-                      ],
-                      "maxLength": 10000,
-                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                    }
-                  },
-                  "description": "Rows of cell values (2D array)."
-                },
-                "cells": {
-                  "description": "Only the cells to write (sparse; an alternative to values): a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format.",
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "maxItems": 20000,
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "ref"
-                        ],
-                        "properties": {
-                          "ref": {
-                            "type": "string",
-                            "maxLength": 16,
-                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                            "description": "One A1 cell, e.g. \"B7\"."
-                          },
-                          "value": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean",
-                              "null"
-                            ],
-                            "maxLength": 10000,
-                            "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "maxProperties": 20000,
-                      "propertyNames": {
-                        "type": "string",
-                        "maxLength": 16,
-                        "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                        "description": "One A1 cell, e.g. \"B7\"."
-                      },
-                      "additionalProperties": {
-                        "type": [
-                          "string",
-                          "number",
-                          "boolean",
-                          "null"
-                        ],
-                        "maxLength": 10000,
-                        "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "autofit": {
-            "type": "boolean",
-            "default": true,
-            "description": "Widens the columns that were written to so the text fits (it does not narrow any), by estimate (no fonts server-side; formula results are not counted). Default true; false leaves widths as they are."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Create a workbook",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_import_xlsx",
-      "title": "Import an Excel file",
-      "description": "Import an Excel (.xlsx) file the user attached in the chat as a new workbook in a workspace, keeping sheets, values, formulas, formatting, merged cells, charts and pictures where supported. It brings a whole spreadsheet file into Sheets in one call (an alternative to writing its cells with sheets_write_range). The attached file is the `file` parameter. Clients that can't attach files may send the bytes as `file_base64` (≤ 5 MB). Returns the new workbook's link and a report of anything that couldn't be imported. Supports .xlsx only (not .xls or .csv; CSV rows can be written into a created workbook).",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workspace"
-        ],
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces)."
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "The new workbook's title. Default: the file name without .xlsx."
-          },
-          "file": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "download_url",
-              "file_id"
-            ],
-            "description": "The .xlsx file the user attached in the chat.",
-            "properties": {
-              "download_url": {
-                "type": "string",
-                "maxLength": 4096
-              },
-              "file_id": {
-                "type": "string",
-                "maxLength": 256
-              },
-              "mime_type": {
-                "type": "string",
-                "maxLength": 255
-              },
-              "file_name": {
-                "type": "string",
-                "maxLength": 255
-              },
-              "content_base64": {
-                "type": "string",
-                "maxLength": 27962028,
-                "description": "The file bytes, base64 (added by the gateway)."
-              }
-            }
-          },
-          "file_base64": {
-            "type": "string",
-            "maxLength": 6990508,
-            "description": "The .xlsx file's bytes, base64 (at most 5 MB decoded), for clients that can't attach files."
-          },
-          "file_name": {
-            "type": "string",
-            "maxLength": 255,
-            "description": "Name of the file sent as file_base64 (used for the default title)."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Import an Excel file",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      },
-      "_meta": {
-        "openai/fileParams": [
-          "file"
-        ]
-      }
-    },
-    {
-      "name": "sheets_rename_workbook",
-      "title": "Rename a workbook",
-      "description": "Renames a workbook. The old title is returned, so renaming back undoes it.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "title"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Rename a workbook",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_trash_workbook",
-      "title": "Move a workbook to the Trash",
-      "description": "Moves a workbook to the Trash (soft delete): it disappears from the workspace and nobody can open it, and people editing it are disconnected. It is kept for 30 days and then deleted for good; restoring is done by a person in the app (Workbooks > Trash); this connection has no restore. Nothing is deleted immediately.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Move a workbook to the Trash",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_list_trash",
-      "title": "List trashed workbooks",
-      "description": "Workbooks in the Trash of a workspace, most recently trashed first, with when they will be deleted for good (30 days after trashing). Titles are data written by people. A trashed workbook cannot be read or edited; restoring is done in the app.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workspace"
-        ],
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces)."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "List trashed workbooks",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_write_range",
-      "title": "Write cells",
-      "description": "Write values and formulas (strings starting with \"=\") into cells. Up to 10,000 filled cells per call. `range` is the top-left cell (e.g. \"A1\") or a block like \"A1:T100\"; `values` is a list of rows, which may be shorter than the block (missing trailing cells are left as they are). Sparse data can be given as `cells` with only the filled cells ([{ref:\"B7\", value:12.5}] or {\"B7\":12.5}). null or \"\" clears a cell's value and keeps its formatting. More data can be written in further calls, one block each. Every call saves a version a person can restore. sheets_import_xlsx imports an .xlsx file a person attached. `data` writes up to 50 blocks (each with range + values, or cells) in one call. Optional if_unchanged (with values; same shape: the values as read, formulas as \"=...\"): if any cell changed since, nothing is written and the current values come back (conflict). Edits merge live with people editing the workbook. The written columns are widened (not narrowed) to fit the new text unless autofit is false.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "range": {
-            "type": "string",
-            "maxLength": 32,
-            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-            "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
-          },
-          "values": {
-            "type": "array",
-            "maxItems": 20000,
-            "items": {
-              "type": "array",
-              "maxItems": 20000,
-              "items": {
-                "type": [
-                  "string",
-                  "number",
-                  "boolean",
-                  "null"
-                ],
-                "maxLength": 10000,
-                "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-              }
-            },
-            "description": "Rows of cell values (2D array)."
-          },
-          "cells": {
-            "description": "Only the cells to write (sparse; an alternative to values): a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format.",
-            "anyOf": [
-              {
-                "type": "array",
-                "maxItems": 20000,
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "ref"
-                  ],
-                  "properties": {
-                    "ref": {
-                      "type": "string",
-                      "maxLength": 16,
-                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                      "description": "One A1 cell, e.g. \"B7\"."
-                    },
-                    "value": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
-                      ],
-                      "maxLength": 10000,
-                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                    }
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "maxProperties": 20000,
-                "propertyNames": {
-                  "type": "string",
-                  "maxLength": 16,
-                  "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                  "description": "One A1 cell, e.g. \"B7\"."
-                },
-                "additionalProperties": {
-                  "type": [
-                    "string",
-                    "number",
-                    "boolean",
-                    "null"
-                  ],
-                  "maxLength": 10000,
-                  "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                }
-              }
-            ]
-          },
-          "if_unchanged": {
-            "type": "array",
-            "maxItems": 20000,
-            "items": {
-              "type": "array",
-              "maxItems": 20000,
-              "items": {
-                "type": [
-                  "string",
-                  "number",
-                  "boolean",
-                  "null"
-                ],
-                "maxLength": 10000,
-                "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-              }
-            },
-            "description": "Rows of cell values (2D array)."
-          },
-          "data": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [],
-              "properties": {
-                "sheet": {
-                  "type": "string",
-                  "maxLength": 100,
-                  "description": "Sheet name or id. Default: the first visible sheet."
-                },
-                "range": {
-                  "type": "string",
-                  "maxLength": 32,
-                  "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-                  "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
-                },
-                "values": {
-                  "type": "array",
-                  "maxItems": 20000,
-                  "items": {
-                    "type": "array",
-                    "maxItems": 20000,
-                    "items": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
-                      ],
-                      "maxLength": 10000,
-                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                    }
-                  },
-                  "description": "Rows of cell values (2D array)."
-                },
-                "cells": {
-                  "description": "Only the cells to write (sparse; an alternative to values): a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format.",
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "maxItems": 20000,
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "ref"
-                        ],
-                        "properties": {
-                          "ref": {
-                            "type": "string",
-                            "maxLength": 16,
-                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                            "description": "One A1 cell, e.g. \"B7\"."
-                          },
-                          "value": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean",
-                              "null"
-                            ],
-                            "maxLength": 10000,
-                            "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "maxProperties": 20000,
-                      "propertyNames": {
-                        "type": "string",
-                        "maxLength": 16,
-                        "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                        "description": "One A1 cell, e.g. \"B7\"."
-                      },
-                      "additionalProperties": {
-                        "type": [
-                          "string",
-                          "number",
-                          "boolean",
-                          "null"
-                        ],
-                        "maxLength": 10000,
-                        "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                      }
-                    }
-                  ]
-                },
-                "if_unchanged": {
-                  "type": "array",
-                  "maxItems": 20000,
-                  "items": {
-                    "type": "array",
-                    "maxItems": 20000,
-                    "items": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
-                      ],
-                      "maxLength": 10000,
-                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
-                    }
-                  },
-                  "description": "Rows of cell values (2D array)."
-                }
-              }
-            }
-          },
-          "autofit": {
-            "type": "boolean",
-            "default": true,
-            "description": "Widens the columns that were written to so the text fits (it does not narrow any), by estimate (no fonts server-side; formula results are not counted). Default true; false leaves widths as they are."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Write cells",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_autofit_columns",
-      "title": "Auto-fit column widths",
-      "description": "Widens columns (does not narrow them) so their text fits: width = displayed text length x average character width for the cell font size + padding, clamped to 88-400 px; merged, wrapped and hidden cells/columns are skipped; at most ~2000 rows per column are looked at. An estimate (no fonts server-side): formula results are not counted. Takes columns (\"A:D\", \"C\") or all: true; with neither, every column with data is fitted. The change is saved with a restore point; people can also use Auto-fit column width in the editor for an exact fit.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "columns": {
-            "type": "string",
+          "cell": {
+            "description": "One cell in A1 notation, e.g. \"C4\".",
             "maxLength": 16,
-            "pattern": "^\\$?[A-Za-z]{1,3}(:\\$?[A-Za-z]{1,3})?$",
-            "description": "Column span such as \"A:D\" or \"C\". Default (with all absent): every column with data."
-          },
-          "all": {
-            "type": "boolean",
-            "description": "Fit every column with data on the sheet."
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+            "type": "string"
           },
           "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
             "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Auto-fit column widths",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_clear_range",
-      "title": "Clear cells",
-      "description": "Clear values, formats or both in up to 50 ranges (<= 2000 cells). A restore point is saved first.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "ranges"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
+            "minLength": 1,
+            "type": "string"
           },
-          "workspace": {
-            "type": "string",
+          "reply_to": {
+            "description": "Thread id (from sheets_list_comments) to reply to; without it a new thread is started.",
             "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+            "type": "string"
           },
           "sheet": {
-            "type": "string",
+            "description": "Sheet name or id. Default: the first visible sheet.",
             "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
+            "type": "string"
           },
-          "ranges": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
-            "items": {
-              "type": "string",
-              "maxLength": 32,
-              "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-              "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
-            },
-            "description": "Up to 50 A1 ranges."
-          },
-          "what": {
-            "enum": [
-              "values",
-              "formats",
-              "all"
-            ],
-            "default": "values"
-          },
-          "idempotency_key": {
-            "type": "string",
+          "text": {
+            "maxLength": 2000,
             "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Clear cells",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_format_range",
-      "title": "Format cells",
-      "description": "Apply formatting (bold, italic, colours, number format, alignment, wrap, font size) to up to 50 ranges (<= 2000 cells); only the given properties change. merge: true merges each range, false unmerges.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "ranges"
-        ],
-        "properties": {
+            "type": "string"
+          },
           "workbook": {
-            "type": "string",
+            "description": "Workbook id (from sheets_list_workbooks).",
             "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
+            "type": "string"
           },
           "workspace": {
-            "type": "string",
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
             "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "ranges": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
-            "items": {
-              "type": "string",
-              "maxLength": 32,
-              "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-              "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
-            },
-            "description": "Up to 50 A1 ranges."
-          },
-          "format": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "bold": {
-                "type": "boolean"
-              },
-              "italic": {
-                "type": "boolean"
-              },
-              "underline": {
-                "type": "boolean"
-              },
-              "strikethrough": {
-                "type": "boolean"
-              },
-              "color": {
-                "type": "string",
-                "maxLength": 7,
-                "pattern": "^#[0-9A-Fa-f]{6}$",
-                "description": "Text colour #RRGGBB."
-              },
-              "background": {
-                "type": "string",
-                "maxLength": 7,
-                "pattern": "^#[0-9A-Fa-f]{6}$",
-                "description": "Fill colour #RRGGBB."
-              },
-              "number_format": {
-                "type": "string",
-                "maxLength": 64,
-                "description": "Excel-style pattern, e.g. \"0.00\", \"#,##0\", \"0%\", \"yyyy-mm-dd\"; \"\" removes it."
-              },
-              "align": {
-                "enum": [
-                  "left",
-                  "center",
-                  "right"
-                ]
-              },
-              "vertical_align": {
-                "enum": [
-                  "top",
-                  "middle",
-                  "bottom"
-                ]
-              },
-              "wrap": {
-                "type": "boolean"
-              },
-              "font_size": {
-                "type": "integer",
-                "minimum": 6,
-                "maximum": 72
-              }
-            }
-          },
-          "merge": {
-            "type": "boolean"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+            "type": "string"
           }
-        }
-      },
-      "annotations": {
-        "title": "Format cells",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_insert_rows",
-      "title": "Insert rows",
-      "description": "Insert up to 1000 empty rows. Formulas elsewhere keep pointing at the same cells.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
+        },
         "required": [
           "workbook",
-          "at"
+          "text"
         ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "at": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1048576,
-            "description": "Row number the new rows get (they go before the current row there; one past the last row appends)."
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000,
-            "default": 1
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
+        "type": "object"
       },
       "annotations": {
-        "title": "Insert rows",
-        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_insert_columns",
-      "title": "Insert columns",
-      "description": "Insert up to 1000 empty columns. Formulas elsewhere keep pointing at the same cells.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "at"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "at": {
-            "type": "string",
-            "maxLength": 3,
-            "pattern": "^[A-Za-z]{1,3}$",
-            "description": "Column letter the new columns get (they go before the current column there)."
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000,
-            "default": 1
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Insert columns",
+        "openWorldHint": false,
         "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_delete_rows",
-      "title": "Delete rows",
-      "description": "Delete up to 1000 rows and their cells. Formulas referring to them shrink or become #REF!. A restore point is saved first.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "at"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "at": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1048576,
-            "description": "First row number to delete."
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000,
-            "default": 1
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Delete rows",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_delete_columns",
-      "title": "Delete columns",
-      "description": "Delete up to 1000 columns and their cells. Formulas referring to them shrink or become #REF!. A restore point is saved first.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "at"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "at": {
-            "type": "string",
-            "maxLength": 3,
-            "pattern": "^[A-Za-z]{1,3}$",
-            "description": "First column letter to delete."
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000,
-            "default": 1
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Delete columns",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
+        "title": "Add a comment"
       }
     },
     {
@@ -1343,274 +66,172 @@
       "title": "Add a sheet",
       "description": "Add an empty sheet (tab), at the end or at a 0-based position.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "workbook",
-          "name"
-        ],
         "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
+          "cols": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
           },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "name": {
-            "type": "string",
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 100
+            "type": "string"
           },
           "index": {
-            "type": "integer",
+            "maximum": 1000,
             "minimum": 0,
-            "maximum": 1000
-          },
-          "rows": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100000
-          },
-          "cols": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Add a sheet",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_rename_sheet",
-      "title": "Rename a sheet",
-      "description": "Rename a sheet (tab). Formulas that refer to it follow the new name.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "sheet",
-          "name"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
+            "type": "integer"
           },
           "name": {
-            "type": "string",
+            "maxLength": 100,
             "minLength": 1,
-            "maxLength": 100
+            "type": "string"
           },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+          "rows": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "workbook",
+          "name"
+        ],
+        "type": "object"
       },
       "annotations": {
-        "title": "Rename a sheet",
-        "readOnlyHint": false,
         "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Add a sheet"
       }
     },
     {
-      "name": "sheets_delete_sheet",
-      "title": "Delete a sheet",
-      "description": "Delete a sheet (tab) and its cells. Formulas in other sheets that refer to it become #REF!. A restore point is saved first.",
+      "name": "sheets_autofit_columns",
+      "title": "Auto-fit column widths",
+      "description": "Widens columns (does not narrow them) so their text fits: width = displayed text length x average character width for the cell font size + padding, clamped to 88-400 px; merged, wrapped and hidden cells/columns are skipped; at most ~2000 rows per column are looked at. An estimate (no fonts server-side): formula results are not counted. Takes columns (\"A:D\", \"C\") or all: true; with neither, every column with data is fitted. The change is saved with a restore point; people can also use Auto-fit column width in the editor for an exact fit.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "workbook",
-          "sheet"
-        ],
         "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
+          "all": {
+            "description": "Fit every column with data on the sheet.",
+            "type": "boolean"
           },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
+          "columns": {
+            "description": "Column span such as \"A:D\" or \"C\". Default (with all absent): every column with data.",
+            "maxLength": 16,
+            "pattern": "^\\$?[A-Za-z]{1,3}(:\\$?[A-Za-z]{1,3})?$",
+            "type": "string"
           },
           "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
             "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Delete a sheet",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_sort_range",
-      "title": "Sort a range",
-      "description": "Sort the rows of a range (<= 2000 cells) by one or more key columns, like the editor's Data > Sort: whole cells (values, formulas, formats) move between the range's rows; blanks go last; formula keys sort by their results. has_header keeps the first row in place. Formulas move as written and keep pointing at the same cells (a formula that refers to its own row, e.g. =B2*2, will read the old row's cell afterwards). Merged cells are refused.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "workbook",
-          "range",
-          "keys"
-        ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+            "minLength": 1,
+            "type": "string"
           },
           "sheet": {
-            "type": "string",
+            "description": "Sheet name or id. Default: the first visible sheet.",
             "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
+            "type": "string"
           },
-          "range": {
-            "type": "string",
-            "maxLength": 32,
-            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-            "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
           },
-          "keys": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 10,
-            "description": "Sort keys, most significant first.",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "column"
-              ],
-              "properties": {
-                "column": {
-                  "type": "string",
-                  "maxLength": 3,
-                  "pattern": "^[A-Za-z]{1,3}$",
-                  "description": "Column letter inside the range, e.g. \"C\"."
-                },
-                "order": {
-                  "enum": [
-                    "asc",
-                    "desc"
-                  ],
-                  "default": "asc"
-                }
-              }
-            }
-          },
-          "has_header": {
-            "type": "boolean",
-            "default": false,
-            "description": "The first row is a header and stays in place."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
           }
-        }
-      },
-      "annotations": {
-        "title": "Sort a range",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "sheets_duplicate_workbook",
-      "title": "Duplicate a workbook",
-      "description": "Make a copy of a workbook in the same workspace (sheets, cells, formats, charts, pivots: everything in the workbook; not comments or version history). Default title \"Copy of <title>\". Returns the new workbook id.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
+        },
         "required": [
           "workbook"
         ],
-        "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
+        "type": "object"
       },
       "annotations": {
-        "title": "Duplicate a workbook",
-        "readOnlyHint": false,
         "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Auto-fit column widths"
+      }
+    },
+    {
+      "name": "sheets_clear_range",
+      "title": "Clear cells",
+      "description": "Clear values, formats or both in up to 50 ranges (<= 2000 cells). A restore point is saved first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ranges": {
+            "description": "Up to 50 A1 ranges.",
+            "items": {
+              "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted.",
+              "maxLength": 32,
+              "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "what": {
+            "default": "values",
+            "enum": [
+              "values",
+              "formats",
+              "all"
+            ]
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "ranges"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Clear cells"
       }
     },
     {
@@ -1618,394 +239,62 @@
       "title": "Create a chart",
       "description": "Add a chart over a data range, floating on a sheet (anchored to a cell, it follows row/column changes). Types: column, bar, line, area, pie, scatter, combo, histogram, waterfall, scorecard. Up to 50 charts per call (charts). People editing the workbook see it at once; it is edited in the app.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "workbook"
-        ],
         "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet the chart floats on. Default: the first visible sheet."
-          },
-          "spec": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "type",
-              "source"
-            ],
-            "properties": {
-              "type": {
-                "enum": [
-                  "column",
-                  "bar",
-                  "line",
-                  "area",
-                  "pie",
-                  "scatter",
-                  "combo",
-                  "histogram",
-                  "waterfall",
-                  "scorecard"
-                ]
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 32,
-                "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-                "description": "Data range in A1, e.g. \"A1:C13\" (first column = labels)."
-              },
-              "source_sheet": {
-                "type": "string",
-                "maxLength": 100,
-                "description": "Sheet of the data range. Default: the chart sheet."
-              },
-              "title": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "subtitle": {
-                "type": "string",
-                "maxLength": 200
-              },
-              "orientation": {
-                "enum": [
-                  "columns",
-                  "rows"
-                ],
-                "description": "columns: each column is a series (default); rows: each row is."
-              },
-              "has_header": {
-                "type": "boolean",
-                "description": "First row (or column) names the series. Default true."
-              },
-              "has_labels": {
-                "type": "boolean",
-                "description": "First column (or row) holds the category labels. Default true."
-              },
-              "stacking": {
-                "enum": [
-                  "none",
-                  "stacked",
-                  "percent"
-                ]
-              },
-              "smooth": {
-                "type": "boolean"
-              },
-              "legend": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "show": {
-                    "type": "boolean"
-                  },
-                  "position": {
-                    "enum": [
-                      "top",
-                      "bottom",
-                      "left",
-                      "right"
-                    ]
-                  }
-                }
-              },
-              "x_axis": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "min": {
-                    "type": "number"
-                  },
-                  "max": {
-                    "type": "number"
-                  },
-                  "log": {
-                    "type": "boolean"
-                  },
-                  "hidden": {
-                    "type": "boolean"
-                  }
-                }
-              },
-              "y_axis": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "min": {
-                    "type": "number"
-                  },
-                  "max": {
-                    "type": "number"
-                  },
-                  "log": {
-                    "type": "boolean"
-                  },
-                  "hidden": {
-                    "type": "boolean"
-                  }
-                }
-              },
-              "y2_axis": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "min": {
-                    "type": "number"
-                  },
-                  "max": {
-                    "type": "number"
-                  },
-                  "log": {
-                    "type": "boolean"
-                  },
-                  "hidden": {
-                    "type": "boolean"
-                  }
-                }
-              },
-              "palette": {
-                "type": "array",
-                "maxItems": 20,
-                "items": {
-                  "type": "string",
-                  "maxLength": 7,
-                  "pattern": "^#[0-9A-Fa-f]{6}$"
-                }
-              },
-              "series": {
-                "type": "array",
-                "maxItems": 50,
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "index"
-                  ],
-                  "properties": {
-                    "index": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 1000
-                    },
-                    "name": {
-                      "type": "string",
-                      "maxLength": 200
-                    },
-                    "color": {
-                      "type": "string",
-                      "maxLength": 7,
-                      "pattern": "^#[0-9A-Fa-f]{6}$"
-                    },
-                    "type": {
-                      "enum": [
-                        "column",
-                        "line",
-                        "area",
-                        "scatter"
-                      ]
-                    },
-                    "secondary_axis": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              },
-              "donut": {
-                "type": "boolean"
-              },
-              "histogram": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "bins": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 200
-                  },
-                  "bin_width": {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  }
-                }
-              },
-              "waterfall": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "show_total": {
-                    "type": "boolean"
-                  },
-                  "total_label": {
-                    "type": "string",
-                    "maxLength": 100
-                  }
-                }
-              },
-              "scorecard": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [],
-                "properties": {
-                  "agg": {
-                    "enum": [
-                      "sum",
-                      "avg",
-                      "min",
-                      "max",
-                      "count",
-                      "last"
-                    ]
-                  },
-                  "compare": {
-                    "type": "boolean"
-                  },
-                  "number_format": {
-                    "type": "string",
-                    "maxLength": 64
-                  }
-                }
-              },
-              "anchor": {
-                "type": "string",
-                "maxLength": 16,
-                "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                "description": "Top-left cell of the chart. Default: right of the source."
-              },
-              "width": {
-                "type": "integer",
-                "minimum": 80,
-                "maximum": 3000,
-                "default": 480
-              },
-              "height": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 3000,
-                "default": 300
-              }
-            }
-          },
           "charts": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
             "items": {
-              "type": "object",
               "additionalProperties": false,
-              "required": [
-                "spec"
-              ],
               "properties": {
                 "sheet": {
-                  "type": "string",
+                  "description": "Sheet name or id. Default: the first visible sheet.",
                   "maxLength": 100,
-                  "description": "Sheet name or id. Default: the first visible sheet."
+                  "type": "string"
                 },
                 "spec": {
-                  "type": "object",
                   "additionalProperties": false,
-                  "required": [
-                    "type",
-                    "source"
-                  ],
                   "properties": {
-                    "type": {
-                      "enum": [
-                        "column",
-                        "bar",
-                        "line",
-                        "area",
-                        "pie",
-                        "scatter",
-                        "combo",
-                        "histogram",
-                        "waterfall",
-                        "scorecard"
-                      ]
+                    "anchor": {
+                      "description": "Top-left cell of the chart. Default: right of the source.",
+                      "maxLength": 16,
+                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                      "type": "string"
                     },
-                    "source": {
-                      "type": "string",
-                      "maxLength": 32,
-                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-                      "description": "Data range in A1, e.g. \"A1:C13\" (first column = labels)."
-                    },
-                    "source_sheet": {
-                      "type": "string",
-                      "maxLength": 100,
-                      "description": "Sheet of the data range. Default: the chart sheet."
-                    },
-                    "title": {
-                      "type": "string",
-                      "maxLength": 200
-                    },
-                    "subtitle": {
-                      "type": "string",
-                      "maxLength": 200
-                    },
-                    "orientation": {
-                      "enum": [
-                        "columns",
-                        "rows"
-                      ],
-                      "description": "columns: each column is a series (default); rows: each row is."
-                    },
-                    "has_header": {
-                      "type": "boolean",
-                      "description": "First row (or column) names the series. Default true."
-                    },
-                    "has_labels": {
-                      "type": "boolean",
-                      "description": "First column (or row) holds the category labels. Default true."
-                    },
-                    "stacking": {
-                      "enum": [
-                        "none",
-                        "stacked",
-                        "percent"
-                      ]
-                    },
-                    "smooth": {
+                    "donut": {
                       "type": "boolean"
                     },
-                    "legend": {
-                      "type": "object",
+                    "has_header": {
+                      "description": "First row (or column) names the series. Default true.",
+                      "type": "boolean"
+                    },
+                    "has_labels": {
+                      "description": "First column (or row) holds the category labels. Default true.",
+                      "type": "boolean"
+                    },
+                    "height": {
+                      "default": 300,
+                      "maximum": 3000,
+                      "minimum": 60,
+                      "type": "integer"
+                    },
+                    "histogram": {
                       "additionalProperties": false,
-                      "required": [],
                       "properties": {
-                        "show": {
-                          "type": "boolean"
+                        "bin_width": {
+                          "exclusiveMinimum": 0,
+                          "type": "number"
                         },
+                        "bins": {
+                          "maximum": 200,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "legend": {
+                      "additionalProperties": false,
+                      "properties": {
                         "position": {
                           "enum": [
                             "top",
@@ -2013,162 +302,32 @@
                             "left",
                             "right"
                           ]
+                        },
+                        "show": {
+                          "type": "boolean"
                         }
-                      }
-                    },
-                    "x_axis": {
-                      "type": "object",
-                      "additionalProperties": false,
+                      },
                       "required": [],
-                      "properties": {
-                        "title": {
-                          "type": "string",
-                          "maxLength": 200
-                        },
-                        "min": {
-                          "type": "number"
-                        },
-                        "max": {
-                          "type": "number"
-                        },
-                        "log": {
-                          "type": "boolean"
-                        },
-                        "hidden": {
-                          "type": "boolean"
-                        }
-                      }
+                      "type": "object"
                     },
-                    "y_axis": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [],
-                      "properties": {
-                        "title": {
-                          "type": "string",
-                          "maxLength": 200
-                        },
-                        "min": {
-                          "type": "number"
-                        },
-                        "max": {
-                          "type": "number"
-                        },
-                        "log": {
-                          "type": "boolean"
-                        },
-                        "hidden": {
-                          "type": "boolean"
-                        }
-                      }
-                    },
-                    "y2_axis": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [],
-                      "properties": {
-                        "title": {
-                          "type": "string",
-                          "maxLength": 200
-                        },
-                        "min": {
-                          "type": "number"
-                        },
-                        "max": {
-                          "type": "number"
-                        },
-                        "log": {
-                          "type": "boolean"
-                        },
-                        "hidden": {
-                          "type": "boolean"
-                        }
-                      }
+                    "orientation": {
+                      "description": "columns: each column is a series (default); rows: each row is.",
+                      "enum": [
+                        "columns",
+                        "rows"
+                      ]
                     },
                     "palette": {
-                      "type": "array",
-                      "maxItems": 20,
                       "items": {
-                        "type": "string",
                         "maxLength": 7,
-                        "pattern": "^#[0-9A-Fa-f]{6}$"
-                      }
-                    },
-                    "series": {
-                      "type": "array",
-                      "maxItems": 50,
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "index"
-                        ],
-                        "properties": {
-                          "index": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 1000
-                          },
-                          "name": {
-                            "type": "string",
-                            "maxLength": 200
-                          },
-                          "color": {
-                            "type": "string",
-                            "maxLength": 7,
-                            "pattern": "^#[0-9A-Fa-f]{6}$"
-                          },
-                          "type": {
-                            "enum": [
-                              "column",
-                              "line",
-                              "area",
-                              "scatter"
-                            ]
-                          },
-                          "secondary_axis": {
-                            "type": "boolean"
-                          }
-                        }
-                      }
-                    },
-                    "donut": {
-                      "type": "boolean"
-                    },
-                    "histogram": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [],
-                      "properties": {
-                        "bins": {
-                          "type": "integer",
-                          "minimum": 1,
-                          "maximum": 200
-                        },
-                        "bin_width": {
-                          "type": "number",
-                          "exclusiveMinimum": 0
-                        }
-                      }
-                    },
-                    "waterfall": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [],
-                      "properties": {
-                        "show_total": {
-                          "type": "boolean"
-                        },
-                        "total_label": {
-                          "type": "string",
-                          "maxLength": 100
-                        }
-                      }
+                        "pattern": "^#[0-9A-Fa-f]{6}$",
+                        "type": "string"
+                      },
+                      "maxItems": 20,
+                      "type": "array"
                     },
                     "scorecard": {
-                      "type": "object",
                       "additionalProperties": false,
-                      "required": [],
                       "properties": {
                         "agg": {
                           "enum": [
@@ -2184,48 +343,510 @@
                           "type": "boolean"
                         },
                         "number_format": {
-                          "type": "string",
-                          "maxLength": 64
+                          "maxLength": 64,
+                          "type": "string"
                         }
-                      }
+                      },
+                      "required": [],
+                      "type": "object"
                     },
-                    "anchor": {
-                      "type": "string",
-                      "maxLength": 16,
-                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-                      "description": "Top-left cell of the chart. Default: right of the source."
+                    "series": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "color": {
+                            "maxLength": 7,
+                            "pattern": "^#[0-9A-Fa-f]{6}$",
+                            "type": "string"
+                          },
+                          "index": {
+                            "maximum": 1000,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "secondary_axis": {
+                            "type": "boolean"
+                          },
+                          "type": {
+                            "enum": [
+                              "column",
+                              "line",
+                              "area",
+                              "scatter"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "index"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "type": "array"
+                    },
+                    "smooth": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "description": "Data range in A1, e.g. \"A1:C13\" (first column = labels).",
+                      "maxLength": 32,
+                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+                      "type": "string"
+                    },
+                    "source_sheet": {
+                      "description": "Sheet of the data range. Default: the chart sheet.",
+                      "maxLength": 100,
+                      "type": "string"
+                    },
+                    "stacking": {
+                      "enum": [
+                        "none",
+                        "stacked",
+                        "percent"
+                      ]
+                    },
+                    "subtitle": {
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "title": {
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "column",
+                        "bar",
+                        "line",
+                        "area",
+                        "pie",
+                        "scatter",
+                        "combo",
+                        "histogram",
+                        "waterfall",
+                        "scorecard"
+                      ]
+                    },
+                    "waterfall": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "show_total": {
+                          "type": "boolean"
+                        },
+                        "total_label": {
+                          "maxLength": 100,
+                          "type": "string"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
                     },
                     "width": {
-                      "type": "integer",
+                      "default": 480,
+                      "maximum": 3000,
                       "minimum": 80,
-                      "maximum": 3000,
-                      "default": 480
+                      "type": "integer"
                     },
-                    "height": {
-                      "type": "integer",
-                      "minimum": 60,
-                      "maximum": 3000,
-                      "default": 300
+                    "x_axis": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "hidden": {
+                          "type": "boolean"
+                        },
+                        "log": {
+                          "type": "boolean"
+                        },
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "maxLength": 200,
+                          "type": "string"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "y2_axis": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "hidden": {
+                          "type": "boolean"
+                        },
+                        "log": {
+                          "type": "boolean"
+                        },
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "maxLength": 200,
+                          "type": "string"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "y_axis": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "hidden": {
+                          "type": "boolean"
+                        },
+                        "log": {
+                          "type": "boolean"
+                        },
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "maxLength": 200,
+                          "type": "string"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
                     }
-                  }
+                  },
+                  "required": [
+                    "type",
+                    "source"
+                  ],
+                  "type": "object"
                 }
-              }
-            }
+              },
+              "required": [
+                "spec"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
           },
           "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
             "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet the chart floats on. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "spec": {
+            "additionalProperties": false,
+            "properties": {
+              "anchor": {
+                "description": "Top-left cell of the chart. Default: right of the source.",
+                "maxLength": 16,
+                "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                "type": "string"
+              },
+              "donut": {
+                "type": "boolean"
+              },
+              "has_header": {
+                "description": "First row (or column) names the series. Default true.",
+                "type": "boolean"
+              },
+              "has_labels": {
+                "description": "First column (or row) holds the category labels. Default true.",
+                "type": "boolean"
+              },
+              "height": {
+                "default": 300,
+                "maximum": 3000,
+                "minimum": 60,
+                "type": "integer"
+              },
+              "histogram": {
+                "additionalProperties": false,
+                "properties": {
+                  "bin_width": {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "bins": {
+                    "maximum": 200,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "legend": {
+                "additionalProperties": false,
+                "properties": {
+                  "position": {
+                    "enum": [
+                      "top",
+                      "bottom",
+                      "left",
+                      "right"
+                    ]
+                  },
+                  "show": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "orientation": {
+                "description": "columns: each column is a series (default); rows: each row is.",
+                "enum": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "palette": {
+                "items": {
+                  "maxLength": 7,
+                  "pattern": "^#[0-9A-Fa-f]{6}$",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              "scorecard": {
+                "additionalProperties": false,
+                "properties": {
+                  "agg": {
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "min",
+                      "max",
+                      "count",
+                      "last"
+                    ]
+                  },
+                  "compare": {
+                    "type": "boolean"
+                  },
+                  "number_format": {
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "series": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "color": {
+                      "maxLength": 7,
+                      "pattern": "^#[0-9A-Fa-f]{6}$",
+                      "type": "string"
+                    },
+                    "index": {
+                      "maximum": 1000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "name": {
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "secondary_axis": {
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "column",
+                        "line",
+                        "area",
+                        "scatter"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              "smooth": {
+                "type": "boolean"
+              },
+              "source": {
+                "description": "Data range in A1, e.g. \"A1:C13\" (first column = labels).",
+                "maxLength": 32,
+                "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+                "type": "string"
+              },
+              "source_sheet": {
+                "description": "Sheet of the data range. Default: the chart sheet.",
+                "maxLength": 100,
+                "type": "string"
+              },
+              "stacking": {
+                "enum": [
+                  "none",
+                  "stacked",
+                  "percent"
+                ]
+              },
+              "subtitle": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "column",
+                  "bar",
+                  "line",
+                  "area",
+                  "pie",
+                  "scatter",
+                  "combo",
+                  "histogram",
+                  "waterfall",
+                  "scorecard"
+                ]
+              },
+              "waterfall": {
+                "additionalProperties": false,
+                "properties": {
+                  "show_total": {
+                    "type": "boolean"
+                  },
+                  "total_label": {
+                    "maxLength": 100,
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "width": {
+                "default": 480,
+                "maximum": 3000,
+                "minimum": 80,
+                "type": "integer"
+              },
+              "x_axis": {
+                "additionalProperties": false,
+                "properties": {
+                  "hidden": {
+                    "type": "boolean"
+                  },
+                  "log": {
+                    "type": "boolean"
+                  },
+                  "max": {
+                    "type": "number"
+                  },
+                  "min": {
+                    "type": "number"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "y2_axis": {
+                "additionalProperties": false,
+                "properties": {
+                  "hidden": {
+                    "type": "boolean"
+                  },
+                  "log": {
+                    "type": "boolean"
+                  },
+                  "max": {
+                    "type": "number"
+                  },
+                  "min": {
+                    "type": "number"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "y_axis": {
+                "additionalProperties": false,
+                "properties": {
+                  "hidden": {
+                    "type": "boolean"
+                  },
+                  "log": {
+                    "type": "boolean"
+                  },
+                  "max": {
+                    "type": "number"
+                  },
+                  "min": {
+                    "type": "number"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "source"
+            ],
+            "type": "object"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
       },
       "annotations": {
-        "title": "Create a chart",
-        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create a chart"
       }
     },
     {
@@ -2233,108 +854,31 @@
       "title": "Create a pivot table",
       "description": "Add a pivot table over a source range (first row = headers) on a new sheet, like the editor's Insert > Pivot table. Fields are source columns by header text or 0-based index. The output sheet is computed by each open editor from the source (not stored, so it reads empty through this connection) and is read-only. People editing the workbook see it at once; it is edited in the app.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "workbook",
-          "source"
-        ],
         "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet of the source range. Default: the first visible sheet."
-          },
-          "source": {
-            "type": "string",
-            "maxLength": 32,
-            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
-            "description": "Source range with a header row, e.g. \"A1:F500\"."
-          },
-          "rows": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "anyOf": [
-                {
-                  "type": [
-                    "string",
-                    "integer"
-                  ],
-                  "maxLength": 200,
-                  "minimum": 0,
-                  "description": "Source column: its header text or its 0-based index in the source range."
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "field"
-                  ],
-                  "properties": {
-                    "field": {
-                      "type": [
-                        "string",
-                        "integer"
-                      ],
-                      "maxLength": 200,
-                      "minimum": 0,
-                      "description": "Source column: its header text or its 0-based index in the source range."
-                    },
-                    "group": {
-                      "enum": [
-                        "year",
-                        "quarter",
-                        "month",
-                        "day",
-                        "yearQuarter",
-                        "yearMonth"
-                      ]
-                    }
-                  }
-                }
-              ]
-            }
-          },
           "cols": {
-            "type": "array",
-            "maxItems": 10,
             "items": {
               "anyOf": [
                 {
+                  "description": "Source column: its header text or its 0-based index in the source range.",
+                  "maxLength": 200,
+                  "minimum": 0,
                   "type": [
                     "string",
                     "integer"
-                  ],
-                  "maxLength": 200,
-                  "minimum": 0,
-                  "description": "Source column: its header text or its 0-based index in the source range."
+                  ]
                 },
                 {
-                  "type": "object",
                   "additionalProperties": false,
-                  "required": [
-                    "field"
-                  ],
                   "properties": {
                     "field": {
+                      "description": "Source column: its header text or its 0-based index in the source range.",
+                      "maxLength": 200,
+                      "minimum": 0,
                       "type": [
                         "string",
                         "integer"
-                      ],
-                      "maxLength": 200,
-                      "minimum": 0,
-                      "description": "Source column: its header text or its 0-based index in the source range."
+                      ]
                     },
                     "group": {
                       "enum": [
@@ -2346,31 +890,155 @@
                         "yearMonth"
                       ]
                     }
-                  }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
                 }
               ]
-            }
+            },
+            "maxItems": 10,
+            "type": "array"
           },
-          "values": {
-            "type": "array",
-            "maxItems": 20,
+          "filters": {
             "items": {
-              "type": "object",
               "additionalProperties": false,
+              "properties": {
+                "exclude": {
+                  "items": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                "field": {
+                  "description": "Source column: its header text or its 0-based index in the source range.",
+                  "maxLength": 200,
+                  "minimum": 0,
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "include": {
+                  "items": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                }
+              },
               "required": [
                 "field"
               ],
-              "properties": {
-                "field": {
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "output_sheet": {
+            "description": "Name of the new output sheet. Default \"Pivot N\".",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "anyOf": [
+                {
+                  "description": "Source column: its header text or its 0-based index in the source range.",
+                  "maxLength": 200,
+                  "minimum": 0,
                   "type": [
                     "string",
                     "integer"
-                  ],
-                  "maxLength": 200,
-                  "minimum": 0,
-                  "description": "Source column: its header text or its 0-based index in the source range."
+                  ]
                 },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "description": "Source column: its header text or its 0-based index in the source range.",
+                      "maxLength": 200,
+                      "minimum": 0,
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "group": {
+                      "enum": [
+                        "year",
+                        "quarter",
+                        "month",
+                        "day",
+                        "yearQuarter",
+                        "yearMonth"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "sheet": {
+            "description": "Sheet of the source range. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "source": {
+            "description": "Source range with a header row, e.g. \"A1:F500\".",
+            "maxLength": 32,
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+            "type": "string"
+          },
+          "subtotals": {
+            "additionalProperties": false,
+            "properties": {
+              "cols": {
+                "type": "boolean"
+              },
+              "rows": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "totals": {
+            "additionalProperties": false,
+            "properties": {
+              "cols": {
+                "type": "boolean"
+              },
+              "rows": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "values": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
                 "agg": {
+                  "default": "sum",
                   "enum": [
                     "sum",
                     "count",
@@ -2378,16 +1046,24 @@
                     "min",
                     "max",
                     "counta"
-                  ],
-                  "default": "sum"
+                  ]
+                },
+                "field": {
+                  "description": "Source column: its header text or its 0-based index in the source range.",
+                  "maxLength": 200,
+                  "minimum": 0,
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
                 },
                 "label": {
-                  "type": "string",
-                  "maxLength": 200
+                  "maxLength": 200,
+                  "type": "string"
                 },
                 "number_format": {
-                  "type": "string",
-                  "maxLength": 64
+                  "maxLength": 64,
+                  "type": "string"
                 },
                 "show_as": {
                   "enum": [
@@ -2397,152 +1073,1476 @@
                     "pctTotal"
                   ]
                 }
-              }
-            }
-          },
-          "filters": {
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
+              },
               "required": [
                 "field"
               ],
-              "properties": {
-                "field": {
-                  "type": [
-                    "string",
-                    "integer"
-                  ],
-                  "maxLength": 200,
-                  "minimum": 0,
-                  "description": "Source column: its header text or its 0-based index in the source range."
-                },
-                "include": {
-                  "type": "array",
-                  "maxItems": 500,
-                  "items": {
-                    "type": "string",
-                    "maxLength": 200
-                  }
-                },
-                "exclude": {
-                  "type": "array",
-                  "maxItems": 500,
-                  "items": {
-                    "type": "string",
-                    "maxLength": 200
-                  }
-                }
-              }
-            }
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
-          "subtotals": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [],
-            "properties": {
-              "rows": {
-                "type": "boolean"
-              },
-              "cols": {
-                "type": "boolean"
-              }
-            }
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
           },
-          "totals": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [],
-            "properties": {
-              "rows": {
-                "type": "boolean"
-              },
-              "cols": {
-                "type": "boolean"
-              }
-            }
-          },
-          "output_sheet": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100,
-            "description": "Name of the new output sheet. Default \"Pivot N\"."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "workbook",
+          "source"
+        ],
+        "type": "object"
       },
       "annotations": {
-        "title": "Create a pivot table",
-        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create a pivot table"
       }
     },
     {
-      "name": "sheets_add_comment",
-      "title": "Add a comment",
-      "description": "Start a comment thread on a cell, or reply to a thread (reply_to). AI comments carry no @mentions and notify no one.",
+      "name": "sheets_create_workbook",
+      "title": "Create a workbook",
+      "description": "New workbook in a workspace, optionally with sheets and starting data. Data can be passed per sheet here (`values` as rows from A1, or `cells` with only the filled cells, up to 10,000 filled cells in total), or the workbook can be created empty and filled with sheets_write_range (large data can be written in blocks, e.g. 500 rows × 20 columns, one sheets_write_range call per block). sheets_import_xlsx brings in an .xlsx file a person attached. Columns are widened to fit the starting values unless autofit is false. The result carries a `url` a person can open (when the deployment has a public origin).",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "workbook",
-          "text"
-        ],
         "properties": {
-          "workbook": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workbook id (from sheets_list_workbooks)."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
-          },
-          "sheet": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "Sheet name or id. Default: the first visible sheet."
-          },
-          "cell": {
-            "type": "string",
-            "maxLength": 16,
-            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
-            "description": "One cell in A1 notation, e.g. \"C4\"."
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2000
-          },
-          "reply_to": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Thread id (from sheets_list_comments) to reply to; without it a new thread is started."
+          "autofit": {
+            "default": true,
+            "description": "Widens the columns that were written to so the text fits (it does not narrow any), by estimate (no fonts server-side; formula results are not counted). Default true; false leaves widths as they are.",
+            "type": "boolean"
           },
           "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
             "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheets": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "cells": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "description": "One A1 cell, e.g. \"B7\".",
+                            "maxLength": 16,
+                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                            "maxLength": 10000,
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20000,
+                      "type": "array"
+                    },
+                    {
+                      "additionalProperties": {
+                        "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                        "maxLength": 10000,
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "maxProperties": 20000,
+                      "propertyNames": {
+                        "description": "One A1 cell, e.g. \"B7\".",
+                        "maxLength": 16,
+                        "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  ],
+                  "description": "Only the cells to write (sparse; an alternative to values): a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format."
+                },
+                "name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "values": {
+                  "description": "Rows of cell values (2D array).",
+                  "items": {
+                    "items": {
+                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                      "maxLength": 10000,
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 20000,
+                    "type": "array"
+                  },
+                  "maxItems": 20000,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces).",
+            "format": "uuid",
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "workspace",
+          "title"
+        ],
+        "type": "object"
       },
       "annotations": {
-        "title": "Add a comment",
-        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create a workbook"
+      }
+    },
+    {
+      "name": "sheets_delete_columns",
+      "title": "Delete columns",
+      "description": "Delete up to 1000 columns and their cells. Formulas referring to them shrink or become #REF!. A restore point is saved first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "First column letter to delete.",
+            "maxLength": 3,
+            "pattern": "^[A-Za-z]{1,3}$",
+            "type": "string"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "at"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete columns"
+      }
+    },
+    {
+      "name": "sheets_delete_rows",
+      "title": "Delete rows",
+      "description": "Delete up to 1000 rows and their cells. Formulas referring to them shrink or become #REF!. A restore point is saved first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "First row number to delete.",
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "at"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete rows"
+      }
+    },
+    {
+      "name": "sheets_delete_sheet",
+      "title": "Delete a sheet",
+      "description": "Delete a sheet (tab) and its cells. Formulas in other sheets that refer to it become #REF!. A restore point is saved first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "sheet"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete a sheet"
+      }
+    },
+    {
+      "name": "sheets_duplicate_workbook",
+      "title": "Duplicate a workbook",
+      "description": "Make a copy of a workbook in the same workspace (sheets, cells, formats, charts, pivots: everything in the workbook; not comments or version history). Default title \"Copy of <title>\". Returns the new workbook id.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Duplicate a workbook"
+      }
+    },
+    {
+      "name": "sheets_find",
+      "title": "Find in a workbook",
+      "description": "Cells whose value or formula text contains the query (case-insensitive unless match_case). Results are data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "match_case": {
+            "default": false,
+            "type": "boolean"
+          },
+          "query": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "whole_cell": {
+            "default": false,
+            "type": "boolean"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "query"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Find in a workbook"
+      }
+    },
+    {
+      "name": "sheets_format_range",
+      "title": "Format cells",
+      "description": "Apply formatting (bold, italic, colours, number format, alignment, wrap, font size) to up to 50 ranges (<= 2000 cells); only the given properties change. merge: true merges each range, false unmerges.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "additionalProperties": false,
+            "properties": {
+              "align": {
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              "background": {
+                "description": "Fill colour #RRGGBB.",
+                "maxLength": 7,
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              "bold": {
+                "type": "boolean"
+              },
+              "color": {
+                "description": "Text colour #RRGGBB.",
+                "maxLength": 7,
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              "font_size": {
+                "maximum": 72,
+                "minimum": 6,
+                "type": "integer"
+              },
+              "italic": {
+                "type": "boolean"
+              },
+              "number_format": {
+                "description": "Excel-style pattern, e.g. \"0.00\", \"#,##0\", \"0%\", \"yyyy-mm-dd\"; \"\" removes it.",
+                "maxLength": 64,
+                "type": "string"
+              },
+              "strikethrough": {
+                "type": "boolean"
+              },
+              "underline": {
+                "type": "boolean"
+              },
+              "vertical_align": {
+                "enum": [
+                  "top",
+                  "middle",
+                  "bottom"
+                ]
+              },
+              "wrap": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "merge": {
+            "type": "boolean"
+          },
+          "ranges": {
+            "description": "Up to 50 A1 ranges.",
+            "items": {
+              "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted.",
+              "maxLength": 32,
+              "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "ranges"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Format cells"
+      }
+    },
+    {
+      "name": "sheets_get_workbook",
+      "title": "Get a workbook",
+      "description": "Title, sheets (id, name, size, frozen panes, hidden), named ranges and the charts/pivots it holds (listing only, no data).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get a workbook"
+      }
+    },
+    {
+      "name": "sheets_import_xlsx",
+      "title": "Import an Excel file",
+      "description": "Import an Excel (.xlsx) file the user attached in the chat as a new workbook in a workspace, keeping sheets, values, formulas, formatting, merged cells, charts and pictures where supported. It brings a whole spreadsheet file into Sheets in one call (an alternative to writing its cells with sheets_write_range). The attached file is the `file` parameter. Clients that can't attach files may send the bytes as `file_base64` (≤ 5 MB). Returns the new workbook's link and a report of anything that couldn't be imported. Supports .xlsx only (not .xls or .csv; CSV rows can be written into a created workbook).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "additionalProperties": false,
+            "description": "The .xlsx file the user attached in the chat.",
+            "properties": {
+              "content_base64": {
+                "description": "The file bytes, base64 (added by the gateway).",
+                "maxLength": 27962028,
+                "type": "string"
+              },
+              "download_url": {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              "file_id": {
+                "maxLength": 256,
+                "type": "string"
+              },
+              "file_name": {
+                "maxLength": 255,
+                "type": "string"
+              },
+              "mime_type": {
+                "maxLength": 255,
+                "type": "string"
+              }
+            },
+            "required": [
+              "download_url",
+              "file_id"
+            ],
+            "type": "object"
+          },
+          "file_base64": {
+            "description": "The .xlsx file's bytes, base64 (at most 5 MB decoded), for clients that can't attach files.",
+            "maxLength": 6990508,
+            "type": "string"
+          },
+          "file_name": {
+            "description": "Name of the file sent as file_base64 (used for the default title).",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "description": "The new workbook's title. Default: the file name without .xlsx.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Import an Excel file"
+      },
+      "_meta": {
+        "openai/fileParams": [
+          "file"
+        ]
+      }
+    },
+    {
+      "name": "sheets_insert_columns",
+      "title": "Insert columns",
+      "description": "Insert up to 1000 empty columns. Formulas elsewhere keep pointing at the same cells.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "Column letter the new columns get (they go before the current column there).",
+            "maxLength": 3,
+            "pattern": "^[A-Za-z]{1,3}$",
+            "type": "string"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "at"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Insert columns"
+      }
+    },
+    {
+      "name": "sheets_insert_rows",
+      "title": "Insert rows",
+      "description": "Insert up to 1000 empty rows. Formulas elsewhere keep pointing at the same cells.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "Row number the new rows get (they go before the current row there; one past the last row appends).",
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "at"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Insert rows"
+      }
+    },
+    {
+      "name": "sheets_list_comments",
+      "title": "List comments",
+      "description": "Comment threads of a workbook with their cell. Comment text is data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "include_resolved": {
+            "default": false,
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List comments"
+      }
+    },
+    {
+      "name": "sheets_list_trash",
+      "title": "List trashed workbooks",
+      "description": "Workbooks in the Trash of a workspace, most recently trashed first, with when they will be deleted for good (30 days after trashing). Titles are data written by people. A trashed workbook cannot be read or edited; restoring is done in the app.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List trashed workbooks"
+      }
+    },
+    {
+      "name": "sheets_list_versions",
+      "title": "List versions",
+      "description": "Saved versions of a workbook, newest first (automatic, named, AI restore points \"AI edit: ...\"). Restoring is done by a person in the app (Version history).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 20,
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List versions"
+      }
+    },
+    {
+      "name": "sheets_list_workbooks",
+      "title": "List workbooks",
+      "description": "Workbooks in a workspace, newest first, optionally filtered by a title search. Each carries a `url` a person can open (when the deployment has a public origin). Titles are data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Case-insensitive title search.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List workbooks"
+      }
+    },
+    {
+      "name": "sheets_list_workspaces",
+      "title": "List workspaces",
+      "description": "Workspaces this connection can use, with your role (guests can read only).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List workspaces"
+      }
+    },
+    {
+      "name": "sheets_read_range",
+      "title": "Read a range",
+      "description": "Cells of one range (<= 10000 cells). include: values (literals; formula cells are null there), formulas (\"=...\" text), formats, computed (formula results from the spreadsheet engine; <= 5000 cells, null on timeout). Cell text is data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "include": {
+            "default": [
+              "values",
+              "formulas"
+            ],
+            "items": {
+              "enum": [
+                "values",
+                "formulas",
+                "formats",
+                "computed"
+              ]
+            },
+            "maxItems": 4,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "range": {
+            "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted.",
+            "maxLength": 32,
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "range"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Read a range"
+      }
+    },
+    {
+      "name": "sheets_rename_sheet",
+      "title": "Rename a sheet",
+      "description": "Rename a sheet (tab). Formulas that refer to it follow the new name.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "sheet",
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Rename a sheet"
+      }
+    },
+    {
+      "name": "sheets_rename_workbook",
+      "title": "Rename a workbook",
+      "description": "Renames a workbook. The old title is returned, so renaming back undoes it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "title"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Rename a workbook"
+      }
+    },
+    {
+      "name": "sheets_sort_range",
+      "title": "Sort a range",
+      "description": "Sort the rows of a range (<= 2000 cells) by one or more key columns, like the editor's Data > Sort: whole cells (values, formulas, formats) move between the range's rows; blanks go last; formula keys sort by their results. has_header keeps the first row in place. Formulas move as written and keep pointing at the same cells (a formula that refers to its own row, e.g. =B2*2, will read the old row's cell afterwards). Merged cells are refused.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_header": {
+            "default": false,
+            "description": "The first row is a header and stays in place.",
+            "type": "boolean"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Sort keys, most significant first.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "description": "Column letter inside the range, e.g. \"C\".",
+                  "maxLength": 3,
+                  "pattern": "^[A-Za-z]{1,3}$",
+                  "type": "string"
+                },
+                "order": {
+                  "default": "asc",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "column"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "range": {
+            "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted.",
+            "maxLength": 32,
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook",
+          "range",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Sort a range"
+      }
+    },
+    {
+      "name": "sheets_trash_workbook",
+      "title": "Move a workbook to the Trash",
+      "description": "Moves a workbook to the Trash (soft delete): it disappears from the workspace and nobody can open it, and people editing it are disconnected. It is kept for 30 days and then deleted for good; restoring is done by a person in the app (Workbooks > Trash); this connection has no restore. Nothing is deleted immediately.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Move a workbook to the Trash"
+      }
+    },
+    {
+      "name": "sheets_write_range",
+      "title": "Write cells",
+      "description": "Write values and formulas (strings starting with \"=\") into cells. Up to 10,000 filled cells per call. `range` is the top-left cell (e.g. \"A1\") or a block like \"A1:T100\"; `values` is a list of rows, which may be shorter than the block (missing trailing cells are left as they are). Sparse data can be given as `cells` with only the filled cells ([{ref:\"B7\", value:12.5}] or {\"B7\":12.5}). null or \"\" clears a cell's value and keeps its formatting. More data can be written in further calls, one block each. Every call saves a version a person can restore. sheets_import_xlsx imports an .xlsx file a person attached. `data` writes up to 50 blocks (each with range + values, or cells) in one call. Optional if_unchanged (with values; same shape: the values as read, formulas as \"=...\"): if any cell changed since, nothing is written and the current values come back (conflict). Edits merge live with people editing the workbook. The written columns are widened (not narrowed) to fit the new text unless autofit is false.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "autofit": {
+            "default": true,
+            "description": "Widens the columns that were written to so the text fits (it does not narrow any), by estimate (no fonts server-side; formula results are not counted). Default true; false leaves widths as they are.",
+            "type": "boolean"
+          },
+          "cells": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ref": {
+                      "description": "One A1 cell, e.g. \"B7\".",
+                      "maxLength": 16,
+                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                      "type": "string"
+                    },
+                    "value": {
+                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                      "maxLength": 10000,
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ref"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20000,
+                "type": "array"
+              },
+              {
+                "additionalProperties": {
+                  "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                  "maxLength": 10000,
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "maxProperties": 20000,
+                "propertyNames": {
+                  "description": "One A1 cell, e.g. \"B7\".",
+                  "maxLength": 16,
+                  "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            ],
+            "description": "Only the cells to write (sparse; an alternative to values): a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format."
+          },
+          "data": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "cells": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "description": "One A1 cell, e.g. \"B7\".",
+                            "maxLength": 16,
+                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                            "maxLength": 10000,
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20000,
+                      "type": "array"
+                    },
+                    {
+                      "additionalProperties": {
+                        "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                        "maxLength": 10000,
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "maxProperties": 20000,
+                      "propertyNames": {
+                        "description": "One A1 cell, e.g. \"B7\".",
+                        "maxLength": 16,
+                        "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  ],
+                  "description": "Only the cells to write (sparse; an alternative to values): a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format."
+                },
+                "if_unchanged": {
+                  "description": "Rows of cell values (2D array).",
+                  "items": {
+                    "items": {
+                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                      "maxLength": 10000,
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 20000,
+                    "type": "array"
+                  },
+                  "maxItems": 20000,
+                  "type": "array"
+                },
+                "range": {
+                  "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted.",
+                  "maxLength": 32,
+                  "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+                  "type": "string"
+                },
+                "sheet": {
+                  "description": "Sheet name or id. Default: the first visible sheet.",
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "values": {
+                  "description": "Rows of cell values (2D array).",
+                  "items": {
+                    "items": {
+                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                      "maxLength": 10000,
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxItems": 20000,
+                    "type": "array"
+                  },
+                  "maxItems": 20000,
+                  "type": "array"
+                }
+              },
+              "required": [],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "if_unchanged": {
+            "description": "Rows of cell values (2D array).",
+            "items": {
+              "items": {
+                "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                "maxLength": 10000,
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "maxItems": 20000,
+              "type": "array"
+            },
+            "maxItems": 20000,
+            "type": "array"
+          },
+          "range": {
+            "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted.",
+            "maxLength": 32,
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+            "type": "string"
+          },
+          "sheet": {
+            "description": "Sheet name or id. Default: the first visible sheet.",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "values": {
+            "description": "Rows of cell values (2D array).",
+            "items": {
+              "items": {
+                "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format).",
+                "maxLength": 10000,
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "maxItems": 20000,
+              "type": "array"
+            },
+            "maxItems": 20000,
+            "type": "array"
+          },
+          "workbook": {
+            "description": "Workbook id (from sheets_list_workbooks).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbook"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Write cells"
       }
     }
   ]
