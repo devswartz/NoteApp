@@ -1441,6 +1441,28 @@ test('a workspace with no org ("ws:") a task keeps: no decision is open, it stay
   assert.ok(!(await keptRows()).ownerless.some((o) => o.workspaceId === w2), 'named by a task: on the kept list, not the ownerless one');
 });
 
+test('the hold is set between the checks of a delete and its transaction: read again there, refused (held), nothing deleted', async () => {
+  const e = await erasure();
+  const { p, id } = await keptUnknown('Hold in between');
+  core.directory.state.orgReads.clear();
+  for (const value of ['*', p.org]) {
+    e.erasureHooks.beforeKeptDelete = () => void (process.env[HOLD] = value);
+    try {
+      const r = await decide(id, p.org, 'delete');
+      assert.deepEqual([r.status, r.data.code], [409, 'held'], value === '*' ? 'everything held' : 'this org held');
+    } finally {
+      delete e.erasureHooks.beforeKeptDelete;
+      delete process.env[HOLD];
+    }
+    assert.ok(exists(p.org) && pageThere(p.page), 'nothing deleted');
+    assert.deepEqual(keptOf(id), [`kept:unknown:${p.org}`]);
+    assert.equal(confirmsFor(id).length, 0);
+  }
+  const out = await decide(id, p.org, 'delete');
+  assert.deepEqual([out.status, out.data.left], [200, 0], 'with the hold lifted it goes through');
+  assert.ok(!exists(p.org));
+});
+
 /** One person with two accounts here, each with a personal org nothing shows to be theirs: one task, two "unknown" entries. */
 async function twoNeverOwned(name: string) {
   const a = await personalOrg(`${name} A`, 'personal_new', false);

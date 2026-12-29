@@ -347,7 +347,8 @@ the decision, a refusal included. No answer and no log line carries a sub.
   - the erasure recorded that nobody else was in the workspace (`others_not_ruled_out` otherwise; "Was anyone else
     in it at the erasure" below);
   - the closed-org retention hold (`CLOSED_ORG_RETENTION_HOLD`) does not hold the org (`held`). Read as the job
-    reads it: a value that can't be read (`*` included) or an id that matches no org holds every org;
+    reads it: a value that can't be read (`*` included) or an id that matches no org holds every org. It is read
+    here and once more inside the deleting transaction, so a hold set while the core is being asked still stops it;
   - a fresh `GET /v1/orgs/{id}`, outside any transaction, says personal and closed: `core_unreachable` (no answer,
     5xx, 401, 403, 429), `core_not_found` (404 never means closed), `core_not_personal`, `core_not_closed`;
   - nobody who still exists is in the workspace now, has a share in it or has work in it: `others_member`,

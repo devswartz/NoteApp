@@ -843,7 +843,8 @@ const OTHERS_TEXT: Record<repo.OthersReason, string> = {
  *     decide above). Without the record it cannot be ruled out (others_not_ruled_out): after the erasure the person's
  *     own work and a former member's both name the "Deleted user" stand-in;
  *   - the closed-org retention hold (CLOSED_ORG_RETENTION_HOLD, retentionHold.ts) does not hold the org (held), read
- *     as the job reads it: an unreadable value, or an id that matches no org, holds every org;
+ *     as the job reads it: an unreadable value, or an id that matches no org, holds every org. Read before the
+ *     core is asked and again inside the deleting transaction;
  *   - a fresh read of the org at the core, outside any transaction, says personal and closed. 404 never means closed,
  *     and an unreachable core decides nothing;
  *   - no account that still exists is in the workspace now, has a share in it or has work in it, asked in full right
@@ -884,9 +885,13 @@ export async function decideKept(deletionId: string, target: string, decision: '
   if (!repo.ownedOrgIdsOf(row).includes(target)) throw new KeptRefused('not_shown_owned', "The org was not shown to be this person's own: it can only be decided as not theirs");
   if (!repo.taskFacts(row).alone.includes(target))
     throw new KeptRefused('others_not_ruled_out', 'The erasure did not record that nobody else was in the workspace or had work in it, and it can no longer be found out; it cannot be deleted');
-  const hold = readRetentionHold();
-  if (heldNow(hold, hold.malformed ? [] : await withSystemScope(SCOPE, (db) => orgIdsMatching(db, [...hold.orgs])), target))
-    throw new KeptRefused('held', `The closed-org retention hold (${HOLD_ENV}) holds this org; nothing was deleted`);
+  // Read from the environment each time it is asked, as the job reads it; asked again inside the deleting transaction.
+  const heldBy = async (db: Parameters<typeof find>[0]) => {
+    const hold = readRetentionHold();
+    if (heldNow(hold, hold.malformed ? [] : await orgIdsMatching(db, [...hold.orgs]), target))
+      throw new KeptRefused('held', `The closed-org retention hold (${HOLD_ENV}) holds this org; nothing was deleted`);
+  };
+  await withSystemScope(SCOPE, heldBy);
   const m = await withSystemScope(SCOPE, (db) => repo.personalWorkspaceOf(db, target));
   if (!m) throw new KeptRefused('not_personal_here', 'No workspace is mapped to this org as a personal org here');
   const workspaceId = m.workspace_id;
@@ -911,6 +916,7 @@ export async function decideKept(deletionId: string, target: string, decision: '
         throw new KeptRefused('changed', 'The task changed meanwhile; nothing was deleted');
       const same = (await repo.personalWorkspaceOf(tx, target))?.workspace_id === workspaceId;
       if (!same) throw new KeptRefused('changed', 'The workspace is gone or mapped differently now; nothing was deleted');
+      await heldBy(tx); // a hold set since the first look still stops it
       const since = await repo.othersInWorkspace(tx, workspaceId, [], 'ignored', 'access');
       if (since) throw new KeptRefused(`others_${since}`, OTHERS_TEXT[since]);
       const e = await eraseWorkspacesIn(tx, [workspaceId]);
