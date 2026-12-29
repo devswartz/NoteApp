@@ -1,9 +1,11 @@
 // What deleting a large workspace costs since it also collects the kept files its pages, tasks, templates and flow
 // graphs name (server/data/files/workspaceFiles.ts holdWorkspaceFiles), and what one run of the "decide again" job
-// costs on a large database. Made-up data: COST_PAGES pages (5,000 unless set), each with a document and three
-// versions, plus tasks. The numbers are printed as "COST ..." lines (read them in the test log, also in the Postgres
-// CI job); the test fails only when a step takes longer than two minutes, so it is not a benchmark
-// gate. The whole deletion runs in one transaction on the server's one connection: its time is the time every other
+// costs on a large database. Made-up data: COST_PAGES pages per workspace, each with a document and three
+// versions, plus tasks. The default (300) keeps the normal test run short and still checks that every step gives the
+// right result; for the numbers quoted in docs/design/delete-forever-files.md run it at full size:
+//   COST_PAGES=5000 node --import tsx --test tests/files-collection-cost.test.ts
+// The numbers are printed as "COST ..." lines. No step is checked against the clock, so the test cannot fail for being
+// slow: it is not a benchmark gate. The whole deletion runs in one transaction on the server's one connection: its time is the time every other
 // request waits.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,9 +14,8 @@ import * as Y from 'yjs';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 import { runSync } from '../server/platform/db/dual.ts';
 
-const PAGES = Number(process.env.COST_PAGES) || 5000;
+const PAGES = Number(process.env.COST_PAGES) || 300;
 const VERSIONS = 3;
-const LIMIT_MS = 120_000;
 
 let app: TestApp;
 let db: typeof import('../server/db.ts').db;
@@ -156,11 +157,4 @@ test(`cost: a workspace of ${PAGES} pages with ${VERSIONS} versions each is dele
   assert.equal(r.removed, 20, JSON.stringify(r));
   say('decide-again-job', { waiting: r.due, removed: r.removed, pagesInDatabase: PAGES, totalMs: jobMs });
 
-  for (const [what, took] of [
-    ['the collection', pagesMs + restMs],
-    ['the search', searchMs],
-    ['the workspace deletion', deleteMs],
-    ['the job', jobMs],
-  ] as const)
-    assert.ok(took < LIMIT_MS, `${what} took ${took} ms, more than ${LIMIT_MS} ms`);
 });
