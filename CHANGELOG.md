@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Changed
+- Server: a personal workspace whose owner's account was deleted by the account service is no longer deleted 30 days after its organization closed while other people are in it. It stays when someone else is a member, has a page or notebook of it shared with them, or has work in it (notebooks, pages, page versions, recorded edits, tasks, comments, files, templates, Flow graphs). It is counted on the administrator's status page and an alert that names the reason is logged at most once a day; it is deleted once it holds nothing of anyone else. Closed team organizations are unchanged.
+
 ## v1.5.128
 
 A web and server release; the desktop and App Store apps are unchanged.
