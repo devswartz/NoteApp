@@ -1,10 +1,11 @@
 // The module sign-out contract (src/modules/lifecycle.ts; `ModuleLifecycle` in @suite/contracts 0.3.0) with the real
-// @suite-app/slides-web 0.1.10 package: a deck closed with changes the server has not confirmed stays connected, so
-// the host asks through hasUnstoredWork() before it signs out or reloads for a new version, and calls dispose() before
+// @suite-app/slides-web 0.1.12 package: a deck closed with changes the server has not confirmed stays connected, and
+// text typed but not sent is kept, so the host asks through hasUnstoredWork() before it signs out or reloads for a new version, and calls dispose() before
 // the session ends.
 // The Slides BFF (/x/slides/*) is a stand-in in the browser (page.route, routeWebSocket). Its socket sends what a sync
 // 0.5.11 server sends first (write access, an empty deck) and then never confirms anything: the title slide the editor
-// gives a new deck is the unconfirmed change. Sign-in is the e2e server's own password login. Generated data only.
+// gives a new deck is the unconfirmed change. The tests of unsent text ask for `confirms`, a server that stores and
+// confirms what it gets, so that the typed text is all there is to lose. Sign-in is the e2e server's own password login. Generated data only.
 // See 89-docs-unsaved-signout.spec.ts for Docs and 90-module-lifecycle.spec.ts for Files.
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { PASSWORD, createUser, api, type TestUser } from './helpers.ts';
@@ -24,6 +25,12 @@ interface Bff {
   deck: 'live' | 'trashed' | 'unshared';
   /** The workspace of the Slides session (the module switches it to the host's). */
   tenant: string;
+  /** No line: every request to the stand-in fails unanswered and every new socket drops. */
+  offline: boolean;
+  /** Store what the editor sends, send it to later connections, and answer SAVE with SAVED. */
+  confirms: boolean;
+  /** The sync updates stored while `confirms`. */
+  stored: Buffer[];
   /** Close every open socket the way a server does when the deck goes away, or the line drops (1006). */
   closeAll(code: number): Promise<void>;
 }
@@ -39,6 +46,9 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     conns: [],
     deck: 'live',
     tenant: ORG_A,
+    offline: false,
+    confirms: false,
+    stored: [],
     closeAll: async (code) => {
       for (const c of [...bff.conns]) await c.ws.close({ code }).catch(() => {});
     },
@@ -57,6 +67,7 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
   });
   await page.route('**/x/slides/**', async (route) => {
     const req = route.request();
+    if (bff.offline) return route.abort('internetdisconnected').catch(() => {});
     const path = new URL(req.url()).pathname.slice('/x/slides'.length);
     bff.calls.push(`${req.method()} ${path}`);
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => {});
@@ -76,6 +87,7 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     if (rest === '/trash') return json({ documents: [], retentionDays: 30 });
     if (rest === '/members') return json({ members: [], canManage: true });
     if (rest === `/documents/${DECK}` && ws[1] === ORG_A) return bff.deck === 'live' ? json(deck) : bff.deck === 'trashed' ? json({ error: 'in_trash' }, 410) : json({ error: 'forbidden' }, 403);
+    if (rest === `/documents/${DECK}/access` && bff.confirms) return json({ role: 'owner' }); // shows the "Save version" field
     if (rest === `/documents/${DECK}/comments`) return json({ comments: [], canComment: true });
     if (rest === `/documents/${DECK}/snapshots`) return json({ snapshots: [] });
     return json({ error: 'not_found' }, 404);
@@ -85,10 +97,17 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     bff.conns.push(c);
     bff.calls.push(`WS ${new URL(ws.url()).pathname.slice('/x/slides'.length)}`);
     ws.onClose(() => void (c.closedByPage = true));
-    ws.onMessage(() => {}); // nothing the editor sends is ever confirmed
+    // Unless `confirms`, nothing the editor sends is ever confirmed. Frame: type, then for SYNC (0) its step, then payload.
+    ws.onMessage((m) => {
+      if (!bff.confirms || typeof m === 'string') return;
+      if (m[0] === 0 && (m[1] === 1 || m[1] === 2)) bff.stored.push(Buffer.from([0, 2, ...m.subarray(2)]));
+      else if (m[0] === 2) ws.send(Buffer.from([3, ...m.subarray(1)])); // SAVE -> SAVED, same request id
+    });
+    if (bff.offline) return void ws.close().catch(() => {});
     if (bff.deck !== 'live') return void ws.close({ code: 1008 }).catch(() => {});
     try {
-      for (const f of FIRST_FRAMES) ws.send(Buffer.from(f));
+      // What was stored goes before the SYNC step 2 that tells the editor it has the whole deck.
+      for (const f of [...FIRST_FRAMES.slice(0, -1).map((x) => Buffer.from(x)), ...bff.stored, Buffer.from(FIRST_FRAMES.at(-1)!)]) ws.send(f);
     } catch {
       /* closed meanwhile */
     }
@@ -387,3 +406,125 @@ test('module switch and workspace switch inside the app with an unconfirmed deck
   await expect.poll(() => bff.conns.length, { timeout: 60_000 }).toBeGreaterThan(sockets);
   expect([await marked(page), asked]).toEqual([true, []]);
 });
+
+// Slides 0.1.11: the copy a closed deck left in the tab opens without the server. Only while the Slides module stays on
+// the page: it asks for the session each time it is mounted (docs/combined-app/suite-packages.md, "Slides 0.1.11").
+test('offline: a closed deck with unconfirmed changes opens again; after leaving Slides it needs the server first', async ({ page, context, request }) => {
+  test.setTimeout(90_000);
+  const user = await createUser(request, 'Oda Offline');
+  const bff = await standInSlides(page);
+  await login(page, user);
+  await openDeck(page, user, bff);
+  const title = slides(page).getByText('Presentation title').first();
+  const listed = slides(page).getByText('Quarter review').first();
+
+  bff.offline = true;
+  await context.setOffline(true);
+  await bff.closeAll(1006);
+  // Back to the list and into the deck again: the kept copy opens, though the server cannot be asked about it.
+  await page.goBack();
+  await expect(title).toHaveCount(0);
+  await listed.click();
+  await expect(title).toBeVisible();
+
+  // Out of Slides and back while still offline: the module can't load its session, so no list and no deck.
+  await toNotes(page);
+  await views(page, 'Slides').click();
+  await expect(slides(page).getByRole('button', { name: /try again|retry/i })).toBeVisible();
+  await expect(title).toHaveCount(0);
+
+  // The line is back: the module loads again and the kept deck is still there.
+  bff.offline = false;
+  await context.setOffline(false);
+  await slides(page).getByRole('button', { name: /try again|retry/i }).click();
+  await listed.click();
+  await expect(title).toBeVisible();
+});
+
+// Slides 0.1.12: text typed but not sent (a comment, a version name) is kept in the tab while its
+// field is gone. Before, it went with the field on a move to another section, without a question.
+const COMMENT = 'Ask Sam about the second slide';
+const VERSION = 'Before the rehearsal';
+const commentBox = (page: Page) => slides(page).getByRole('textbox', { name: 'Comment on this slide' });
+const versionBox = (page: Page) => slides(page).getByRole('textbox', { name: 'Version name' });
+const historyTab = (page: Page) => slides(page).getByRole('tab', { name: 'History' }).click();
+
+/** Open the deck of a server that confirms, and its comments and history; nothing of the deck itself is left to save. */
+async function openPanels(page: Page) {
+  await slides(page).getByText('Quarter review').first().click();
+  await expect(slides(page).getByText('Presentation title').first()).toBeVisible();
+  await expect(slides(page).getByText('All changes saved')).toBeVisible();
+  await slides(page).getByRole('button', { name: 'Comments', exact: true }).click();
+}
+
+/** A signed-in user on the deck list of a Slides whose server stores and confirms. */
+async function withConfirmingSlides(page: Page, user: TestUser) {
+  const bff = await standInSlides(page);
+  bff.confirms = true;
+  await login(page, user);
+  await page.goto(`/w/${user.wsId}/slides`);
+  return bff;
+}
+
+test('text typed and not sent is there again after a visit to another section', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const asked = browserQuestions(page);
+  const user = await createUser(request, 'Ines Unsent');
+  const bff = await withConfirmingSlides(page, user);
+  await mark(page);
+
+  await openPanels(page);
+  await commentBox(page).fill(COMMENT); // not posted
+  await historyTab(page);
+  await versionBox(page).fill(VERSION); // not saved
+
+  await toNotes(page);
+  await views(page, 'Slides').click();
+  await openPanels(page);
+  await expect.soft(commentBox(page)).toHaveValue(COMMENT);
+  await historyTab(page);
+  await expect.soft(versionBox(page)).toHaveValue(VERSION);
+
+  // Nothing was sent on the way, and the app asked nothing: it was all in the same page.
+  expect(bff.calls.filter((c) => !c.startsWith('GET ') && !c.startsWith('WS ') && !c.includes('/session'))).toEqual([]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect([await marked(page), asked]).toEqual([true, []]);
+});
+
+for (const where of ['comment', 'version name'] as const) {
+  test(`an unsent ${where} and Slides left: sign-out asks, Cancel keeps the text, "Sign out" drops it`, async ({ page, request }) => {
+    test.setTimeout(90_000);
+    const asked = browserQuestions(page);
+    const user = await createUser(request, 'Iris Unsent');
+    await withConfirmingSlides(page, user);
+    await mark(page);
+    const type = where === 'comment' ? commentBox : versionBox;
+    const text = where === 'comment' ? COMMENT : VERSION;
+    const open = async () => {
+      await openPanels(page);
+      if (where === 'version name') await historyTab(page);
+    };
+
+    await open();
+    await type(page).fill(text);
+    await toNotes(page);
+
+    // The deck is stored: the question is about the typed text alone.
+    await clickSignOut(page);
+    await expect(question(page)).toBeVisible();
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(page).toHaveURL(/\/w\//);
+    expect(await marked(page)).toBe(true);
+    await views(page, 'Slides').click();
+    await open();
+    await expect(type(page)).toHaveValue(text);
+
+    await toNotes(page);
+    await clickSignOut(page);
+    await question(page).getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByLabel('Email')).toBeVisible();
+    await expect.poll(() => marked(page).catch(() => true)).toBe(false); // a fresh page
+    expect(asked).toEqual([]);
+  });
+}

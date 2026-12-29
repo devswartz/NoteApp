@@ -5,6 +5,9 @@
 > builds only when app code changed. Deploy contract note: the homelab update timer template is now 1 minute
 > (`deploy/systemd/noteapp-update@.timer`); the homelab owner has to apply it (`deploy/README.md`, Interval).
 
+> **2026-12-29, deploy contract (v1.5.128):** new optional variable `CLOSED_ORG_RETENTION_HOLD` (unset = no hold;
+> `docs/DEPLOY_CONTRACT.md`). The homelab owner is to be told. Rollback: v1.5.127 ignores the hold.
+
 ## ▶ CURRENT STATE (2026-11-06 13:25 UTC) — read this first
 - **Product name:** Notivelo (`APP_NAME`); internal ids (image, DB file, storage keys) stay `noteapp`.
 - **Prod:** app.notiveloapp.com runs `v0.1.2` (tag at 3d44a4b) with `SIGNUP_MODE=open`. **Staging** follows `main`.
