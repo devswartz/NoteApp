@@ -291,7 +291,8 @@ const batchOf = (table: string) => (REFERENCE_COLUMNS[table].blob?.length ? 20 :
 /**
  * Which of `ids` are used anywhere. Open pages FIRST, the database second: an edit that is in a room when the room
  * is read is seen there; if it is saved and its room closed afterwards, the save is committed before the database
- * read that follows starts, so it is seen there. (The other order could miss it in both.) Throws when a place can't
+ * read that follows starts, so it is seen there. (The other order could miss it in both.) Then the open
+ * pages a second time, for what was pasted while the database was read. Throws when a place can't
  * be read or the time is up: the caller then keeps every file.
  */
 function* searchReferences(ids: ReadonlySet<string>, purgedPages: ReadonlySet<string>): Q<Set<string>> {
@@ -326,6 +327,9 @@ function* searchReferences(ids: ReadonlySet<string>, purgedPages: ReadonlySet<st
       after = key.map((k) => rows[rows.length - 1][k]);
     }
   }
+  // Open pages once more: a link pasted into an open page while the tables were read, and saved after that page's
+  // row had been read, is in neither read above. It is still in its room now (unless the room also closed meanwhile).
+  for (const state of liveDocStates(purgedPages)) see(state);
   return used;
 }
 
