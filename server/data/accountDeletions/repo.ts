@@ -317,14 +317,14 @@ export const usersForSub = (exec: Db, sub: string) =>
 
 /**
  * The closed-org retention job's question for a personal org (server/identity/orgRetention.ts): do stored rows show
- * that the owner's account was deleted? Read only; the erasure itself never asks this.
+ * that the owner's account was deleted? Read only; the erasure itself never asks this. The job deletes on none of
+ * the answers (it never deletes a personal org); they decide what it reports.
  *
  * `task`: an account.deleted is on record (core_account_deletions still holds its sub) for the org's owner: the sub is
  * an owner in the membership mirror, or it belongs to the local account that created the workspace Notivelo made for
  * this personal org (mapped_by personal_new: created by its owner). Not for a sub the erasure would leave this org
  * alone for (personalOrgsOfOthers below: the mirror names another sub as owner, or another living account created the
- * workspace): a task still waiting, for an account that was only let in, is not the owner's. This is the only answer
- * the job deletes on.
+ * workspace): a task still waiting, for an account that was only let in, is not the owner's.
  *
  * `erased`: the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below):
  * an account.deleted for the org's owner was carried out here and kept the workspace because someone else was in it,
@@ -458,8 +458,9 @@ export type Mine = string[] | 'withDeletionTask';
 
 /**
  * Is anyone but `mine` in the workspace, or has a live share in it, or has work in it? Asked before a personal
- * workspace is deleted for its erased owner: what other people have there is not the owner's to take with them, so
- * the workspace is kept (docs/design/core-org-authority.md, "Closed orgs"). Returns the first reason found, null when
+ * workspace is deleted for its erased owner (the account erasure, a local account deletion, an operator's delete):
+ * what other people have there is not the owner's to take with them, so the workspace is kept; the closed-org job
+ * asks it only for its alert (docs/design/core-org-authority.md, "Closed orgs"). Returns the first reason found, null when
  * nothing shows anyone else. Read only; one existence query per source, each for this one workspace.
  *
  *   member  workspace_members

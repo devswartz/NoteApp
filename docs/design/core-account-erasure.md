@@ -209,9 +209,10 @@ A personal workspace **of the erased owner** that stays because of someone else 
 (c) hold, (d) does not) is marked in that same transaction: `org_workspaces.mapped_by = 'personal_erased'`. One kept
 as unknown, or taken out as someone else's, is not marked. The mark holds no id of the erased person, sits on the
 mapping row (which the confirm and `purgeSub` do not touch), and is rolled back with the erasure when the transaction
-fails. To the closed-org retention it means "an erasure kept this for other people": the job never deletes a marked
-workspace, also after the task is confirmed and its entry forgotten, and also once those people have deleted their
-accounts ([core-org-authority.md](core-org-authority.md) "Closed orgs", step 3). The orgs found to be the sub's own by (a) are
+fails. To the closed-org retention it means "an erasure kept this for other people". That job deletes no personal org's
+workspace at all, marked or not, with or without a task on record: the erasure described here is the only automatic
+path that deletes one, and an operator decides on what it kept. The mark makes the job's alert say so, also after
+the task is confirmed and its entry forgotten, and also once those people have deleted their accounts ([core-org-authority.md](core-org-authority.md) "Closed orgs", step 3). The orgs found to be the sub's own by (a) are
 recorded on the task before anything is erased, as `"owned:<org id>"` entries in the same `org_ids` array (no new
 column; a server from before this reads such an entry as an org id that matches nothing): once the sub's mirror rows
 are purged, an operator's later decision could not know otherwise. A deletion made only in Notivelo (no

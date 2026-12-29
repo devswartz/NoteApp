@@ -1,9 +1,11 @@
 // The org.closed retention clock (owner decision Q10; docs/design/core-org-authority.md "Closed orgs"). When the core
 // closes an org, the workspace is read-only at once (orgSync.ts markOrgClosed caps every role at viewer; the core has
 // ended the memberships anyway). 30 days after the org's closed_at (org_workspaces.closed_at, migration 040) this job
-// deletes the workspace through the same code as DELETE /workspaces/:id did (rows cascade; uploads and template files
-// removed from disk, except an upload that a page in another workspace still shows), and records a team org in
-// core_ignored_orgs so it is never mapped or auto-created again.
+// deletes the workspace of a TEAM org through the same code as DELETE /workspaces/:id did (rows cascade; uploads and
+// template files removed from disk, except an upload that a page in another workspace still shows), and records the
+// org in core_ignored_orgs so it is never mapped or auto-created again. A PERSONAL org's workspace is never deleted
+// by this job: the account erasure (accountErasure.ts) decides on it by its full rule, and an operator decides on
+// what the erasure kept (routes/admin accountDeletionsKept). The job only reports a personal org past its time.
 //
 // Nothing is deleted on the stored row alone. For each due org, in this order:
 //   1. the operator's hold (retentionHold.ts): a held org is skipped;
@@ -12,17 +14,14 @@
 //      is below the stored one: then nothing is applied, the content is kept and an alert says so. A later closed_at
 //      moves the clock (never an earlier one; one in the future counts as now). A 404 keeps the content (notVisible
 //      below); no answer, an error, or an answer without a status the core has keeps it until the next run;
-//   3. an org that is personal by the stored row OR by the core's answer needs stored evidence that its owner's
-//      account was deleted (data/accountDeletions/repo.ts personalOwnerDeleted); without it the content is kept and
-//      reported. The evidence that lets a deletion go on is a deletion task that still names the owner. A workspace
-//      the erasure itself kept is never deleted here: not while its task holds a kept: entry, and not on the mark the
-//      erasure left on the mapping either (the mark is only left on a workspace kept for other people, and says
-//      nothing about whether they are still there). With a task on record, the workspace is deleted only when it is
-//      the erased owner's alone: one that someone else is a member of, has a share in or has work in is kept and
-//      reported (othersIn below);
-//   4. the deleting transaction first claims the row: still closed, same closed_at, still due (and, for a personal org,
-//      the task that names the owner and the question about other people again). An org reopened since step 2 is left
-//      alone.
+//   3. an org that is personal by the stored row OR by the core's answer is kept, whatever is on record, and
+//      reported at most once a day with what was found (data/accountDeletions/repo.ts personalOwnerDeleted): no
+//      record that its owner's account was deleted; a task that holds a kept: entry for it; the mark the erasure
+//      left on the mapping (a workspace kept for other people); a deletion task that still names the owner, with
+//      other people in the workspace (othersIn below) or without (the erasure has not finished, or was switched
+//      off: left to it);
+//   4. the deleting transaction (team orgs only) first claims the row: still closed, same closed_at, still due, and
+//      not personal by the mapping read there. An org reopened since step 2 is left alone.
 // A closed row without a clock gets one first (startMissingClocks): always the time of that run, so nothing is deleted
 // less than 30 days after the job first saw it.
 // Off unless WORKSPACE_AUTHORITY=core. Runs hourly (and 1 minute after start).
@@ -110,8 +109,8 @@ export async function closedOrgRetentionStatus() {
 }
 
 /**
- * Test seams. `beforeDelete` runs after the core said "closed" and the evidence was found, before the deleting
- * transaction; `now` replaces the clock of the once-a-day alerts.
+ * Test seams. `beforeDelete` runs after the core said "closed", before the deleting transaction (so never for a
+ * personal org); `now` replaces the clock of the once-a-day alerts.
  */
 export const retentionHooks: { beforeDelete?: (d: { orgId: string; workspaceId: string }) => void | Promise<void>; now?: () => number } = {};
 /** Tests: forget which orgs were alerted about, when this process looked at which org, and what was logged about the hold. */
@@ -272,11 +271,11 @@ export async function runClosedOrgRetention(at = Date.now()): Promise<string[]> 
 }
 
 /**
- * A personal org's workspace is deleted only when it is its erased owner's alone. Someone else who is a member, has
- * a page or notebook shared with them, or has work in it (othersInWorkspace) keeps it: what happens to other
- * people's work in an erased person's workspace is not decided, so until it is, nothing deletes it. "Someone else"
- * is an account that still exists and is not on its way out through an account.deleted task of its own. Work left by
- * accounts already deleted cannot count here: the erased owner's own work looks the same.
+ * Only for what the alert says about a personal org whose owner has a deletion task on record (the job deletes
+ * neither kind): is someone else a member, has a page or notebook shared with them, or has work in it
+ * (othersInWorkspace)? "Someone else" is an account that still exists and is not on its way out through an
+ * account.deleted task of its own. Work left by accounts already deleted cannot count here: the erased owner's own
+ * work looks the same.
  */
 const othersIn = (db: Db, workspaceId: string) => othersInWorkspace(db, workspaceId, 'withDeletionTask', 'ignored');
 
@@ -299,6 +298,12 @@ function keptShared(d: Due, run: RetentionRun, reason: OthersReason) {
 function keptMarked(d: Due, run: RetentionRun) {
   run.keptByErasure++;
   warnDaily('closed_personal_org_kept_at_erasure', d, 'closed personal org: its erasure kept it for other people and left the mark, content kept');
+}
+
+/** A personal org with its owner's deletion task on record and nobody else in it: the erasure's to delete, not this job's. */
+function leftToErasure(d: Due, run: RetentionRun) {
+  run.keptPersonal++;
+  warnDaily('closed_personal_org_left_to_erasure', d, 'closed personal org: its owner has a deletion task on record; this job never deletes a personal org, content kept');
 }
 
 function keptByErasure(d: Due, run: RetentionRun) {
@@ -362,10 +367,13 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
     keptMarked(d, run);
     return false;
   }
-  // The owner's erasure is on record, but the workspace is not theirs alone: nothing here deletes other people's work.
-  const others = personal ? await withSystemScope(SCOPE, (db) => othersIn(db, d.workspace_id)) : null;
-  if (others) {
-    keptShared(d, run, others);
+  if (personal) {
+    // A task on record names the owner. This job never deletes a personal org's workspace: the account erasure
+    // decides by its full rule (a fresh read at the core, ownership, other people), and an operator decides on what
+    // it kept. Past its retention time and still here, it is alerted: with the reason when other people are in it.
+    const others = await withSystemScope(SCOPE, (db) => othersIn(db, d.workspace_id));
+    if (others) keptShared(d, run, others);
+    else leftToErasure(d, run);
     return false;
   }
   await retentionHooks.beforeDelete?.({ orgId: d.org_id, workspaceId: d.workspace_id });
@@ -374,13 +382,8 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
     inTx(db, async (tx) => {
       // First statement: the row as decided on, or nothing happens (reopened or re-clocked since the check).
       if (!(await repo.claimClosedDue(tx, d.org_id, d.workspace_id, closedAt, cutoff))) return null;
-      // Still a task on record that names the owner, and no mark: an erasure that ran since the check and kept the
-      // workspace for other people has marked it, and a marked workspace is never deleted here.
-      if (personal && (await personalOwnerDeleted(tx, d.org_id, d.workspace_id)) !== 'task') return null;
-      // Asked again where the deletion happens: someone let in, or work saved, since the check above.
-      if (personal && (await orgKeptByTask(tx, d.org_id))) return { byErasure: true };
-      const since = personal ? await othersIn(tx, d.workspace_id) : null;
-      if (since) return { shared: since };
+      // Team orgs only get here. A mapping that says personal by now is left for the next run to look at.
+      if ((await repo.orgMap(tx, d.org_id))?.kind === 'personal') return null;
       const members = await wsRepo.memberIds(tx, d.workspace_id);
       const templateFiles = await templateFilePaths(tx, await wsRepo.templateIdsIn(tx, d.workspace_id));
       // A file that a page outside this workspace still shows stays; all stay when that can't be found out
@@ -391,27 +394,18 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
       return { members, files: [...templateFiles, ...gone.map((f) => path.join(FILES_DIR, f.id + f.ext))] };
     }),
   );
-  if (out?.byErasure) {
-    keptByErasure(d, run);
-    return false;
-  }
-  if (out?.shared) {
-    keptShared(d, run, out.shared);
-    return false;
-  }
-  if (!out?.files || !out.members) {
+  if (!out) {
     run.changedMeanwhile++;
     log.info('closed org: changed since the check, nothing deleted', { workspaceId: d.workspace_id });
     return false;
   }
-  // A personal org gets no marker: the account erasure leaves none either, and it would keep the org id for good.
-  if (!personal) await withSystemScope(SCOPE, (db) => repo.ignoreOrg(db, d.org_id, 'closed_content_deleted', now()));
+  await withSystemScope(SCOPE, (db) => repo.ignoreOrg(db, d.org_id, 'closed_content_deleted', now()));
   removeFiles(out.files);
   void sweepSoon();
   accessChanged();
   if (out.members.length) publish({ type: 'workspaces' }, { userIds: out.members });
   lookedAt.delete(d.org_id);
-  log.info('closed org: workspace content deleted', { workspaceId: d.workspace_id, closedAt, kind: personal ? 'personal' : 'team' });
+  log.info('closed org: workspace content deleted', { workspaceId: d.workspace_id, closedAt, kind: 'team' });
   return true;
 }
 

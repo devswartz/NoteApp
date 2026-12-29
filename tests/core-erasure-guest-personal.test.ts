@@ -831,7 +831,7 @@ test('retention evidence: a guest\'s task still on record (erasure off) for an o
   assert.ok(exists(p.org));
 });
 
-test('retention evidence: the owner\'s own task still on record (erasure off) is proof as before, also when the owner was never mirrored', async () => {
+test('retention evidence: the owner\'s own task still on record (erasure off) is on record, also when the owner was never mirrored: the job leaves the workspace to the erasure', async () => {
   const p = await personalOrg('R6 own', 'personal_map', false);
   db.prepare('UPDATE workspaces SET created_by = ? WHERE id = ?').run(admin.user.id, p.org);
   await membershipRemoved(p.sub, p.org);
@@ -839,7 +839,9 @@ test('retention evidence: the owner\'s own task still on record (erasure off) is
   process.env.CORE_ACCOUNT_ERASURE = 'off';
   const d = core.addDeletion(p.sub, { former_member_ids: { [p.org]: crypto.randomUUID() } });
   assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
-  assert.deepEqual(await retention(), [p.org], 'due and the owner\'s deletion is on record: deleted');
-  assert.ok(!exists(p.org));
+  const { lines: logs, out } = await logged(() => retention());
+  assert.deepEqual(out, [], 'the job never deletes a personal org');
+  assert.ok(exists(p.org));
+  assert.match(logs, /closed_personal_org_left_to_erasure/, 'not "no record of the owner": the task is the record');
   db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(d.id);
 });

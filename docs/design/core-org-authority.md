@@ -321,14 +321,28 @@ delete route (rows cascade; uploads and template files removed) and records a te
    The status is compared trimmed and in lower case (`Closed` is `closed`), and is stored that way.
    The core answers 200 `closed` for an org this app was ever installed in, also after its own purge (a short form:
    id, kind, status, closed_at); core v1.18.0 sends no `closed_at` in the full read of a closed org. Both are handled.
-3. A **personal** org also needs stored evidence that its owner's account was deleted by an `account.deleted`
-   from the core (`org.closed` alone never deletes a personal workspace). The org counts as personal when **either**
-   the mapping row or the core's answer says so (a row written without a kind says `team`, the column's default).
-   The evidence the job deletes on is an `account.deleted` task that still names the account
+3. A **personal** org is **never deleted by this job**, whatever is on record (`org.closed` alone never deletes a
+   personal workspace, and neither does this job with an `account.deleted` on record). The `account.deleted`
+   erasure decides on it, by its full rule: ownership, a fresh read at the core that says personal and closed, and
+   nobody else in the workspace ([core-account-erasure.md](core-account-erasure.md)). What the erasure keeps, an
+   operator decides on (`GET`/`POST /admin/account-deletions/kept`). The job only reports a personal org whose 30
+   days have passed, at most once a day, with what it found (the cases follow).
+   The org counts as personal when **either** the mapping row or the core's answer says so (a row written without a
+   kind says `team`, the column's default); the mapping is read once more inside the deleting transaction, and one
+   that says personal by then is left alone (`changedMeanwhile`).
+
+   Why not delete on a task that names the owner, as the job did until this rule: the job cannot ask what the
+   erasure asks. It has no map of the person's former orgs, it runs after accounts may be gone (work then names the
+   "Deleted user" stand-in), and a second place that deletes personal workspaces by a weaker rule is a second place
+   to get it wrong. A task that is still open will delete the workspace itself when its rule holds.
+
+   **A task on record.** A task "names the owner" when an `account.deleted` task still holds the account
    (`core_account_deletions.sub`: open, erased or failed) for an owner of the org (`org_role` owner in the mirror,
    any letter case), or for the account that made a workspace Notivelo itself created for the org
    (`mapped_by = 'personal_new'`). In practice that is a task whose erasure has not run yet (recorded, switched off
    or retrying): the erasure purges the sub's mirror rows and turns the creator into the "Deleted user" stand-in.
+   Such an org is kept and alerted: `closed_personal_org_left_to_erasure` (counter `keptPersonal`) when nobody else
+   is in the workspace, `closed_personal_org_shared` (counter `keptShared`, with the reason) when someone is.
 
    **The erasure's mark keeps.** When the `account.deleted` erasure keeps a personal workspace of the erased owner
    because someone else is in it, has a share in it or has work in it, it writes
@@ -337,9 +351,8 @@ delete route (rows cascade; uploads and template files removed) and records a te
    `org_ids` and the purge of the mirror. It says the owner's account was deleted, and it also says the workspace
    was kept for other people. Whether those people are still there cannot be told later: once they delete their
    accounts, what they wrote names the "Deleted user" stand-in, like the erased owner's own work. So a marked
-   workspace is **never deleted by this job**, whoever is left in it and whatever a task says: counter
-   `keptByErasure`, alert `closed_personal_org_kept_at_erasure`. The mark is asked before the tasks, and again
-   inside the deleting transaction. A live account that is still tied to an owner of the org in the mirror makes
+   workspace is reported as one the erasure kept, whoever is left in it and whatever a task says: counter
+   `keptByErasure`, alert `closed_personal_org_kept_at_erasure`. The mark is asked before the tasks. A live account that is still tied to an owner of the org in the mirror makes
    it "no evidence" instead (`keptPersonal`); kept either way. (Until this rule the mark counted as evidence to
    delete on once nobody with a living account was left; that deleted the work of people who had left Notivelo.)
 
@@ -350,7 +363,8 @@ delete route (rows cascade; uploads and template files removed) and records a te
    the owner's account was deleted and could see what this job no longer can (work that now names the "Deleted
    user" stand-in, an owner nothing names).
 
-   Anything else is not evidence, and **an unknown owner means kept**: no task that names the owner, a deleted creator
+   **No record.** Nothing on record about the owner's deletion (counter `keptPersonal`, alert
+   `closed_personal_org_kept`): no task that names the owner, a deleted creator
    (the "Deleted user" stand-in), a mapping row of kind `team` for an org the core calls personal. In particular:
    - an account deleted only in Notivelo, with no `account.deleted` from the core, leaves no task and no mark (the
      person may still sign in at the core and come back);
@@ -359,7 +373,9 @@ delete route (rows cascade; uploads and template files removed) and records a te
    - `scripts/core-import/load-mapping.ts` (the one-time cutover import) rewrites `kind` and `mapped_by`: a re-run
      would remove a mark, which again means kept.
 
-   Such content is kept and reported (below); a person decides. The mark is a value of an existing column
+   Such content is kept and reported (below); a person decides. It is **not** on the operator's kept list (that
+   lists what a task holds): it is seen through the counter, the daily alert with the org and workspace ids, and
+   the run's summary line. The mark is a value of an existing column
    (`mapped_by` is plain text without a constraint, written only when a row is inserted, and read only here), so no
    migration came with it. The mark is about one workspace: when `POST /admin/core-links` points the org at another
    workspace, `mapped_by`, `org_status` and `closed_at` are cleared (`upsertOrgWorkspace`); the status comes back with
@@ -368,15 +384,16 @@ delete route (rows cascade; uploads and template files removed) and records a te
    a lower version than the stored one is ignored as old, as for any org. The erasure on `account.deleted` itself does not wait for any of this. It leaves
    a personal workspace that is shown to be someone else's to this job: the erasure of a member or guest does not
    delete it ([core-account-erasure.md](core-account-erasure.md) "Personal orgs that are someone else's"). The job's
-   evidence follows the same rule: a deletion task on record for a sub the erasure would leave this org alone for
+   reading of a task follows the same rule: a deletion task on record for a sub the erasure would leave this org alone for
    (the mirror names another sub as owner, or another living account created the workspace) is not a record of the
-   owner's deletion, so a guest's task that is still waiting does not make the owner's workspace due.
+   owner's deletion, so a guest's task that is still waiting is not reported as the owner's.
 
-   **Other people in the workspace.** With a task that names the owner, a personal org's workspace is still deleted
-   only when it is its erased owner's alone. What happens to other people's work in an erased person's personal
-   workspace is an open product decision; until it is made, nothing deletes such a workspace. It is kept (counter
-   `keptShared`, alert `closed_personal_org_shared` with the first reason found: `member`, `share` or `work`) when
-   someone else
+   **Other people in the workspace.** What happens to other people's work in an erased person's personal
+   workspace is an open product decision; until it is made, nothing deletes such a workspace: not the erasure, not
+   a local account deletion, not an operator's `delete`. This job, which deletes no personal workspace anyway, asks
+   the same question for its alert when a task names the owner (counter `keptShared`, alert
+   `closed_personal_org_shared` with the first reason found: `member`, `share` or `work`). Someone else is in the
+   workspace when they
    - is a member of it (`workspace_members`); or
    - has a page or a notebook of it shared with them (`page_shares`, `notebook_shares`, a `notebook_grants` row for
      a user); or
@@ -392,21 +409,21 @@ delete route (rows cascade; uploads and template files removed) and records a te
    limit). One query per source, each for this one workspace (`othersInWorkspace` in
    `server/data/accountDeletions/repo.ts`), the sources that find the workspace by an index first.
 
-   Cost. A hit stops at the first row. A workspace with nothing of anyone else, which is the one that goes on to
-   deletion, is the slow case, and it is not all index reads: members, tasks, files, templates and Flow graphs are
-   found by an index on the workspace, but notebooks, comment threads, `page_clients` and everything reached through
-   pages (pages, page versions, page shares) have no index that leads from the workspace, so those queries read
-   their tables of the whole instance. That happens twice per deleted org, the second time inside the deleting
-   transaction, and grows with the instance, not with the workspace. Accepted for now: closed personal orgs that
-   reach deletion are rare and the job runs hourly; an index would need a migration.
+   Cost. A hit stops at the first row. A workspace with nothing of anyone else is the slow case, and it is not all
+   index reads: members, tasks, files, templates and Flow graphs are found by an index on the workspace, but
+   notebooks, comment threads, `page_clients` and everything reached through pages (pages, page versions, page
+   shares) have no index that leads from the workspace, so those queries read their tables of the whole instance.
+   In this job that happens once per run for each personal org past its time that has a task on record and nobody
+   else in it, outside any transaction, for as long as the org stays. Accepted for now: such orgs are rare and the
+   job runs hourly; an index would need a migration.
 
    Limits, on purpose and by nature:
    - Work left by an account that is **already deleted** does not count here. It names the "Deleted user" stand-in
      (or nobody: versions and Flow rows lose their author), and so does the erased owner's own work once their
      account is gone; counting it would keep every such workspace for good. So a former member whose account was
-     deleted before the job runs does not keep the workspace. This is about a workspace whose owner's erasure has
-     not run yet. Once it has run, it asked the question with the stand-in counted (before the owner's accounts
-     were deleted), and a workspace it kept carries the mark and stays.
+     deleted before the job runs is not named as a reason in the job's alert. This is about a workspace whose
+     owner's erasure has not run yet. Once it runs, it asks the question with the stand-in counted (before the
+     owner's accounts are deleted), and a workspace it keeps carries the mark and stays.
    - Not read: who a task is assigned to, the activity log, tags, a saved task view someone shares with the
      workspace (a stored query, deleted with the workspace), who resolved a comment thread, who locked a page, who
      put something in the Trash, reminders, public links and webhook subscriptions someone made, invitations not
@@ -415,12 +432,6 @@ delete route (rows cascade; uploads and template files removed) and records a te
      people. Beyond those, `page_clients` records whose editor wrote into a page, but only while that person's
      catch-up setting is on, and its rows are pruned; an edit with neither a version nor such a row left is not
      seen.
-   - Between the check inside the deleting transaction and the delete, another transaction can on Postgres still
-     save work or add a member (the claim locks the mapping row, not the content). The window is milliseconds and
-     the org is closed. A row lock on the workspace was considered and left out: it would cover only rows that
-     reference the workspace directly (not pages or versions), and it would be taken before the file rows this
-     transaction updates, the reverse of the order in which the deletion takes them today, which could deadlock
-     with a write that holds a file row and then adds a row to the workspace.
    - The suite apps (Docs, Sheets, Slides, Files) keep their data in their own databases and get `org.closed`
      themselves; this check does not read them.
    - False keeps are accepted: a notebook made by an administrator or an import in the owner's workspace names
@@ -455,12 +466,11 @@ delete route (rows cascade; uploads and template files removed) and records a te
    that is saved in the milliseconds between the full question and the transaction of the same attempt. Closing
    that would need the full question inside the transaction (it reads tables of the whole instance while the
    transaction holds its locks) or a lock that the ordinary write paths would have to take as well. The closed-org
-   job asks the full question inside its transaction and has only the gap described under "Limits" above.
+   job has no such gap for a personal org: it deletes none.
 
    None of this applies to a **team** org: a closed team org is deleted when due, whoever is in it.
-4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due (and, for a
-   personal org, the evidence and the question about other people again: evidence that went away since step 3, or
-   someone let in or work saved since, means nothing is deleted). An org
+4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due, and not personal by the
+   mapping read there (team orgs only get this far). An org
    reopened, or closed anew, since step 2 is left alone. No transaction is open during the read at the core.
 
 What the re-read cannot do: an app cannot tell an org the core closed by mistake from one it closed rightly; the
@@ -468,14 +478,14 @@ core answers `closed` for both. Protection against that case is the core's own f
 
 **Kept orgs.** Orgs whose 30 days have passed and whose content stays are counted on every run and shown to an
 instance admin at `GET /admin/workspace-authority` → `closedOrgRetention.lastRun` (counts only, no ids):
-`keptHeld`, `keptNotVisible` (404), `keptPersonal` (no evidence), `keptShared` (a personal org with other people in its workspace), `keptByErasure` (a personal org an account erasure kept: its task holds it, or its mapping carries the erasure's mark), `keptStaleVersion`, `keptCoreUnavailable`, with
+`keptHeld`, `keptNotVisible` (404), `keptPersonal` (a personal org with no record of its owner's deletion, or with a task on record and nobody else in it), `keptShared` (a personal org with other people in its workspace), `keptByErasure` (a personal org an account erasure kept: its task holds it, or its mapping carries the erasure's mark), `keptStaleVersion`, `keptCoreUnavailable`, with
 `notClosedAtCore`, `waiting`, `changedMeanwhile`, `clocksStarted`, `clockFailed`, `deleted`, `failed`. Each run that
 kept something logs one summary line: at `warn` (`closed org retention: content kept past its 30 days, needs a
-look`) when something was kept for a 404, for missing personal evidence, for other people in a personal workspace or for
+look`) when something was kept for a 404, as a personal org (any of its reasons) or for
 a stale version, else at `info`.
-When an org is kept for one of those four reasons (or its `closed_at` lies in the future), an alert is logged with
+When an org is kept for one of those reasons (or its `closed_at` lies in the future), an alert is logged with
 the org and workspace ids and no personal data (`core alert`, code `closed_org_not_visible`,
-`closed_personal_org_kept`, `closed_personal_org_shared`, `closed_personal_org_kept_by_erasure`,
+`closed_personal_org_kept`, `closed_personal_org_left_to_erasure`, `closed_personal_org_shared`, `closed_personal_org_kept_by_erasure`,
 `closed_personal_org_kept_at_erasure`, `closed_org_stale_version`, `closed_org_future_closed_at`), and again **at most once a
 day** per org and code for as long as it lasts. The memory of what was already said is the process's: a restart
 says it again. Such a workspace stays read-only until someone decides: nothing deletes it by itself.
