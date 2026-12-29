@@ -59,8 +59,10 @@ function plainParagraphs(md: string): string[] {
     .map((p) => escapeHtml(p.replace(/\{\{([A-Z_]+)\}\}/g, (m, k: string) => VALUES[k] ?? m)));
 }
 
-/** What is inside <div id="root"> … </div> (the last thing before the entry script). */
-const rootOf = (html: string) => /<div id="root">([\s\S]*)<\/div>\s*<script type="module"/.exec(html)?.[1] ?? '';
+/** Everything inside <div id="root"> … </div> (the last thing before the entry script). */
+const wholeRootOf = (html: string) => /<div id="root">([\s\S]*)<\/div>\s*<script type="module"/.exec(html)?.[1] ?? '';
+/** The page inside #root: what stands between Cloudflare's opt-out comments ('' when they are not exactly around it). */
+const rootOf = (html: string) => /^<!--email_off-->([\s\S]*)<!--\/email_off-->$/.exec(wholeRootOf(html))?.[1] ?? '';
 
 test('a plain GET of /privacy, /terms and /support returns the whole text in the HTML, signed out', async () => {
   for (const doc of DOCS) {
@@ -99,7 +101,7 @@ test('a plain GET of /privacy, /terms and /support returns the whole text in the
     // Nothing unfilled, no owner notes, no script or style of its own.
     assert.doesNotMatch(root, /\{\{|\}\}|<!--|Owner (notes|checklist)|lawyer|<script|<style|\son\w+=|style=/i, doc.path);
     // Around the text the shell is untouched.
-    assert.equal(html.replace(root, '').replace(`<title>${doc.title} · Notivelo</title>`, '<title>Notivelo</title>'), shell, `${doc.path}: the rest of the page is index.html`);
+    assert.equal(html.replace(wholeRootOf(html), '').replace(`<title>${doc.title} · Notivelo</title>`, '<title>Notivelo</title>'), shell, `${doc.path}: the rest of the page is index.html`);
   }
 });
 
@@ -113,6 +115,28 @@ test('known sentences from the start, the middle and the end of the policies are
   assert.match(terms, /<a href="\/privacy">Privacy Policy<\/a>/);
   assert.match(terms, /If you keep using the app after a change, you accept the new terms\./);
   assert.match(terms, /Questions about these terms: <a href="mailto:support@notiveloapp\.com">/);
+});
+
+// Cloudflare's Email Address Obfuscation turns addresses in proxied HTML into "[email protected]" and a script: without
+// JavaScript the contact address was unreadable. Its documented opt-out comments stand around the text.
+test('the text is inside Cloudflare\'s email opt-out comments, and only the legal pages have them', async () => {
+  for (const doc of DOCS) {
+    const html = await (await fetch(origin + doc.path)).text();
+    const whole = wholeRootOf(html);
+    assert.ok(whole.startsWith('<!--email_off--><div class="legal-page">'), `${doc.path}: opens right inside #root`);
+    assert.ok(whole.endsWith('</article></div><!--/email_off-->'), `${doc.path}: closes after the page`);
+    assert.equal(html.split('<!--email_off-->').length, 2, `${doc.path}: one opening comment`);
+    assert.equal(html.split('<!--/email_off-->').length, 2, `${doc.path}: one closing comment`);
+    // Every address and every mailto link of the page lies between the two comments.
+    const [before, rest] = html.split('<!--email_off-->');
+    const [inside, afterIt] = rest.split('<!--/email_off-->');
+    assert.doesNotMatch(before + afterIt, /mailto:|[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}/i, `${doc.path}: no address outside the comments`);
+    assert.ok(inside.includes('<a href="mailto:support@notiveloapp.com">support@notiveloapp.com</a>'), `${doc.path}: the contact link is inside`);
+    // The comments are not part of the page's own markup (what the app draws): they are #root's first and last child.
+    assert.doesNotMatch(inside, /<!--/, `${doc.path}: no comment inside the page`);
+    assert.equal(inside, rootOf(html));
+  }
+  for (const p of ['/', '/login', '/privacy/more']) assert.doesNotMatch(await (await fetch(origin + p)).text(), /email_off/, p);
 });
 
 test('the legal pages keep the web app headers: the app CSP, revalidated caching, a content ETag', async () => {
@@ -155,7 +179,7 @@ test('placeholder values from the server settings are escaped, never HTML', () =
     assert.doesNotMatch(root, /<script|<img|javascript:[^<]*"|onerror="/, p);
     assert.doesNotMatch(root, /support@notiveloapp\.com/, `${p}: the contact address is the server's`);
     assert.ok(root.includes('href="mailto:legal@example.org"'), p);
-    assert.equal(html.replace(root, '').replace(/<title>[^<]*<\/title>/, '<title>Notivelo</title>'), shell, `${p}: nothing leaks outside #root`);
+    assert.equal(html.replace(wholeRootOf(html), '').replace(/<title>[^<]*<\/title>/, '<title>Notivelo</title>'), shell, `${p}: nothing leaks outside #root`);
   }
   assert.ok(rootOf(pages.get('/terms')!).includes('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;Sons&quot; $&amp; $1'), 'the operator name is shown as text');
   assert.deepEqual(legalValues({}), VALUES);
