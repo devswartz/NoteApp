@@ -348,9 +348,14 @@ delete route (rows cascade; uploads and template files removed) and records a te
    (`mapped_by` is plain text without a constraint, written only when a row is inserted, and read only here), so no
    migration came with it. The mark is about one workspace: when `POST /admin/core-links` points the org at another
    workspace, `mapped_by`, `org_status` and `closed_at` are cleared (`upsertOrgWorkspace`); the status comes back with
-   the next read at the core, with a clock from then, and without the mark. The erasure on `account.deleted` itself does not wait for any of this. It leaves
+   the next read at the core, with a clock from then, and without the mark. `kind` and `org_version` are not
+   cleared: they describe the org, not the workspace. The stored version therefore still counts: a read that carries
+   a lower version than the stored one is ignored as old, as for any org. The erasure on `account.deleted` itself does not wait for any of this. It leaves
    a personal workspace that is shown to be someone else's to this job: the erasure of a member or guest does not
-   delete it ([core-account-erasure.md](core-account-erasure.md) "Personal orgs that are someone else's").
+   delete it ([core-account-erasure.md](core-account-erasure.md) "Personal orgs that are someone else's"). The job's
+   evidence follows the same rule: a deletion task on record for a sub the erasure would leave this org alone for
+   (the mirror names another sub as owner, or another living account created the workspace) is not a record of the
+   owner's deletion, so a guest's task that is still waiting does not make the owner's workspace due.
 4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due (and, for a
    personal org, the evidence again: evidence that went away since step 3 means nothing is deleted). An org
    reopened, or closed anew, since step 2 is left alone. No transaction is open during the read at the core.

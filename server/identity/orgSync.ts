@@ -176,8 +176,18 @@ async function endCached(tx: Db, sub: string, org: string, ts: string, version: 
   return repo.endMembership(tx, sub, org, ts, version);
 }
 
-/** A membership.removed or a 404: end it now, whatever version we hold (removals apply at once). */
-export async function endNow(sub: string, org: string, version = 0): Promise<void> {
+/**
+ * A membership.removed or a 404: end it now, whatever version we hold (removals apply at once).
+ *
+ * `removed`: the core itself said this membership ended (membership.removed, whatever its reason). For a pair this
+ * server never mirrored, the ended stand-in row then says `owner` when the org's mapping row says it is a personal
+ * org: in the core a personal org has its owner as its only member, so the membership that ended there was the
+ * owner's. The account erasure reads that role (data/accountDeletions/repo.ts personalOrgsOfOthers): with `guest`
+ * there, an erased owner's workspace that another account created was taken for someone else's and kept. Not after a
+ * 404 or an unlisted pair (that says nothing about who the owner is), not for an org with no mapping row or of
+ * another kind (stand-in `guest`, as before), and never on a row that exists: its role stays what it was.
+ */
+export async function endNow(sub: string, org: string, version = 0, removed = false): Promise<void> {
   const core = coreAuthority();
   const fx = newEffects();
   const ts = now();
@@ -189,7 +199,10 @@ export async function endNow(sub: string, org: string, version = 0): Promise<voi
         return;
       }
       if (cur) await repo.endMembership(tx, sub, org, ts, version);
-      else await repo.storeMembership(tx, { sub, org, status: 'ended', org_role: 'guest', membership_version: version }, ts, false);
+      else {
+        const personal = removed && (await repo.orgMap(tx, org))?.kind === 'personal';
+        await repo.storeMembership(tx, { sub, org, status: 'ended', org_role: personal ? 'owner' : 'guest', membership_version: version }, ts, false);
+      }
       if (core) await reconcilePair(tx, org, sub, ts, fx);
     }),
   );

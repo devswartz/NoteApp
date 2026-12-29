@@ -166,7 +166,9 @@ export const usersForSub = (exec: Db, sub: string) =>
  *
  * `task`: an account.deleted is on record (core_account_deletions still holds its sub) for the org's owner: the sub is
  * an owner in the membership mirror, or it belongs to the local account that created the workspace Notivelo made for
- * this personal org (mapped_by personal_new: created by its owner).
+ * this personal org (mapped_by personal_new: created by its owner). Not for a sub the erasure would leave this org
+ * alone for (personalOrgsOfOthers below: the mirror names another sub as owner, or another living account created the
+ * workspace): a task still waiting, for an account that was only let in, is not the owner's.
  *
  * `erased`: no such row (a confirmed or closed task forgets its sub and org ids, and the erasure purges the mirror),
  * but the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below): an
@@ -190,6 +192,8 @@ export async function personalOwnerDeleted(exec: Db, orgId: string, workspaceId:
   const made = ws.mapped_by === 'personal_new';
   const owners = await column<string>(exec, "SELECT sub FROM core_memberships WHERE org_id = ? AND lower(org_role) = 'owner'", [orgId]);
   for (const sub of await column<string>(exec, 'SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL ORDER BY deletion_id', [])) {
+    // The erasure's own rule first: an org it would leave alone for this sub as someone else's is no evidence either.
+    if ((await personalOrgsOfOthers(exec, sub, [orgId])).length) continue;
     if (owners.includes(sub)) return 'task';
     if (made && ws.created_by && ws.created_by !== 'deleted-user' && (await usersForSub(exec, sub)).includes(ws.created_by)) return 'task';
   }

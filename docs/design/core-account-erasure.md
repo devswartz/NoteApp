@@ -136,22 +136,47 @@ with the deletion id and the org id. The closed-org retention decides about the 
 Everything else is erased as before, **also a personal org nothing names an owner for**: it may be the account's own
 (a server that never mirrored the membership, a workspace whose creator is no longer recorded), and an erasure must
 not answer `erased` while the person's own workspace stays. Not used as a sign either way: a mirror row of the
-erased sub with another role (a `membership.removed` for a membership never mirrored is stored as an ended `guest`
-row whatever the role was), and the keys of `former_member_ids` (they say the account had a membership, not which
+erased sub with another role, and the keys of `former_member_ids` (they say the account had a membership, not which
 role).
+
+**The stand-in row of a membership never mirrored.** When `membership.removed` arrives for a sub and org this server
+holds no mirror row for, an ended row is stored so that the version is remembered. Its role is `owner` when the org's
+mapping row says the org is personal: in the core a personal org has its owner as its only member, so the membership
+that ended there was the owner's, whatever the reason of the event (`app_disabled` included). Without this the row
+said `guest`, and an erased owner whose workspace another, still existing account had created (an admin, an imported
+workspace) was taken for a guest of someone else's org by rule 2: the account went, the workspace stayed unmarked and
+the confirm said `erased`. The role is `guest` as before for a team org, for an org with no mapping row or a mapping
+row without a kind (nothing here says it is personal), and when the row is stored for another reason than the core's
+own `membership.removed`: a member lookup answered with 404, a pair the core no longer lists, an ended entry of the
+changes list. A row that exists keeps the role it has, also an ended `guest` row an older version stored.
 
 Both signs are read from rows that the erasure of the sub's own accounts does not change, so a resumed run takes out
 the same orgs.
 
 **What this does not cover.** A live owner's workspace is still deleted by the erasure of its last guest when
 **both** signs are missing: no mirror row names the owner as owner, and the workspace does not name a living creator
-other than the erased account. The owner's mirror row is missing when this server never read the membership before
-the core ended it (then `membership.removed` stores the `guest` stand-in), or when the server ran with
-`workspace authority = local` afterwards (that mode's sync replaces all of a sub's rows with the memberships the core
+other than the erased account. The owner's mirror row is missing, or does not say owner, when this server never read
+the membership and the core's ending of it was stored as a `guest` stand-in (by a version before the stand-in rule
+above, or because the ending came by the changes list or a 404 and not as `membership.removed`, or the org had no
+mapping row of kind personal at that moment), or when the server ran with `workspace authority = local` afterwards (that mode's sync replaces all of a sub's rows with the memberships the core
 lists, which drops ended rows; shadow and core mode only end rows, and nothing sweeps ended rows away). The creator
 is missing when the workspace was made by someone else whose account is gone, or by the guest. For a workspace
 Notivelo made for the org (`personal_new`) the owner is the creator, so the second sign holds as long as the owner's
 account exists here.
+
+Three more cases stay as they are:
+
+- **Rows already stored as `guest`.** The stand-in rule changes no existing row. An owner whose ended row says
+  `guest` is still read as "not named owner": their own erasure keeps the workspace, unmarked, when another living
+  account created it (and answers `erased`), and a guest's erasure deletes it when no living creator other than the
+  guest is named.
+- **No mirror row at all, and the org still open at the core.** The erasure does not read the org from the core
+  before it deletes a personal workspace, and does not look at the stored status either: with no owner named and no
+  living creator other than the erased account, the workspace of an org that is active at the core is deleted. The
+  core's rule (delete a personal org's content only on `account.deleted` for its owner and a fresh read that says
+  closed) is not met here yet; the read is planned as the next change.
+- **Two subs named as owner of one personal org.** The core never produces this. If stored rows say so, the org is
+  taken out for either of them (rule 1) and kept.
 
 ## What is kept
 

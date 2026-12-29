@@ -201,10 +201,11 @@ for (const kind of KINDS)
       const p = await personalOrg(`Own ${kind} ${mirrored ? 'm' : 'u'}`, kind, mirrored);
       await membershipRemoved(p.sub, p.org);
       await orgClosed(p.org);
-      // What the erasure finds: no workspace member, an ended mirror row (the role it had if the mirror held it; a
-      // "guest" stand-in if not), a closed org, and a workspace that still names its creator.
+      // What the erasure finds: no workspace member, an ended mirror row (the role it had if the mirror held it; an
+      // "owner" stand-in if not: the core ended a membership of a personal org), a closed org, and a workspace that
+      // still names its creator.
       assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', p.org), 0, 'membership.removed took the owner out of the workspace');
-      assert.deepEqual({ ...mirror(p.sub, p.org) }, { status: 'ended', org_role: mirrored ? 'owner' : 'guest' });
+      assert.deepEqual({ ...mirror(p.sub, p.org) }, { status: 'ended', org_role: 'owner' });
       const { id, body } = await accountDeleted(p.sub, [p.org]);
       assert.equal(body.result, 'erased');
       assert.equal(body.counts?.workspaces_deleted, 1, JSON.stringify(body.counts));
@@ -368,7 +369,9 @@ test('the mirror names the erased sub as owner, the workspace was created by ano
   assert.ok(!exists(p.org));
 });
 
-test('guest whose membership was never mirrored (an ended "guest" stand-in row), known to the erasure only by former_member_ids: intact', async () => {
+// The core never sends this (a personal org has its owner as its only member). If it did, the never-mirrored pair would
+// be stored as an owner next to the real one, and an org with two named owners is left alone for either of them.
+test('a second sub whose membership in a personal org was never mirrored (ended stand-in row), known to the erasure only by former_member_ids: intact', async () => {
   const p = await personalOrg('Guest by key only');
   const g = await locally(() => app.signUp('Guest by key only: guest'));
   const sub = crypto.randomUUID();
@@ -376,7 +379,7 @@ test('guest whose membership was never mirrored (an ended "guest" stand-in row),
   await membershipRemoved(p.sub, p.org);
   await orgClosed(p.org);
   await membershipRemoved(sub, p.org);
-  assert.deepEqual({ ...mirror(sub, p.org) }, { status: 'ended', org_role: 'guest' });
+  assert.deepEqual({ ...mirror(sub, p.org) }, { status: 'ended', org_role: 'owner' });
   await accountDeleted(sub, [p.org]);
   intact(p, 'guest erased');
   assert.ok(!userThere(g.user.id));
@@ -419,7 +422,9 @@ test('a member-less personal org with no owner in the mirror and a deleted creat
   await orgClosed(p.org);
   db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(p.org);
   db.prepare("UPDATE workspaces SET created_by = 'deleted-user' WHERE id = ?").run(p.org);
-  await membershipRemoved(g.sub, p.org);
+  // The ended "guest" stand-in an older server stored for a never-mirrored pair (today's would say owner).
+  core.directory.endMember(p.org, g.sub);
+  db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, NULL, NULL, 'ended', 'guest', '[]', 2, ?)").run(g.sub, p.org, ts());
   assert.equal(n("SELECT COUNT(*) AS n FROM core_memberships WHERE org_id = ? AND lower(org_role) = 'owner'", p.org), 0);
   const { body } = await accountDeleted(g.sub, [p.org]);
   assert.ok(!exists(p.org), 'erased');
@@ -546,4 +551,117 @@ test('app disabled for a team org: the events delete nothing, and the erasure of
   const { runClosedOrgRetention } = await import('../server/identity/orgRetention.ts');
   assert.deepEqual(await runClosedOrgRetention(Date.now() + 400 * 86_400_000), []);
   there('after the retention job');
+});
+
+// ── membership.removed for a pair this server never mirrored (review of #682: B1, R1, R6) ──
+
+const retention = async (days = 400) => (await import('../server/identity/orgRetention.ts')).runClosedOrgRetention(Date.now() + days * 86_400_000);
+
+test('owner never mirrored, the workspace created by a third account that still exists, real order: the stand-in row says owner, and the erased owner\'s workspace and page are deleted', async () => {
+  const p = await personalOrg('B1 owner', 'personal_map', false);
+  db.prepare('UPDATE workspaces SET created_by = ? WHERE id = ?').run(admin.user.id, p.org);
+  await membershipRemoved(p.sub, p.org);
+  await orgClosed(p.org);
+  assert.deepEqual({ ...mirror(p.sub, p.org) }, { status: 'ended', org_role: 'owner' });
+  const { body } = await accountDeleted(p.sub, [p.org]);
+  assert.equal(body.result, 'erased');
+  assert.ok(!userThere(p.u.user.id));
+  assert.ok(!exists(p.org), 'the erased person\'s workspace is gone');
+  assert.equal(n('SELECT COUNT(*) AS n FROM pages WHERE id = ?', p.page), 0, 'with their page');
+  assert.equal(n('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?', p.org), 0);
+  assert.ok(userThere(admin.user.id));
+});
+
+test('owner never mirrored, the workspace created by the guest, the guest erased: the stand-in row names the owner and the living owner\'s workspace is intact', async () => {
+  const p = await personalOrg('R1 owner', 'personal_map', false);
+  const g = await guestIn(p, 'R1 guest');
+  db.prepare('UPDATE workspaces SET created_by = ? WHERE id = ?').run(g.u.user.id, p.org);
+  await membershipRemoved(p.sub, p.org);
+  await orgClosed(p.org);
+  assert.deepEqual({ ...mirror(p.sub, p.org) }, { status: 'ended', org_role: 'owner' });
+  await membershipRemoved(g.sub, p.org);
+  await accountDeleted(g.sub, [p.org]);
+  assert.ok(exists(p.org) && userThere(p.u.user.id), 'the owner keeps the workspace');
+  assert.equal(n('SELECT COUNT(*) AS n FROM pages WHERE id = ?', p.page), 1);
+  assert.notEqual(mappedBy(p.org), 'personal_erased');
+  assert.deepEqual(await retention(), [], 'and the retention job has no evidence');
+  assert.ok(exists(p.org));
+});
+
+test('the owner stand-in is stored only for membership.removed of a never-mirrored pair of a personal org: a row that exists keeps its role, a team org and an unmapped org get guest, and so does a lookup that finds nobody', async () => {
+  // A row that exists: its role stays, whatever it is.
+  const p = await personalOrg('Stand-in owner', 'personal_map', false);
+  const g = await guestIn(p, 'Stand-in guest');
+  await membershipRemoved(g.sub, p.org);
+  assert.deepEqual({ ...mirror(g.sub, p.org) }, { status: 'ended', org_role: 'member' });
+  // A row stored as guest before this (an older server): a repeat of the event does not change it.
+  const old = crypto.randomUUID();
+  db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, NULL, NULL, 'ended', 'guest', '[]', 2, ?)").run(old, p.org, ts());
+  await hook(core.webhookEvent({ type: 'membership.removed', subject: old, org: p.org, data: { membership_version: 3 } }));
+  assert.deepEqual({ ...mirror(old, p.org) }, { status: 'ended', org_role: 'guest' });
+  // A lookup that finds nobody (membership.added, then the member read answers 404): no statement about the owner.
+  const nobody = crypto.randomUUID();
+  await hook(core.webhookEvent({ type: 'membership.added', subject: nobody, org: p.org, data: { membership_version: 1 } }));
+  assert.deepEqual({ ...mirror(nobody, p.org) }, { status: 'ended', org_role: 'guest' });
+  // A team org.
+  const team = crypto.randomUUID();
+  const t = await locally(() => app.signUp('Stand-in team'));
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_version, org_status, mapped_by) VALUES (?, ?, 'T', ?, 'team', 1, 'active', 'kept')").run(team, t.wsId, ts());
+  made.push(team);
+  core.directory.upsertOrg({ id: team, name: 'T', kind: 'team' });
+  const left = crypto.randomUUID();
+  await hook(core.webhookEvent({ type: 'membership.removed', subject: left, org: team, data: { membership_version: 2 } }));
+  assert.deepEqual({ ...mirror(left, team) }, { status: 'ended', org_role: 'guest' });
+  // An org with no mapping row here: nothing says it is personal.
+  const unmapped = crypto.randomUUID();
+  await hook(core.webhookEvent({ type: 'membership.removed', subject: left, org: unmapped, data: { membership_version: 2 } }));
+  assert.deepEqual({ ...mirror(left, unmapped) }, { status: 'ended', org_role: 'guest' });
+  db.prepare('DELETE FROM core_memberships WHERE org_id IN (?, ?)').run(team, unmapped);
+});
+
+test('not covered: an owner\'s stand-in row already stored as guest, the workspace created by another account that still exists: the erased owner\'s workspace stays, unmarked', async () => {
+  const p = await personalOrg('Old row owner', 'personal_map', false);
+  db.prepare('UPDATE workspaces SET created_by = ? WHERE id = ?').run(admin.user.id, p.org);
+  db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, NULL, NULL, 'ended', 'guest', '[]', 2, ?)").run(p.sub, p.org, ts());
+  core.directory.endMember(p.org, p.sub);
+  await orgClosed(p.org);
+  await accountDeleted(p.sub, [p.org]);
+  assert.ok(!userThere(p.u.user.id));
+  assert.ok(exists(p.org), 'documented gap: kept');
+  assert.equal(mappedBy(p.org), 'personal_map');
+});
+
+test('retention evidence: a guest\'s task still on record (erasure off) for an org the erasure would leave alone is not proof, and the living owner\'s workspace is kept', async () => {
+  const p = await personalOrg('R6 owner', 'personal_new');
+  const g = await guestIn(p, 'R6 guest');
+  db.prepare('UPDATE workspaces SET created_by = ? WHERE id = ?').run(g.u.user.id, p.org);
+  await membershipRemoved(p.sub, p.org);
+  await membershipRemoved(g.sub, p.org);
+  await orgClosed(p.org);
+  process.env.CORE_ACCOUNT_ERASURE = 'off';
+  const d = core.addDeletion(g.sub, { former_member_ids: { [p.org]: crypto.randomUUID() } });
+  assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
+  assert.equal(task(d.id)?.status, 'open');
+  assert.deepEqual(await retention(), [], 'the guest\'s task is no evidence');
+  assert.ok(exists(p.org) && userThere(p.u.user.id), 'the owner keeps the workspace');
+  // The erasure, switched on again, agrees with it.
+  delete process.env.CORE_ACCOUNT_ERASURE;
+  await (await erasure()).runDeletions();
+  await until(() => task(d.id)?.status === 'confirmed');
+  assert.ok(exists(p.org) && userThere(p.u.user.id));
+  assert.deepEqual(await retention(), []);
+  assert.ok(exists(p.org));
+});
+
+test('retention evidence: the owner\'s own task still on record (erasure off) is proof as before, also when the owner was never mirrored', async () => {
+  const p = await personalOrg('R6 own', 'personal_map', false);
+  db.prepare('UPDATE workspaces SET created_by = ? WHERE id = ?').run(admin.user.id, p.org);
+  await membershipRemoved(p.sub, p.org);
+  await orgClosed(p.org);
+  process.env.CORE_ACCOUNT_ERASURE = 'off';
+  const d = core.addDeletion(p.sub, { former_member_ids: { [p.org]: crypto.randomUUID() } });
+  assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
+  assert.deepEqual(await retention(), [p.org], 'due and the owner\'s deletion is on record: deleted');
+  assert.ok(!exists(p.org));
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(d.id);
 });
