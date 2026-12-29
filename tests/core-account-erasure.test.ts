@@ -524,3 +524,33 @@ test('core order with other people in a team workspace: their content stays whol
   assert.equal(n('SELECT COUNT(*) AS n FROM core_memberships WHERE sub = ?', sub), 0);
   assert.equal((await app.call('GET', '/me', tess.token)).status, 401);
 });
+
+// ───────── Review round 2 (independent reviewer): the order of the file search and the personal workspace's erasure ─────────
+test('REVIEW R1 core order: a file of the erased person that only a page of their own closed personal workspace still names goes with the erasure', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Rosa');
+  const pid = (title: string) =>
+    (db.prepare('SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks b ON b.id = s.notebook_id WHERE b.workspace_id = ? AND p.title = ?').get(u.wsId, title) as { id: string }).id;
+  const diary = pid('Diary');
+  const plans = pid('Plans');
+  // Uploaded on Diary, also shown on Plans (copy and paste). Diary is then deleted for good: the file is kept, because Plans uses it.
+  const f = await uploadTo(u, u.wsId, diary);
+  await writeOn(diary, `scan ${f.url}`);
+  await writeOn(plans, `same scan ${f.url}`);
+  assert.equal((await app.call('DELETE', `/pages/${diary}`, u.token)).status, 200, 'Diary to the Trash');
+  assert.equal((await app.call('DELETE', `/trash/page/${diary}`, u.token)).status, 200, 'Delete forever');
+  const before = db.prepare('SELECT workspace_id, page_id, created_by FROM files WHERE id = ?').get(f.id) as { workspace_id: string | null; page_id: string | null; created_by: string };
+  assert.deepEqual(before, { workspace_id: null, page_id: null, created_by: u.user.id }, 'kept, loose, still the person\'s own');
+
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', u.user.id), 0, 'the account is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0, 'the personal workspace is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM pages WHERE id = ?', plans), 0, 'the only page that named the file is erased');
+  await settled();
+  const left = db.prepare('SELECT workspace_id, page_id, created_by, detached_at, name FROM files WHERE id = ?').get(f.id);
+  assert.equal(left, undefined, `nothing names the file any more and nobody can open it, yet its row stays: ${JSON.stringify(left)}`);
+  assert.equal(fs.existsSync(f.path), false, 'and its content is still stored');
+});

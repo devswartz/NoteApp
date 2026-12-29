@@ -69,8 +69,8 @@ export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: strin
   const at = new Date().toISOString();
   for (const f of files) {
     if (used && !used.has(f.id)) {
-      await run(tx, 'DELETE FROM files WHERE id = ?', [f.id]);
-      out.removed.push(f);
+      // Only while it has no page: one attached to a page meanwhile is that page's now and stays.
+      if (await run(tx, 'DELETE FROM files WHERE id = ? AND page_id IS NULL', [f.id])) out.removed.push(f);
     } else {
       await keepFileDetached(tx, f.id, at);
       out.kept++;
@@ -83,7 +83,10 @@ export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: strin
 /**
  * A file that stays after its uploader, its page or its workspace went: no workspace (so its details are not listed
  * to a whole workspace; its link keeps working where a page shows it) and the `detached_at` mark, which lets it go
- * with the last page that uses it (purgeCandidates).
+ * with the last page that uses it (purgeCandidates). The mark also means "kept for the pages that show it": such a
+ * file opens only through a page the person can open that shows it, never because they uploaded it (fileVisible), so
+ * being left without a page and a workspace does not hand it back to an uploader who had lost access. (Somebody who
+ * kept its link can still put it on a page of their own, as with every file.)
  */
 export const keepFileDetached = (exec: Db, id: string, at: string) =>
   run(exec, 'UPDATE files SET workspace_id = NULL, detached_at = COALESCE(detached_at, ?) WHERE id = ? AND page_id IS NULL', [at, id]);

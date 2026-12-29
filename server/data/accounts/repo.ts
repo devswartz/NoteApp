@@ -122,6 +122,8 @@ export const filesOnPages = (exec: Db, ids: string[]) => all<FileRef>(exec, `SEL
 export const filesOfTemplates = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE template_id IN (${marks(ids.length)})`, ids);
 export const detachedFilesOf = (exec: Db, userId: string) => all<FileRef>(exec, 'SELECT id, ext FROM files WHERE created_by = ? AND workspace_id IS NULL', [userId]);
 export const deleteFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files WHERE id = ?', [id]);
+/** Deletes a file that has no page (any more); returns 0, changing nothing, when a page holds it. */
+export const deleteLooseFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files WHERE id = ? AND page_id IS NULL', [id]);
 /**
  * Which of these files anything that is left still names: the search of "Delete forever" (server/data/files/purge.ts),
  * over every workspace and the open pages except `gonePages`. Throws when it can't be completed.

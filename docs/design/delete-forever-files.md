@@ -293,10 +293,37 @@ still show one of them (a picture copied there), so all four now go through `ser
    cannot be completed, every file of the workspace stays** (marked), and the deletion still succeeds; the warning
    line is `<deletion>: file search failed, files kept`.
 
-A kept file is opened as before by whoever can open a page that shows it (`referencedInVisiblePage`); its details
-(`GET /files/:id`) are listed to nobody but its uploader. After an account deletion the uploader is "Deleted user";
-after "Delete workspace" and the closed-org purge the row keeps the uploader it had (their account still exists).
-What stays about the person: the file's content and its name, as with every kept file.
+**Who opens a kept file.** A file with the `detached_at` mark has no page and no workspace. It is opened by whoever
+can open a page that shows it, or a saved version of such a page (`referencedInVisiblePage`), as before. Being its
+uploader is **not** enough any more (`fileVisible`): an unmarked page-less file is still its uploader's alone, a marked
+one is shown to nobody on its own, and its details (`GET /files/:id`) to nobody. The reason: without this, a person who
+had lost access (removed from the workspace or the notebook) got their upload back the moment its page or workspace
+was deleted. The rule applies wherever the mark is set: "Delete forever", Empty Trash and the daily job
+(`deleteUnreferenced`), and the four workspace deletions (`keepFileDetached`).
+
+What this does and does not do:
+
+- The uploader of a kept file still sees it on every page they can open that shows it, also in Version history and
+  after an undo puts the picture back. They lose it when no page or version they can open shows it; it is then also
+  left out of their personal export (`server/userExport.ts` lists the uploads the person can still open).
+- When a search failed, files are marked although nothing may use them. Their uploader no longer opens them, and
+  nothing deletes them later (ง8).
+- **Known limit, unchanged from before this change:** the link of a file is the key to it. Somebody who kept a file's
+  link, for example a removed member, is shown the file again once they put that link on a page they can open. That
+  is the rule that keeps a picture working after it is copied to another notebook or workspace, and it holds for
+  every file, marked or not, also while its workspace exists. So this change does not mean a removed member can never
+  open the file; it means being the uploader gives nothing. Test: "known limit, as on main: …" in
+  `tests/account-deletion-files.test.ts`.
+- Other places that read files: a template made from a page copies only files of that workspace (a marked file has
+  none, so it is not copied); the workspace export lists files by workspace (a marked file is in none).
+
+After an account deletion the uploader is "Deleted user"; after "Delete workspace" and the closed-org purge the row
+keeps the uploader it had (their account still exists). What stays about the person: the file's content and its name,
+as with every kept file.
+
+**Order in an account deletion.** The search runs after everything else of the account went, including the
+workspaces the core's erasure removes (`eraseWorkspacesIn`, handed in as `inTransaction`): a page in the person's own
+closed personal workspace no longer counts as a use. All in the one transaction.
 
 Tests: `tests/account-deletion-files.test.ts` (account deletion, search failure, "Delete workspace"),
 `tests/core-account-erasure.test.ts` (core erasure), `tests/core-org-closing.test.ts` (closed-org purge).
@@ -324,7 +351,5 @@ Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
 - pre-042 disk files; files of pages purged by the daily job while its setting is off, or while the kill switch is off;
 - the simultaneous case and the half-way Empty Trash in ยง5;
 - files of a whole workspace kept because the search failed, and never named by a page: nothing deletes them later;
-- core erasure: a file of the account that only a page in its closed personal workspace names is looked at while that
-  workspace still exists (it is erased a step later in the same transaction), so it is kept;
 - a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then
   keeps its files. The warning line is the signal.

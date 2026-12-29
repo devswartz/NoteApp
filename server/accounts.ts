@@ -182,8 +182,13 @@ export interface DeleteAccountOptions {
    * (coreErasurePlan).
    */
   coreErasure?: boolean;
-  /** Runs last inside the deletion's transaction (the erasure task marks itself erased in the same commit). */
-  inTransaction?: (tx: Db) => Promise<void>;
+  /**
+   * Runs inside the deletion's transaction, after the account is deleted and before its files are decided (the
+   * erasure task marks itself erased in the same commit). Whatever it deletes (the core erasure: personal workspaces
+   * the account had no membership in any more) is therefore gone when the search for remaining uses runs. It returns
+   * the pages it removed: their rooms, if still open, are not a use.
+   */
+  inTransaction?: (tx: Db) => Promise<void | { gonePages: string[] }>;
 }
 
 /** What eraseWorkspacesIn removed, and what to clean up after the commit (eraseWorkspacesAfterCommit). */
@@ -333,6 +338,12 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
       await repo.deleteFile(tx, id);
       counts.files_deleted++;
     };
+    // A file without a page only: one that was attached to a page meanwhile stays (it is that page's now).
+    const removeLooseFile = async (id: string, ext: string) => {
+      if (!(await repo.deleteLooseFile(tx, id))) return;
+      filePaths.push(path.join(FILES_DIR, id + ext));
+      counts.files_deleted++;
+    };
     for (const [id, ext] of fileRows) await removeFile(id, ext);
 
     // 4. Search index and activity entries about what goes (neither has a foreign key).
@@ -371,24 +382,28 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     for (const d of USER_FK_DECISIONS) await repo.repointUser(tx, d.table, d.column, DELETED_USER_ID, userId);
     await repo.deleteUser(tx, userId);
 
-    // 9. The files left open in step 3. A page, task, comment or anything else that is left may still show one (a
+    // 9. What the caller removes in the same transaction (core erasure: the account's closed personal workspaces).
+    //    Before step 10, so that the search there sees the final state: a file that only a page of such a workspace
+    //    still named must go with the erasure, not be kept for a page that is deleted a moment later.
+    const alsoGone = (opts.inTransaction && (await opts.inTransaction(tx))) || { gonePages: [] };
+
+    // 10. The files left open in step 3. A page, task, comment or anything else that is left may still show one (a
     //    picture copied to a shared page; a file "Delete forever" kept for another page): that one stays, now
     //    "Deleted user"'s (step 8). The rest go. When the search can't be completed, all stay: wrongly keeping a
     //    file is the lesser fault (docs/design/delete-forever-files.md).
     if (maybeFiles.size) {
       let used: Set<string> | null = null;
       try {
-        used = await repo.filesStillUsed(tx, [...maybeFiles.keys()], pageIds);
+        used = await repo.filesStillUsed(tx, [...maybeFiles.keys()], [...pageIds, ...alsoGone.gonePages]);
       } catch (e) {
         log.warn('account deletion: file search failed, files kept', { candidates: maybeFiles.size, error: e instanceof Error ? e.name : 'unknown' });
       }
       const at = new Date().toISOString();
       for (const [id, ext] of maybeFiles) {
-        if (used && !used.has(id)) await removeFile(id, ext);
+        if (used && !used.has(id)) await removeLooseFile(id, ext);
         else await repo.keepFileDetached(tx, id, at);
       }
     }
-    if (opts.inTransaction) await opts.inTransaction(tx);
   });
   for (let n = 1; ; n++) {
     try {

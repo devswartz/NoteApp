@@ -15,12 +15,14 @@ let db: typeof import('../server/db.ts').db;
 let DELETED_USER_ID: string;
 let purge: typeof import('../server/data/files/purge.ts');
 let collab: typeof import('../server/collab.ts');
+let files: typeof import('../server/routes/files.ts');
 
 before(async () => {
   app = await startTestApp();
   ({ db, DELETED_USER_ID } = await import('../server/db.ts'));
   purge = await import('../server/data/files/purge.ts');
   collab = await import('../server/collab.ts');
+  files = await import('../server/routes/files.ts');
 });
 after(() => app.close());
 beforeEach(() => {
@@ -259,4 +261,119 @@ test('a workspace deleted by its owner: a file a page in another workspace still
   assert.equal(fs.existsSync(copied.path), true, 'its stored object stays');
   for (const u of [s.bob, s.alice]) assert.equal((await app.fetchFile(copied.url, u)).status, 200, 'the people who see the page can open it');
   await assertGone(onlyThere, 'only on a page of the deleted workspace');
+});
+
+// ───────── Review round 2 (independent reviewer): who can open a file kept from a deleted workspace ─────────
+test('REVIEW R3 a workspace deleted by its owner: a kept file is not opened by a former member who uploaded it, nor by a stranger', async () => {
+  const s = await scene();
+  const solo = await soloWorkspace(s.alice);
+  const carl = await app.signUp(`Carl ${crypto.randomUUID().slice(0, 6)}`);
+  const dana = await app.signUp(`Dana ${crypto.randomUUID().slice(0, 6)}`);
+  assert.equal((await app.call('POST', `/workspaces/${solo.ws}/members`, s.alice.token, { email: carl.user.email, role: 'member' })).status, 200, 'Carl joins');
+  const f = await upload(carl, solo.ws, solo.page); // Carl uploads to a page of Alice's workspace
+  write(solo.page, `from Carl ${f.url}`);
+  write(s.shared, `copied here ${f.url}`); // a page in another workspace (Alice and Bob) shows it too
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}/members/${carl.user.id}`, s.alice.token)).status, 200, 'Carl is removed');
+  assert.equal((await app.fetchFile(f.url, carl)).status, 403, 'before: a removed member cannot open the file');
+
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}`, s.alice.token)).status, 200, 'Alice deletes the workspace');
+  const r = row(f);
+  assert.ok(r, 'the file stays: a page elsewhere shows it');
+  assert.equal((await app.fetchFile(f.url, s.bob)).status, 200, 'Bob, who sees the page that shows it, opens it');
+  assert.equal((await app.fetchFile(f.url, dana)).status, 403, 'a stranger does not');
+  assert.equal((await app.fetchFile(f.url, carl)).status, 403, 'the removed member still cannot open it');
+});
+
+// ───────── A kept file opens through a page that shows it, never through "I uploaded it" ─────────
+/** Removes everything from the page (the picture is taken off it). */
+function clearPage(pageId: string) {
+  collab.editPageDoc(pageId, (doc) => {
+    const frag = doc.getXmlFragment('default');
+    frag.delete(0, frag.length);
+  });
+}
+/** A saved version of the page as it is now (what Version history keeps). */
+function saveVersion(pageId: string) {
+  const { ydoc } = db.prepare('SELECT ydoc FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer };
+  const at = new Date().toISOString();
+  db.prepare('INSERT INTO page_versions (id, page_id, ydoc, page_updated_at, created_at) VALUES (?, ?, ?, ?, ?)').run(crypto.randomUUID(), pageId, ydoc, at, at);
+}
+const opens = async (f: Upload, u: TestUser) => {
+  files.clearFileReadCache();
+  return (await app.fetchFile(f.url, u)).status;
+};
+
+test('a file kept by "Delete forever": its uploader opens it through every page they can open that shows it, also from a saved version and after the picture is put back', async () => {
+  const s = await scene();
+  const page1 = (await app.call('POST', `/sections/${s.sharedSection}/pages`, s.alice.token, { title: 'Page 1' })).data.id as string;
+  const file = await upload(s.alice, s.ws, page1);
+  write(page1, `here ${file.url}`);
+  write(s.shared, `and here ${file.url}`);
+  write(s.priv, `and in my private notebook ${file.url}`);
+  assert.equal((await app.call('DELETE', `/pages/${page1}`, s.alice.token)).status, 200);
+  assert.equal((await app.call('DELETE', `/trash/page/${page1}`, s.alice.token)).status, 200);
+  assert.ok(row(file)?.detached_at, 'kept, with the mark');
+  assert.equal(row(file)!.created_by, s.alice.user.id, 'still recorded as her upload');
+
+  assert.equal(await opens(file, s.alice), 200, 'the uploader: two pages she can open show it');
+  assert.equal(await opens(file, s.bob), 200, 'Bob: the shared page shows it');
+
+  // Off the shared page: Alice still has her private page, Bob has nothing that shows it.
+  clearPage(s.shared);
+  assert.equal(await opens(file, s.alice), 200, 'the uploader: her private page shows it');
+  assert.equal(await opens(file, s.bob), 403, 'Bob: no page he can open shows it');
+
+  // Off her private page too, but a saved version of it still has the picture: Version history keeps working.
+  saveVersion(s.priv);
+  clearPage(s.priv);
+  assert.equal(await opens(file, s.alice), 200, 'the uploader: a saved version of her page shows it');
+
+  // Undo, or restoring that version: the picture is on the page again.
+  db.prepare('DELETE FROM page_versions WHERE page_id = ?').run(s.priv);
+  assert.equal(await opens(file, s.alice), 403, 'no page and no version shows it: not by being the uploader');
+  write(s.priv, `back again ${file.url}`);
+  assert.equal(await opens(file, s.alice), 200, 'the picture is back on her page: it opens again');
+  assert.ok(row(file), 'and the file was there all the time');
+  assert.equal((await app.call('GET', `/files/${file.id}`, s.alice.token)).status, 404, 'the file record on its own is not shown to her');
+});
+
+test('a file left without a page and without the mark (PURGE_DELETES_FILES=0) keeps the old rule: its uploader opens it', async () => {
+  const s = await scene();
+  const page1 = (await app.call('POST', `/sections/${s.sharedSection}/pages`, s.alice.token, { title: 'Page 1' })).data.id as string;
+  const file = await upload(s.alice, s.ws, page1);
+  process.env.PURGE_DELETES_FILES = '0';
+  try {
+    assert.equal((await app.call('DELETE', `/pages/${page1}`, s.alice.token)).status, 200);
+    assert.equal((await app.call('DELETE', `/trash/page/${page1}`, s.alice.token)).status, 200);
+  } finally {
+    delete process.env.PURGE_DELETES_FILES;
+  }
+  assert.equal(row(file)!.detached_at, null, 'left stored, no mark');
+  assert.equal(await opens(file, s.alice), 200, 'the uploader opens it');
+  assert.equal(await opens(file, s.bob), 403, 'nobody else does');
+});
+
+// What the mark does NOT close, on main as well: the link of a file is the key to it. Whoever knows a file's link and
+// puts it on a page they can open is shown the file (that is how a picture copied to another workspace keeps working).
+test('known limit, as on main (today\'s behaviour, not a wish): a removed member who still has the link opens the file by putting it on a page of their own, before and after the workspace is deleted', async () => {
+  const s = await scene();
+  const solo = await soloWorkspace(s.alice);
+  const carl = await app.signUp(`Carl ${crypto.randomUUID().slice(0, 6)}`);
+  assert.equal((await app.call('POST', `/workspaces/${solo.ws}/members`, s.alice.token, { email: carl.user.email, role: 'member' })).status, 200);
+  const f = await upload(carl, solo.ws, solo.page);
+  write(solo.page, `from Carl ${f.url}`);
+  write(s.shared, `copied here ${f.url}`);
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}/members/${carl.user.id}`, s.alice.token)).status, 200);
+  assert.equal(await opens(f, carl), 403, 'removed: no access');
+
+  const own = db.prepare('SELECT p.id FROM pages p JOIN sections sec ON sec.id = p.section_id JOIN notebooks n ON n.id = sec.notebook_id WHERE n.workspace_id = ? LIMIT 1').get(carl.wsId) as { id: string } | undefined;
+  assert.ok(own, 'Carl has a page of his own');
+  write(own.id, `pasted link ${f.url}`);
+  assert.equal(await opens(f, carl), 200, 'the workspace still exists, the file is not marked: the pasted link opens it (main does the same)');
+
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}`, s.alice.token)).status, 200);
+  assert.ok(row(f)?.detached_at, 'kept, with the mark');
+  assert.equal(await opens(f, carl), 200, 'the same after the deletion: the mark changes nothing here');
+  clearPage(own.id);
+  assert.equal(await opens(f, carl), 403, 'without the pasted link: no access');
 });
