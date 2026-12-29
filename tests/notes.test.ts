@@ -407,7 +407,11 @@ test('notebook and section colours must be #rrggbb', async () => {
   assert.equal((await app.call('PATCH', `/sections/${u.s1}`, u.token, { color: '#10b981' })).status, 200);
 });
 
-test('files of a deleted page (or section, or notebook) are visible only to their uploader', async () => {
+// With the files kept (PURGE_DELETES_FILES=0, the behaviour before files went with the page; a file that stays because
+// something else uses it gets the same treatment). The default is in tests/delete-forever-files.test.ts.
+test('files of a deleted page (or section, or notebook) that stay are visible only to their uploader', async (t) => {
+  process.env.PURGE_DELETES_FILES = '0';
+  t.after(() => delete process.env.PURGE_DELETES_FILES);
   const owner = await setup('DelOwner');
   const member = await app.signUp('DelMember');
   await app.call('POST', `/workspaces/${owner.wsId}/members`, owner.token, { email: member.user.email, role: 'member' });
