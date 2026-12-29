@@ -817,6 +817,35 @@ test('a personal workspace an erasure kept before the mark existed (no mark, own
   assert.equal((await lastRun()).lastRun.keptPersonal, 1);
 });
 
+test('a marked, closed org pointed at another workspace (POST /admin/core-links): the mark, the status and the clock do not carry over', async () => {
+  const p = await leftByErasure('Marked, then re-linked');
+  assert.equal(mapping(p.org)?.mapped_by, MARK);
+  assert.equal(row(p.org).org_status, 'closed');
+  // The same pair again (the import is re-runnable): nothing but the name changes.
+  let res = await app.call('POST', '/admin/core-links', admin.token, { accounts: [], orgs: [{ workspaceId: p.org, orgId: p.org, name: 'Same pair' }] });
+  assert.equal(res.data.orgsMapped, 1, JSON.stringify(res.data));
+  assert.deepEqual(mapping(p.org), { kind: 'personal', mapped_by: MARK });
+  const before = row(p.org);
+  assert.equal(before.org_status, 'closed');
+  assert.ok(before.closed_at);
+  // Another workspace, of a living user.
+  const other = await locally(async () => (await app.call('POST', '/workspaces', solo.token, { name: 'Linked by mistake' })).data.id as string);
+  res = await app.call('POST', '/admin/core-links', admin.token, { accounts: [], orgs: [{ workspaceId: other, orgId: p.org }] });
+  assert.equal(res.data.orgsMapped, 1, JSON.stringify(res.data));
+  assert.deepEqual(mapping(p.org), { kind: 'personal', mapped_by: null }, 'the mark was about the old workspace');
+  assert.deepEqual({ ...row(p.org) }, { org_status: null, closed_at: null, org_version: before.org_version }, 'status and clock are unknown until the next read');
+  assert.deepEqual(await retention(Date.now() + 400 * DAY), [], 'the job does not see the row');
+  assert.ok(exists(other) && exists(p.org));
+  // The next read at the core: closed again, with a clock, and no proof for the newly linked workspace.
+  assert.equal(await (await sync()).refreshOrg(p.org), 'updated');
+  assert.equal(row(p.org).org_status, 'closed');
+  assert.ok(row(p.org).closed_at);
+  assert.deepEqual(await retention(Date.now() + 400 * DAY), [], 'a closed personal org without the mark: kept');
+  assert.ok(exists(other), 'the living user\'s workspace is not deleted on the old mark');
+  assert.equal((await lastRun()).lastRun.keptPersonal, 1);
+  db.prepare('DELETE FROM workspaces WHERE id IN (?, ?)').run(p.org, other);
+});
+
 test('hold: it wins over the erasure\'s mark', async () => {
   const p = await leftByErasure('Marked and held');
   process.env[HOLD] = p.org;
