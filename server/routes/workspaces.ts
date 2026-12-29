@@ -28,6 +28,7 @@ import * as taskRepo from '../data/tasks/repo.ts';
 import type { TaskRow } from '../data/tasks/core.ts';
 import { removeFiles } from '../templates.ts';
 import { templateFilePaths } from '../data/templates/repo.ts';
+import { holdWorkspaceFiles, settleHeldFiles } from '../data/files/workspaceFiles.ts';
 import {
   createWorkspace,
   findInvite,
@@ -147,10 +148,12 @@ workspaceRoutes.delete(
       const { members, files } = await inTx(db, async (tx) => {
         const members = await memberIds(wsId, tx);
         const templateFiles = await templateFilePaths(tx, await repo.templateIdsIn(tx, wsId));
-        // Uploads of the workspace (page attachments and images): their rows go with it (ON DELETE CASCADE), so the bytes would be orphaned on disk for good.
-        const uploads = (await repo.uploadsIn(tx, wsId)).map((f) => path.join(FILES_DIR, f.id + f.ext));
+        // Uploads of the workspace (page attachments and images) go with it, except one that a page in another
+        // workspace still shows (a picture copied there): that one stays (server/data/files/workspaceFiles.ts).
+        const held = await holdWorkspaceFiles(tx, [wsId]);
         await repo.deleteWorkspace(tx, wsId);
-        return { members, files: [...templateFiles, ...uploads] };
+        const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, held.pageIds, 'workspace deletion')).removed];
+        return { members, files: [...templateFiles, ...gone.map((f) => path.join(FILES_DIR, f.id + f.ext))] };
       });
       removeFiles(files); // template attachment copies and uploads don't outlive their workspace
       void sweepSoon(); // ...nor do stored objects nobody else references (server/storage/files.ts)

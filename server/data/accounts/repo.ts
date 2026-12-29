@@ -118,7 +118,6 @@ export const deleteTask = (exec: Db, id: string) => run(exec, 'DELETE FROM tasks
 export const privateTemplatesOf = (exec: Db, userId: string) => column<string>(exec, "SELECT id FROM templates WHERE created_by = ? AND visibility = 'private'", [userId]);
 
 type FileRef = { id: string; ext: string };
-export const filesInWorkspaces = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE workspace_id IN (${marks(ids.length)})`, ids);
 export const filesOnPages = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE page_id IN (${marks(ids.length)})`, ids);
 export const filesOfTemplates = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE template_id IN (${marks(ids.length)})`, ids);
 export const detachedFilesOf = (exec: Db, userId: string) => all<FileRef>(exec, 'SELECT id, ext FROM files WHERE created_by = ? AND workspace_id IS NULL', [userId]);
@@ -128,13 +127,7 @@ export const deleteFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files
  * over every workspace and the open pages except `gonePages`. Throws when it can't be completed.
  */
 export const filesStillUsed = (exec: Db, ids: string[], gonePages: string[]): Promise<Set<string>> => runAsync(exec, searchFilesStillUsed(ids, new Set(gonePages)));
-/**
- * A file that stays after its uploader or its page went: no workspace (so its details are not listed to a whole
- * workspace; its link keeps working where a page shows it) and the `detached_at` mark, which lets it go with the
- * last page that uses it (purgeCandidates).
- */
-export const keepFileDetached = (exec: Db, id: string, at: string) =>
-  run(exec, 'UPDATE files SET workspace_id = NULL, detached_at = COALESCE(detached_at, ?) WHERE id = ? AND page_id IS NULL', [at, id]);
+export { keepFileDetached } from '../files/workspaceFiles.ts';
 
 export const deletePageFts = (exec: Db, pageId: string) => run(exec, 'DELETE FROM pages_fts WHERE page_id = ?', [pageId]);
 export const deleteNotebookActivity = (exec: Db, notebookId: string) => run(exec, 'DELETE FROM activity WHERE notebook_id = ?', [notebookId]);

@@ -178,3 +178,85 @@ test('a kept file goes later, when the last page that uses it is deleted forever
 
   await assertGone(file, 'its last page was deleted forever');
 });
+
+// ── A whole workspace goes (with the account, or deleted by its owner): its files that a page elsewhere shows stay ──
+
+/** A second workspace only Alice is in, with a page; it is deleted together with her account. */
+async function soloWorkspace(alice: TestUser) {
+  const ws = (await app.call('POST', '/workspaces', alice.token, { name: 'Only Alice' })).data.id as string;
+  const nb = (await app.call('POST', `/workspaces/${ws}/notebooks`, alice.token, { name: 'Notes', visibility: 'shared' })).data.id as string;
+  const section = (await app.call('POST', `/notebooks/${nb}/sections`, alice.token, { name: 'Section' })).data.id as string;
+  const page = (await app.call('POST', `/sections/${section}/pages`, alice.token, { title: 'Page in the workspace that goes' })).data.id as string;
+  return { ws, page };
+}
+const exists = (table: string, id: string) => db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined;
+
+test('a file in a workspace that goes with the account stays when a page in another workspace still shows it', async () => {
+  const s = await scene();
+  const solo = await soloWorkspace(s.alice);
+  const copied = await upload(s.alice, solo.ws, solo.page);
+  const loose = await upload(s.alice, solo.ws, null);
+  const onlyThere = await upload(s.alice, solo.ws, solo.page);
+  const unused = await upload(s.alice, solo.ws, null);
+  write(solo.page, `mine ${copied.url} ${onlyThere.url}`);
+  write(s.shared, `copied here ${copied.url} and ${loose.url}`);
+  assert.equal((await app.fetchFile(copied.url, s.bob)).status, 200, 'before: Bob sees the file through the shared page');
+
+  await deleteAccount(s.alice);
+
+  assert.equal(exists('workspaces', solo.ws), false, 'the workspace only Alice was in is gone');
+  assert.equal(exists('pages', solo.page), false, 'its page is gone');
+  for (const f of [copied, loose]) {
+    await assertKept(f, s.bob, 'shown on a page in another workspace');
+    assert.equal(row(f)!.workspace_id, null, 'no workspace: its details are not listed to anyone');
+    assert.equal(row(f)!.page_id, null);
+    assert.ok(row(f)!.detached_at, 'marked: it can go later, with the last page that uses it');
+  }
+  await assertGone(onlyThere, 'only on the page that went');
+  await assertGone(unused, 'used nowhere');
+
+  // It goes with the last page that shows it.
+  assert.equal((await app.call('DELETE', `/pages/${s.shared}`, s.bob.token)).status, 200);
+  assert.equal((await app.call('DELETE', `/trash/page/${s.shared}`, s.bob.token)).status, 200);
+  await assertGone(copied, 'its last page was deleted forever');
+});
+
+test('a workspace goes with the account and the search fails: its files are kept, the account and the workspace still go', async () => {
+  const s = await scene();
+  const solo = await soloWorkspace(s.alice);
+  const copied = await upload(s.alice, solo.ws, solo.page);
+  const unused = await upload(s.alice, solo.ws, solo.page);
+  write(s.shared, `copied here ${copied.url}`);
+  purge.searchHooks.beforeTable = () => {
+    throw new Error('table cannot be read');
+  };
+
+  await deleteAccount(s.alice);
+  purge.searchHooks.beforeTable = null;
+
+  assert.equal(exists('workspaces', solo.ws), false);
+  await assertKept(copied, s.bob, 'search failed, used');
+  assert.ok(row(unused), 'search failed: an unused file is kept too (keeping too much is the safe side)');
+  assert.equal(row(unused)!.workspace_id, null);
+  assert.ok(row(unused)!.detached_at);
+});
+
+test('a workspace deleted by its owner: a file a page in another workspace still shows stays, the rest go', async () => {
+  const s = await scene();
+  const solo = await soloWorkspace(s.alice);
+  const copied = await upload(s.alice, solo.ws, solo.page);
+  const onlyThere = await upload(s.alice, solo.ws, solo.page);
+  write(solo.page, `mine ${copied.url} ${onlyThere.url}`);
+  write(s.shared, `copied here ${copied.url}`);
+
+  assert.equal((await app.call('DELETE', `/workspaces/${solo.ws}`, s.alice.token)).status, 200);
+
+  assert.equal(exists('workspaces', solo.ws), false);
+  assert.ok(row(copied), 'the file shown elsewhere stays');
+  assert.equal(row(copied)!.workspace_id, null);
+  assert.ok(row(copied)!.detached_at);
+  await settled();
+  assert.equal(fs.existsSync(copied.path), true, 'its stored object stays');
+  for (const u of [s.bob, s.alice]) assert.equal((await app.fetchFile(copied.url, u)).status, 200, 'the people who see the page can open it');
+  await assertGone(onlyThere, 'only on a page of the deleted workspace');
+});

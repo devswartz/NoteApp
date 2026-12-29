@@ -11,6 +11,7 @@ import { DELETED_USER_ID } from './db.ts';
 import { inTx } from './platform/db/index.ts';
 import { withAccountScope, type Db } from './data/db.ts';
 import * as repo from './data/accounts/repo.ts';
+import { holdWorkspaceFiles, settleHeldFiles } from './data/files/workspaceFiles.ts';
 import { rowToTask } from './data/tasks/repo.ts';
 import type { TaskRow } from './data/tasks/core.ts';
 import { log } from './log.ts';
@@ -196,8 +197,10 @@ export interface WorkspaceErasure {
 /**
  * Delete whole workspaces and everything in them, inside the caller's transaction (core erasure of a personal org
  * whose account no longer has a membership in it: the core closed the org and ended the membership before
- * account.deleted arrived). Same steps as a doomed workspace in deleteAccount: files' rows, search index and activity
- * entries first, then the workspace (notebooks, sections, pages, tasks, templates and the org map row cascade).
+ * account.deleted arrived). Same steps as a doomed workspace in deleteAccount: search index and activity entries
+ * first, then the workspace (notebooks, sections, pages, tasks, templates and the org map row cascade), then its
+ * files: one that a page which stays (in any other workspace) still shows is kept, and all are kept when that can't
+ * be found out (server/data/files/workspaceFiles.ts).
  * Call eraseWorkspacesAfterCommit with the result once the transaction has committed.
  */
 export async function eraseWorkspacesIn(tx: Db, workspaceIds: string[]): Promise<WorkspaceErasure> {
@@ -207,16 +210,15 @@ export async function eraseWorkspacesIn(tx: Db, workspaceIds: string[]): Promise
   const nbIds = await repo.notebooksInWorkspaces(tx, workspaceIds);
   out.pageIds = await repo.pagesInNotebooks(tx, nbIds);
   const taskIds = await repo.tasksInWorkspaces(tx, workspaceIds);
-  const files = await repo.filesInWorkspaces(tx, workspaceIds);
-  for (const f of files) {
-    out.filePaths.push(path.join(FILES_DIR, f.id + f.ext));
-    await repo.deleteFile(tx, f.id);
-  }
+  const held = await holdWorkspaceFiles(tx, workspaceIds);
+  for (const f of held.templateFiles) await repo.deleteFile(tx, f.id);
   for (const id of out.pageIds) await repo.deletePageFts(tx, id);
   for (const id of nbIds) await repo.deleteNotebookActivity(tx, id);
   let n = 0;
   for (const id of workspaceIds) n += await repo.deleteWorkspace(tx, id);
-  out.counts = { workspaces_deleted: n, notebooks_deleted: nbIds.length, pages_deleted: out.pageIds.length, tasks_deleted: taskIds.length, files_deleted: files.length };
+  const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, out.pageIds, 'workspace erasure')).removed];
+  out.filePaths = gone.map((f) => path.join(FILES_DIR, f.id + f.ext));
+  out.counts = { workspaces_deleted: n, notebooks_deleted: nbIds.length, pages_deleted: out.pageIds.length, tasks_deleted: taskIds.length, files_deleted: gone.length };
   return out;
 }
 
@@ -310,18 +312,21 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     const doomedTasks = (await repo.tasksInWorkspaces(tx, doomed)).filter((id) => !taskIds.has(id));
     counts.tasks_deleted = taskIds.size + doomedTasks.length;
 
-    // 3. Files whose bytes must go: in workspaces that are deleted and copies owned by private templates. Files on
-    //    deleted pages and the user's detached files (no workspace: only the uploader sees their details) go too,
-    //    unless something that stays still shows them: decided in step 9, when everything else is gone.
+    // 3. Files whose bytes must go: copies owned by private templates and by the templates of workspaces that are
+    //    deleted. The uploads of those workspaces, files on deleted pages and the user's detached files (no workspace:
+    //    only the uploader sees their details) go too, unless something that stays still shows them (a page in
+    //    another workspace that a picture was copied to): decided in step 9, when everything else is gone. Until
+    //    then the uploads are taken out of their workspace, or their rows would go with it (workspaceFiles.ts).
     const privTemplates = await repo.privateTemplatesOf(tx, userId);
     const fileRows = new Map<string, string>();
     const collect = (rows: { id: string; ext: string }[]) => {
       for (const r of rows) fileRows.set(r.id, r.ext);
     };
-    if (doomed.length) collect(await repo.filesInWorkspaces(tx, doomed));
+    const held = await holdWorkspaceFiles(tx, doomed);
+    collect(held.templateFiles);
     if (privTemplates.length) collect(await repo.filesOfTemplates(tx, privTemplates));
     const maybeFiles = new Map<string, string>();
-    for (const r of [...(pageIds.length ? await repo.filesOnPages(tx, pageIds) : []), ...(await repo.detachedFilesOf(tx, userId))])
+    for (const r of [...held.files, ...(pageIds.length ? await repo.filesOnPages(tx, pageIds) : []), ...(await repo.detachedFilesOf(tx, userId))])
       if (!fileRows.has(r.id)) maybeFiles.set(r.id, r.ext);
     const removeFile = async (id: string, ext: string) => {
       filePaths.push(path.join(FILES_DIR, id + ext));
