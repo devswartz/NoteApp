@@ -849,6 +849,51 @@ test('the daily Trash expiry keeps files unless TRASH_EXPIRY_DELETES_FILES=1', a
   await assertKept(a.file, 'expired earlier with the setting off: stays');
 });
 
+test('files left stored by the daily expiry: they stay when the workspace is deleted, go with the uploader\'s account, and stay for good when that account was gone first', async () => {
+  const { purgeExpired } = await import('../server/trash.ts');
+  const { deleteAccount } = await import('../server/accounts.ts');
+  const boss = await app.signUp('Leftover Boss');
+  const early = await app.signUp('Leaves Early');
+  const late = await app.signUp('Leaves Late');
+  const s = await space(boss, 'Leftovers');
+  for (const u of [early, late]) assert.equal((await app.call('POST', `/workspaces/${s.ws}/members`, boss.token, { email: u.user.email, role: 'member' })).status, 200);
+  const uploader = (f: Upload) => (db.prepare('SELECT created_by FROM files WHERE id = ?').get(f.id) as { created_by: string } | undefined)?.created_by;
+
+  const pageLate = await newPage(s, 'File of a person who is still here');
+  const fileLate = await upload({ ...s, u: late }, pageLate);
+  write(pageLate, fileLate.url);
+  const pageEarly = await newPage(s, 'File of a person who leaves first');
+  const fileEarly = await upload({ ...s, u: early }, pageEarly);
+  write(pageEarly, fileEarly.url);
+
+  // The uploader's account goes while the page is still there: the file is in a shared place and stays.
+  assert.equal(await deleteAccount(early.user.id), true);
+  await assertKept(fileEarly, 'in a shared place');
+  assert.equal(uploader(fileEarly), 'deleted-user');
+
+  await toTrash(s, pageLate);
+  await toTrash(s, pageEarly);
+  assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 2);
+  for (const f of [fileLate, fileEarly]) {
+    await assertKept(f, 'expired, setting off');
+    assert.equal(row(f)!.workspace_id, null, 'a leftover belongs to no workspace');
+  }
+
+  // Deleting the workspace does not take them.
+  assert.equal((await app.call('DELETE', `/workspaces/${s.ws}`, boss.token)).status, 200);
+  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(s.ws), undefined, 'the workspace is gone');
+  await assertKept(fileLate, 'workspace deleted');
+  await assertKept(fileEarly, 'workspace deleted');
+
+  // The uploader's account takes its own leftover; the one whose uploader was gone before stays, and nothing else removes it.
+  assert.equal(await deleteAccount(late.user.id), true);
+  await assertGone(fileLate, 'the uploader\'s account is deleted');
+  await assertKept(fileEarly, 'the uploader was gone before the page');
+  assert.equal(uploader(fileEarly), 'deleted-user');
+  assert.equal(await deleteAccount('deleted-user'), false, 'the stand-in is never deleted');
+  await assertKept(fileEarly, 'still stored');
+});
+
 test('a task deleted forever on its own leaves files alone', async () => {
   const s = await space();
   const a = await pageWithFile(s);
