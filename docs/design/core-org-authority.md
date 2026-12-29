@@ -282,13 +282,16 @@ deletes workspaces whose org closed more than **30 days** ago through the same c
 cascade; uploads and template files removed) and records the org in `core_ignored_orgs` (`closed_content_deleted`)
 so it is never re-created.
 
-While an org is `closing` or `closed` (core mode only), the daily Trash expiry leaves that workspace's Trash alone
-(`purgeExpired`, `server/data/trash/core.ts`). A page that expires takes the workspace link off its files, and the job
-above finds a workspace's files by that link: a page expiring during the wait would leave its files stored with nothing
-left to find them. The entries wait (at most the 30 days, plus the time the org was closing) and go with the workspace,
-files included. No row is changed for this, so when the org is active again the next daily run expires them as usual.
-Not covered: files of pages that left the Trash before the org started closing have no workspace link any more; they
-are the "expiry keeps files" case of `docs/design/delete-forever-files.md`, not special to closed orgs.
+Files of pages that left the Trash earlier. A page that is removed for good while its files stay stored (the daily
+60-day expiry; "Delete forever" with the file deletion switched off or after a failed search) takes the workspace link
+off its files, and the job above finds a workspace's files by that link: those files used to stay stored with nothing
+left to find them. Such a file now records the workspace it came from (`files.from_workspace_id`, migration 049,
+`ON DELETE SET NULL`), and the job decides it together with the workspace's other files: deleted unless a page in a
+workspace that stays still shows it; kept when that search cannot be completed
+(`server/data/files/workspaceFiles.ts`, `docs/design/delete-forever-files.md` §7 "A whole workspace goes"). The Trash
+of a closing or closed org expires on time like any other, and nothing changes for an org that is reopened: the
+column gives nobody access and is only read when the workspace is deleted. Tests:
+`tests/closed-org-trash-expiry.test.ts`.
 
 ### For native apps (ADR-081; additive fields, old clients unaffected)
 
