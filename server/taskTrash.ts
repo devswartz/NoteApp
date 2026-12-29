@@ -18,4 +18,4 @@ export const trashBatchOf = (id: string): string | null => runSync(db, trash.tra
 export const taskTrashRoot = (id: string): trash.TaskTrashRoot | null => runSync(db, trash.taskTrashRoot(id));
 export const mayActOnTrashedTask = (id: string, userId: string): boolean => runSync(db, trash.mayActOnTrashedTask(id, userId));
 export const restoreTask = (userId: string, id: string, opts: { placeLine?: boolean } = {}): trash.TaskRestored => runSync(db, trash.restoreTask(userId, id, opts));
-export const purgeTask = (id: string, userId: string | null): void => runSync(db, trash.purgeTask(id, userId));
+export const purgeTask = (id: string, userId: string | null): boolean => runSync(db, trash.purgeTask(id, userId));
