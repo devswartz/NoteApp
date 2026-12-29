@@ -335,6 +335,16 @@ so the gateway fetches it:
 - **Swapping in Suite's file** (they will publish one tools.json per app per release, sha256 pinned): replace
   `<app>.tools.json` with it and its line in `SHA256SUMS`; no code change. `tests/mcp-gateway.test.ts` pins the
   per-app counts, so update them in the same change.
+- **Swapped 2026-12-28** (bytes unchanged, sha256 equal to the one published with each release): Docs
+  `docs-tools-v0.0.1`, Files `files-tools-v0.0.1`, Slides `tools-v0.0.1`. Same tools, names, titles, descriptions
+  and input schemas as the snapshots they replace (17, 19, 30). The only difference is that these files carry Suite's
+  own hints: `destructiveHint: false` on the 12 Files and Slides tools in `ANNOTATION_OVERRIDES`, which the gateway
+  sets to true when listing, so `tools/list` is the same as before. Do not remove an override while Suite's file says
+  false. `scripts/refresh-gateway-snapshots.mjs` reads the list through the gateway (overrides applied), so its dry
+  run now reports those 12 tools as changed; `--write` would put our values back into the file.
+- **Sheets not swapped** (`sheets-web-v0.1.15`): Suite's tools.json leaves out `_meta` (their contract, section 11),
+  and `sheets_import_xlsx` needs `_meta["openai/fileParams"]` in the listing for ChatGPT to hand over an attached
+  file. The Sheets snapshot stays our own (suite-sheets `bbe877d`) until that is settled.
 
 ### Refreshing the snapshots
 `tools/list` with static tools on is **always the checked-in snapshot** (no live fetch, no TTL: the 5-minute cache applies only
@@ -384,8 +394,9 @@ gateway, so a snapshot refresh can't bring them back:
   deletes, trashes, replaces or moves content: `sheets_trash_workbook`, `sheets_write_range`, `sheets_sort_range`,
   `sheets_format_range`, `slides_update_slide`, `slides_update_objects`, `slides_set_text`, `slides_apply_theme`,
   `slides_set_animations`, `slides_set_attribution`, `slides_find_replace`, `slides_move_slide`, `slides_set_section`,
-  `files_move`, `files_write_text`, `files_restore_version`. The checked-in snapshots carry the same values (sums
-  updated); the override still wins if Suite ships the old hints again. Notivelo's own tools already followed the rule.
+  `files_move`, `files_write_text`, `files_restore_version`. The override wins over whatever the snapshot or the live
+  app says (since 2026-12-28 the Docs, Files and Slides snapshots are Suite's published files with Suite's hints; the
+  Sheets snapshot still carries our values). Notivelo's own tools already followed the rule.
 - *128-tool cap* (OpenAI's function-calling limit): `HIDDEN_TOOLS` in `tools.ts` leaves out `files_quota`,
   `files_get_activity`, `files_list_starred`, `files_star` and `slides_get_snapshot` (not listed, and refused when
   called, so nothing callable is missing from the list). All four apps: 22 + 17 Flow + 1 + 87 Suite = **127 tools** (2026-12-17, Sheets 0.1.13: 94 − 6 hidden (`sheets_autofit_columns` added) = 88 Suite = **128 tools**).
