@@ -10,7 +10,7 @@ of a private repo:
 | `@suite-app/files-web` 0.7.0 | devswartz/suite-files | `files-web-v0.7.0` | `suite-app-files-web-0.7.0.tgz` | Installed (sha256 `b922f1b5…d77c`; supersedes 0.6.2 (b6eee527…21b6): exports `hasUnstoredWork` and `dispose` (contracts 0.3.0); uploads keep running after the module unmounts, each tied to the workspace it started in, so the host asks before sign-out and its own reload and calls `dispose` before the session ends (see "Module lifecycle" below); failed uploads can be dismissed; 0.6.2 superseded 0.6.1 (0cb679f4…02bf); download links in the viewer and in version history no longer ask during an upload; asks before the page is left or reloaded while uploads are running, no back-end change; supersedes 0.6.0 (d0add206…fd5d); supersedes 0.5.0 (Open in Docs/Sheets action, hidden until enabled); supersedes 0.4.0 (backend e832523); shared WorkspacePicker and PortalScope (app-shell 0.4.0, design-system 0.11.1), shows member names; styled nav items pinned; follows the host theme, never writes to `<html>`, themes its portaled dialogs and menus under `<body>`) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
 | `@suite-app/docs-web` 0.1.22 | devswartz/suite-docs | `docs-web-v0.1.22` | `suite-app-docs-web-0.1.22.tgz` | Installed (sha256 `24587b12…86a0`; supersedes 0.1.21 (d36144c0…0240, never released here): a document opens for writing only after the server has sent its access level and the first sync, so it **needs a sync 0.5.11 server** (live on staging and production); until then it is shown read-only with "Connecting…"; read-only editors work on a copy; no new routes; 0.1.21 superseded 0.1.19 (802dca10…285a): exports `hasUnstoredWork` and `dispose` (contracts 0.3.0); edits the server refuses are shown as "Changes not saved" (sync 0.5.11, new server frames `REJECTED` and `ACCESS`, both optional for the client); viewers get a read-only copy; after `dispose` the module is unusable until the page reloads; no new routes; 0.1.19 superseded 0.1.18 (463a2143…bb10): unconfirmed edits show "Not saved yet" (no more "kept on this device"), a `beforeunload` prompt while edits are unconfirmed, a closed document keeps syncing until stored, warnings when a restore or a comment highlight may not be saved; same exports, sync protocol and routes, no schema change; 0.1.18 superseded 0.1.17 (83e114de…8187): page indicator follows scrolling, page centred with no comments, toolbar edge fades on phones, long title tooltip, no schema change; 0.1.17 superseded 0.1.16 (2b421837…3d38): the editor scrolls inside the embedded module, layout fixes, no schema change; 0.1.16 superseded 0.1.15 (ce4ae346…9745); ODT import/export menus shown only when the Docs BFF reports a converter (off in prod, so none shown); cold-loads `#/doc/<id>` and `?comment=`; portaled menus, dialogs and tooltips keep the module CSS pinned; design-system 0.10.0; follows the host theme, the module root carries the resolved `data-theme`, never writes to `<html>`/`<body>`; hybrid = dark chrome, light page); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
 | `@suite-app/sheets-web` 0.1.13 | devswartz/suite-sheets | `sheets-web-v0.1.13` | `suite-app-sheets-web-0.1.13.tgz` | Installed (sha256 `4b98b047…9e0f`; supersedes 0.1.12 (e57a6091…8a55); import worker referenced relative to the module, so Notivelo's build emits it (0.1.11's `/assets/importWorker-*.js` was missing from Notivelo's build: every import failed with "the file could not be read"); supersedes 0.1.11 (XLSX chart and picture import; Open-from-Files hand-off; connector fixes; supersedes 0.1.9; @mentions use the members route; cold-loads `#/doc/<workbookId>`; opaque themed menus pinned; theme fix, never writes to `<html>`); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet)) |
-| `@suite-app/slides-web` 0.1.9 | devswartz/suite-slides | `slides-web-v0.1.9` | `suite-app-slides-web-0.1.9.tgz` | Installed (sha256 `4a3086ea…d6ba`; supersedes 0.1.8 (7bd611b8…52ec); asks before the page is left or reloaded while an edit is unconfirmed or a field holds unsent text; edits a read-only connection refused are shown as not saved; supersedes 0.1.7 (8d0b8702…cdec0); a deck that is trashed or deleted while open turns read-only with Restore and Copy unsaved text; "Not saved yet" label; needs the Slides BFF of the same release; portaled menus and dialogs themed pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
+| `@suite-app/slides-web` 0.1.10 | devswartz/suite-slides | `slides-web-v0.1.10` | `suite-app-slides-web-0.1.10.tgz` | Installed (sha256 `fc6ef609…2665`; supersedes 0.1.9 (4a3086ea…d6ba): exports `hasUnstoredWork` and `dispose` (contracts 0.3.0); a deck closed with unconfirmed changes stays connected until the server has stored them, and the next editor of that deck goes on with it; after `dispose` it shows nothing until the page is loaded again (see "Module lifecycle" and "Slides 0.1.10" below); no new back-end routes; 0.1.9 superseded 0.1.8 (7bd611b8…52ec); asks before the page is left or reloaded while an edit is unconfirmed or a field holds unsent text; edits a read-only connection refused are shown as not saved; supersedes 0.1.7 (8d0b8702…cdec0); a deck that is trashed or deleted while open turns read-only with Restore and Copy unsaved text; "Not saved yet" label; needs the Slides BFF of the same release; portaled menus and dialogs themed pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
 ## How it works
 
@@ -200,7 +200,7 @@ The old per-device `files` flag (`VITE_FLAG_FILES`, `localStorage noteapp.flags.
 ## Module lifecycle (`@suite/contracts` 0.3.0)
 
 A module entry may export `hasUnstoredWork(): boolean` and `dispose(): Promise<void>`. Both are optional, and versions
-with and without them are mounted side by side (today: Files 0.7.0 and Docs 0.1.22 have them, Sheets and Slides do not).
+with and without them are mounted side by side (today: Files 0.7.0, Docs 0.1.22 and Slides 0.1.10 have them, Sheets does not).
 The host side is `src/modules/lifecycle.ts`:
 
 - A module counts as **loaded** once its package has been imported on this page, mounted or not.
@@ -218,6 +218,26 @@ The host side is `src/modules/lifecycle.ts`:
 - Closing or reloading the tab is the browser's own question; the modules answer it with their own `beforeunload`
   listeners. The host adds none.
 - The Tauri and Capacitor shells never load a module, so none of this runs there.
+
+### Slides 0.1.10
+
+What the package does, read from its code and tried in a headless browser against a stand-in back end
+(`tests/e2e/92-slides-lifecycle.spec.ts`):
+
+- A deck closed with changes the server has not confirmed stays in memory, still connected, until they are stored.
+  Opening the deck again goes on with it. So leaving Slides for another section loses no deck change.
+- `hasUnstoredWork()` is true for such a deck, for a request that writes and has not answered, and for a field with
+  text that was not sent. It stays true for a closed deck that was trashed, deleted, unshared or made read-only, until
+  the deck is opened again with access, or the page is loaded again. The host asks once per sign-out attempt and
+  "Sign out" goes through whatever the module still says, so this cannot loop.
+- `dispose()` saves nothing: it aborts requests, closes every deck and makes the module render nothing until the page
+  is loaded again. The host always loads a fresh page afterwards.
+- After a workspace switch inside the app the old deck keeps its open connection. If that connection drops, it does
+  not connect again until the user is back in the workspace it belongs to (it checks `GET /api/session` first).
+- Not kept: text in a field that was never sent (a comment typed but not posted, chart data not applied). It goes
+  with the editor, also on a move to another section or workspace, without a question.
+- The browser's own question on closing or reloading the tab still comes from the module's `beforeunload` listeners;
+  kept changes do not survive a page load.
 
 ## `@suite-app/files-web` against the contract (N3c findings, 0.1.0; rechecked for 0.1.1)
 
