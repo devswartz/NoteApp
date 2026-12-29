@@ -7,7 +7,7 @@ name: Apple BDD (test Mac)
 # the suite when another one is waiting or running, or started on the Mac less than that many hours ago; the next push after
 # the window runs it on the then newest commit. A push that is skipped is not tested later by itself: for a given commit, run
 # it by hand. (No `schedule`: that only fires for workflows on the default branch, and this file is not on main.)
-# Two jobs in bdd.yml, the Mac first: `apple (mac)` (about 10 min when healthy, 75 at most) and then `apple (ipad)` (100 at
+# Two jobs in bdd.yml, side by side: `apple (mac)` (about 10 min when healthy, 75 at most) and `apple (ipad)` (100 at
 # most; about 5 min while the Intel Mac's simulator cannot launch apps, which it reports as setup failed, never as a pass).
 # Each has its own limits and artifact, so a stuck iPad can no longer cost the Mac result. A failed scenario, a missing result
 # or a setup failure turns its job red; job `summary` lists each failure with its device (ipad / mac).

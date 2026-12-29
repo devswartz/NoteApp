@@ -322,7 +322,8 @@ jobs:
         if: always()
         run: bash scripts/ci/self-hosted-env.sh save
 
-  # Apple = two jobs on the one test Mac (docs/ci/mac-runner.md), the Mac first: `apple-mac`, then `apple-ipad`. Each has its
+  # Apple = two jobs, `apple-mac` (always the one test Mac, docs/ci/mac-runner.md) and `apple-ipad` (hosted while the
+  # repository is public, docs/ci/hosted-ios-simulators.md). Neither waits for the other: they start side by side. Each has its
   # own limits and its own artifact (bdd-mac, bdd-ipad), so one cannot take the other's time or results. Before, one job ran
   # the iPad first: its test runner never started on the Intel Mac and used the whole 85-minute scenario limit, then the
   # job's 120 minutes cut the Mac scenarios off, in every run (51666927138, 51633735975, 51428106651: no Mac result at all).
@@ -478,10 +479,13 @@ jobs:
 
   apple-ipad:
     name: apple (ipad)
-    # After the Mac job, whatever its result (also when it was skipped: apple_targets=ipad), so the iPad can never take the
-    # Mac's turn. Only for this repo and never for a pull request.
-    needs: apple-mac
-    if: ${{ !cancelled() && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.apple_targets || 'both') != 'mac' && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    # No `needs: apple-mac`: hosted, this job does not use the Mac, so it starts with the Mac job instead of after it.
+    # With NV_IOS_SIM_RUNNER=self (or a private repository) both jobs want the ONE Mac UI runner. That runner takes one job
+    # at a time, so they still never overlap, but which of the two goes first is then up to GitHub's queue (before, the Mac
+    # always went first). Each job has its own time limit, artifact and derived data, and cleans up after itself, so either
+    # order gives the same results. A second runner with these labels would let them overlap: add `needs` back before that.
+    # Only for this repo and never for a pull request.
+    if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.apple_targets || 'both') != 'mac' && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # Where the iPad simulator runs (docs/ci/hosted-ios-simulators.md). Repository variable NV_IOS_SIM_RUNNER:
     #   hosted = GitHub's STANDARD hosted macos-26 (Apple silicon; free while the repository is public),
     #   self   = our own Mac UI runner,
@@ -493,7 +497,8 @@ jobs:
     # known fault before the build).
     timeout-minutes: 100
     # On our own Mac: its own group, not apple-bdd-self-hosted-mac: a group keeps one waiting job, so this job waiting there
-    # would cancel (or be cancelled by) the next run's waiting Mac job. The one Mac UI runner runs one job at a time anyway.
+    # would cancel (or be cancelled by) the next run's waiting Mac job. The one Mac UI runner runs one job at a time anyway
+    # (that alone keeps the two Apple jobs apart there, in either order).
     # Hosted: a group per run, so runs never wait for or replace each other (how often the suite starts is apple-bdd.yml's gate).
     concurrency:
       group: ${{ (vars.NV_IOS_SIM_RUNNER == 'self' || (vars.NV_IOS_SIM_RUNNER != 'hosted' && github.event.repository.private)) && 'apple-bdd-self-hosted-mac-ipad' || format('bdd-ipad-hosted-{0}-{1}', github.run_id, github.run_attempt) }}

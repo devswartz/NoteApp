@@ -36,6 +36,10 @@ the expression: a "large" or "xlarge" macOS runner (billed even in a public repo
 - **Same triggers as before.** Neither workflow has a `pull_request` trigger, and both jobs check the repository and the
   event, so a pull request from a fork starts nothing here. The iPad BDD still starts through `apple-bdd.yml`'s gate (one
   suite per window), by hand, or from a release; the UI tests by hand or from a store release.
+- **Side by side.** The iPad BDD job does not wait for the Mac BDD job (no `needs`): hosted, it does not use that Mac.
+  With `self` (or a private repository) both want the one Mac UI runner, which takes one job at a time: they never
+  overlap, but which goes first is then up to GitHub's queue. Before a second runner gets those labels, put `needs:
+  apple-mac` back on the iPad job.
 - **Example data only**: BDD mode and corpus mode, no network account.
 
 ## If the repository goes private
