@@ -197,8 +197,10 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
     // The personal orgs the sub owns (not those it is a guest in). One whose workspace stays because someone else is
     // in it is marked in finish(): the closed-org retention job needs that as its proof once this task has forgotten
     // the sub (data/accountDeletions/repo.ts personalOwnerDeleted).
+    // Recorded on the task before anything is erased, and read back from there: once one of the sub's accounts is
+    // deleted its workspaces no longer name it as creator, and a resumed run would not find them owned.
     // Never one taken out above: the mark says "the owner was erased", and that workspace's owner was not.
-    const owned = (await repo.personalOrgsOwnedBy(db, sub, userIds, known)).filter((o) => !others.includes(o));
+    const owned = (await repo.addOwnedOrgIds(db, r.deletion_id, await repo.personalOrgsOwnedBy(db, sub, userIds, known))).filter((o) => !others.includes(o));
     const counts: Record<(typeof COUNT_KEYS)[number], number> = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])) as never;
     let gonePages: string[] = [];
     const finish = async (tx: typeof db) => {

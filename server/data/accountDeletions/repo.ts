@@ -20,7 +20,11 @@ export interface DeletionRow {
   received_at: string;
   erased_at: string | null;
   confirmed_at: string | null;
-  /** Migration 045: JSON array of org ids to look at (former_member_ids keys, personal orgs found before erasing). */
+  /**
+   * Migration 045: JSON array of org ids to look at (former_member_ids keys, personal orgs found before erasing).
+   * Entries that start with "owned:" are not org ids to look at: they name the personal orgs found to be the sub's own
+   * before anything was erased (ownedOrgIdsOf).
+   */
   org_ids: string | null;
 }
 
@@ -39,8 +43,10 @@ export async function insertDeletion(
   return n > 0;
 }
 
-/** The task's stored org ids (JSON array text; anything else reads as none). */
-export function orgIdsOf(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
+const OWNED = 'owned:';
+
+/** Every string stored on the task (JSON array text; anything else reads as none). */
+function storedIds(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
   if (!row?.org_ids) return [];
   try {
     const v = JSON.parse(row.org_ids) as unknown;
@@ -50,16 +56,44 @@ export function orgIdsOf(row: Pick<DeletionRow, 'org_ids'> | undefined): string[
   }
 }
 
+/** The task's stored org ids to look at (without the "owned:" entries). */
+export const orgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): string[] => storedIds(row).filter((x) => !x.startsWith(OWNED));
+
+/**
+ * The personal orgs recorded on the task as the sub's own. Stored in the same JSON array as "owned:<org id>", so no
+ * new column is needed, and a server from before this (a rollback) reads such an entry as an org id that matches
+ * nothing and keeps it when it adds ids.
+ */
+export const ownedOrgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): string[] =>
+  storedIds(row)
+    .filter((x) => x.startsWith(OWNED))
+    .map((x) => x.slice(OWNED.length));
+
 /**
  * Add org ids to an open task (the event's former_member_ids keys, or the personal orgs found before erasing). Only
  * while the task is open: once erased, nothing more is erased. Returns the stored list.
  */
 export async function addOrgIds(exec: Db, id: string, orgIds: string[]): Promise<string[]> {
+  return (await addStored(exec, id, orgIds.filter((x) => !x.startsWith(OWNED)))).filter((x) => !x.startsWith(OWNED));
+}
+
+/**
+ * Record personal orgs as the sub's own on an open task, before its accounts are deleted. personalOrgsOwnedBy reads
+ * who created the workspace, and a deleted account no longer shows as the creator: a sub with two accounts whose
+ * erasure stops after the first one would, on the next attempt, no longer be found to own the org, and a workspace
+ * kept for someone else would get no mark. Returns every org recorded as owned.
+ */
+export async function addOwnedOrgIds(exec: Db, id: string, orgIds: string[]): Promise<string[]> {
+  const all = await addStored(exec, id, orgIds.map((x) => OWNED + x));
+  return all.filter((x) => x.startsWith(OWNED)).map((x) => x.slice(OWNED.length));
+}
+
+async function addStored(exec: Db, id: string, entries: string[]): Promise<string[]> {
   const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
   if (!row) return [];
-  const have = orgIdsOf(row);
+  const have = storedIds(row);
   if (row.status !== 'open') return have;
-  const next = [...new Set([...have, ...orgIds])].sort();
+  const next = [...new Set([...have, ...entries])].sort();
   if (next.length !== have.length) await run(exec, "UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = 'open'", [JSON.stringify(next), id]);
   return next;
 }

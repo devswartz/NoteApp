@@ -427,3 +427,59 @@ test('a member-less personal org with no owner in the mirror and a deleted creat
   assert.equal(body.counts?.workspaces_deleted, 2, `this one and the account's own sign-up workspace: ${JSON.stringify(body.counts)}`);
   assert.ok(!userThere(g.u.user.id));
 });
+
+// ── The mark and an interrupted erasure ──
+
+test('a sub with two accounts, each the creator of a personal workspace kept for a guest, the erasure interrupted after the first account: the resumed run marks both', async () => {
+  // Neither org has an owner in the mirror: "owned" rests on who created the workspace, which the first account's
+  // deletion wipes (the workspace then names the "Deleted user" stand-in). Whichever account goes first, one of the
+  // two workspaces has lost its creator when the run is resumed.
+  const a = await personalOrg('Two accounts A', 'personal_new', false);
+  const b = await personalOrg('Two accounts B', 'personal_new', false);
+  const sub = b.u.user.id; // usersForSub: external_sub = sub, or id = sub
+  db.prepare('UPDATE users SET external_sub = ? WHERE id = ?').run(sub, a.u.user.id);
+  db.prepare('UPDATE users SET external_sub = NULL WHERE id = ?').run(b.u.user.id);
+  await guestIn(a, 'Two accounts A: guest');
+  await guestIn(b, 'Two accounts B: guest');
+  process.env.CORE_ACCOUNT_ERASURE = 'off';
+  const d = core.addDeletion(sub, { former_member_ids: {} });
+  assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'open');
+  const e = await erasure();
+  e.erasureHooks.afterMark = () => {
+    throw new Error('test: interrupted in the last transaction');
+  };
+  await assert.rejects(e.eraseTask(task(d.id) as never), /interrupted/);
+  delete e.erasureHooks.afterMark;
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id IN (?, ?)', a.u.user.id, b.u.user.id), 1, 'one account is gone, the other came back with the failed transaction');
+  assert.equal(n("SELECT COUNT(*) AS n FROM workspaces WHERE id IN (?, ?) AND created_by = 'deleted-user'", a.org, b.org), 1, 'and one workspace no longer names its creator');
+  assert.deepEqual([mappedBy(a.org), mappedBy(b.org)], ['personal_new', 'personal_new'], 'the mark was rolled back');
+  await e.eraseTask(task(d.id) as never);
+  assert.equal(task(d.id)?.status, 'erased');
+  assert.ok(exists(a.org) && exists(b.org), 'both kept for their guests');
+  assert.deepEqual([mappedBy(a.org), mappedBy(b.org)], ['personal_erased', 'personal_erased']);
+  delete process.env.CORE_ACCOUNT_ERASURE;
+  await e.runDeletions();
+  await until(() => task(d.id)?.status === 'confirmed');
+  assert.equal(task(d.id)?.org_ids, null, 'the confirmed task names no org, owned or not');
+});
+
+test('the task keeps what it owned apart from the org ids to look at', async () => {
+  const repo = await import('../server/data/accountDeletions/repo.ts');
+  const { withSystemScope } = await import('../server/data/db.ts');
+  const id = `del_${crypto.randomUUID()}`;
+  await withSystemScope('test', async (h) => {
+    await repo.insertDeletion(h, { id, sub: crypto.randomUUID(), deletedAt: null, eraseBy: null, source: 'poll' }, ts());
+    assert.deepEqual(await repo.addOrgIds(h, id, ['b', 'a']), ['a', 'b']);
+    assert.deepEqual(await repo.addOwnedOrgIds(h, id, ['b']), ['b']);
+    assert.deepEqual(await repo.addOrgIds(h, id, ['c', 'owned:x']), ['a', 'b', 'c'], 'an id cannot smuggle in an owned entry');
+    const row = await repo.deletion(h, id);
+    assert.deepEqual(repo.orgIdsOf(row), ['a', 'b', 'c']);
+    assert.deepEqual(repo.ownedOrgIdsOf(row), ['b']);
+    assert.ok(Array.isArray(JSON.parse(row!.org_ids!)), 'still a JSON array of strings: an older server reads it');
+    assert.deepEqual(repo.orgIdsOf({ org_ids: '["a","b"]' }), ['a', 'b'], 'a task written before this');
+    assert.deepEqual(repo.ownedOrgIdsOf({ org_ids: '["a","b"]' }), []);
+    assert.deepEqual(repo.ownedOrgIdsOf({ org_ids: '{"owned":["a"]}' }), [], 'anything else reads as none');
+  });
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
+});
