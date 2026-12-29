@@ -477,19 +477,37 @@ test('account deletion with core writes: refuses while a mapped owned workspace 
   const shared = ws('Shared team', true); // others still use it: blocks
   db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'admin', ?)").run(shared, other, ts);
   const solo = ws('Solo team', true); // only the leaver: deleted as before
+  // Only a viewer beside the leaver: locally it would stay without an owner (a viewer is never promoted), and the
+  // core lets us write no owner either, so a mapped one blocks too. The same workspace unmapped does not.
+  const viewer = mk('Viewer');
+  const viewersOnly = ws('Viewers team', true);
+  const viewersLocal = ws('Viewers local', false);
+  for (const w of [viewersOnly, viewersLocal]) db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'viewer', ?)").run(w, viewer, ts);
   const invited = 'someone@example.com';
   db.prepare("INSERT INTO workspace_invites (workspace_id, email, role, invited_by, created_at) VALUES (?, ?, 'member', ?, ?)").run(shared, invited, leaver, ts);
 
   const { deleteAccount, deletionPreview } = await import('../server/accounts.ts');
   const preview = await deletionPreview(leaver);
-  assert.deepEqual(preview.blockedWorkspaces, [{ id: shared, name: 'Shared team' }]);
-  await assert.rejects(deleteAccount(leaver), (e: { status?: number; code?: string }) => e.status === 409 && e.code === 'core_owned_workspaces');
+  const byName = (list: { name: string }[] | undefined) => (list ?? []).map((w) => w.name).sort();
+  assert.deepEqual(byName(preview.blockedWorkspaces), ['Shared team', 'Viewers team']);
+  const refused = (names: string[]) => (e: { status?: number; code?: string; extra?: { workspaces?: { name: string }[] } }) =>
+    e.status === 409 && e.code === 'core_owned_workspaces' && JSON.stringify(byName(e.extra?.workspaces)) === JSON.stringify(names);
+  await assert.rejects(deleteAccount(leaver), refused(['Shared team', 'Viewers team']));
   assert.equal(memberRole(shared, other), 'admin', 'no local promotion to owner');
   assert.equal(memberRole(shared, leaver), 'owner', 'nothing changed (one transaction)');
 
-  // Handed over at the core (the cache now says Other is an owner too): the deletion goes through.
+  // Handed over at the core (the cache now says Other is an owner too): the viewers-only one still blocks by itself.
   db.prepare("UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ? AND user_id = ?").run(shared, other);
+  assert.deepEqual(byName((await deletionPreview(leaver)).blockedWorkspaces), ['Viewers team']);
+  await assert.rejects(deleteAccount(leaver), refused(['Viewers team']));
+  assert.equal(memberRole(viewersOnly, leaver), 'owner', 'still theirs: nothing was deleted');
+  assert.equal(memberRole(viewersOnly, viewer), 'viewer');
+  // The viewer left it (at the core): nothing blocks any more and the deletion goes through.
+  db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(viewersOnly, viewer);
   assert.equal(await deleteAccount(leaver), true);
+  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(viewersOnly), undefined, 'alone in it by then: deleted');
+  assert.ok(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(viewersLocal), 'the unmapped viewers-only workspace stays, without an owner');
+  assert.equal(memberRole(viewersLocal, viewer), 'viewer', 'a viewer is never promoted');
   assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(solo), undefined, 'the sole-member workspace goes as before');
   assert.equal(memberRole(shared, other), 'owner');
   const inv = db.prepare('SELECT invited_by FROM workspace_invites WHERE workspace_id = ? AND email = ?').get(shared, invited) as { invited_by: string } | undefined;
