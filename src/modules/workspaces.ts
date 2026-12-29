@@ -2,24 +2,16 @@
 // and where Notivelo's own workspace switcher goes while a module is open. Plain functions, no React or store imports,
 // so node tests can run them.
 //
-// ModuleProps itself is defined in `@suite/contracts` (devswartz/suite, packages/contracts/src/module.ts, 0.1.0), not here.
-// MODULE_PROPS_VERSION documents the host-side shape: 2 = `workspaces` and `onSelectWorkspace` added (optional for modules).
+// ModuleProps itself is defined in `@suite/contracts` (devswartz/suite, packages/contracts/src/module.ts), not here;
+// since 0.3.0 it declares `workspaces` and `onSelectWorkspace` (both optional for modules).
+// MODULE_PROPS_VERSION documents the host-side shape: 2 = `workspaces` and `onSelectWorkspace` added.
 export const MODULE_PROPS_VERSION = 2;
 
 /** One entry of ModuleProps.workspaces. `id` is Notivelo's workspace id, `coreOrgId` is what a module keys its data on. */
-export interface ModuleWorkspace {
-  id: string;
-  coreOrgId: string | null;
-  name: string;
-  kind: 'personal' | 'team';
-  current: boolean;
-}
+export type ModuleWorkspace = import('@suite/contracts').ModuleWorkspace;
 
-/** ModuleProps as the host passes them: contracts 0.1.0's plus the picker props, until `@suite/contracts` declares them. */
-export type HostModuleProps = import('@suite/contracts').ModuleProps & {
-  workspaces?: ModuleWorkspace[];
-  onSelectWorkspace?: (id: string) => void;
-};
+/** ModuleProps as the host passes them. */
+export type HostModuleProps = import('@suite/contracts').ModuleProps;
 
 /** The part of the host's Workspace this file needs. */
 export interface WorkspaceLike {

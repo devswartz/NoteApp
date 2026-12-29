@@ -15,7 +15,8 @@ import { t } from '../i18n/index.ts';
 import { confirmDialog } from '../components/shell/dialogs.tsx';
 import { uncachedCount, unsyncedOf } from '../lib/unsynced.ts';
 import { stopSyncingUnsynced, syncUnsynced } from '../lib/unsyncedSync.ts';
-import { leavePage, leaveWouldAsk, reloadOwed, startOver, startOverPending, startOverWaitsForNetwork, takeNotice } from '../lib/freshPage.ts';
+import { leavePage, reloadOwed, startOver, startOverPending, startOverWaitsForNetwork, takeNotice } from '../lib/freshPage.ts';
+import { endModules, workToLose } from '../modules/lifecycle.ts';
 
 /** The account signed in on this device, for the other tabs (see the `storage` listener below). */
 const SIGNED_IN_KEY = 'noteapp.signedInUser';
@@ -169,6 +170,8 @@ function lostNotice() {
  * The page loads afresh. If it just did for the same reason (a server that keeps refusing must not reload it for ever),
  * it stays, signed out: nothing signed in is shown any more (modules unmount with the user), and the next sign-in
  * loads the page afresh before the new session is used (signIn).
+ * The session is gone already, so nothing a module holds can still be stored: nobody is asked, and the modules are
+ * ended at once (unmounted and disposed: nothing of this account stays connected), also when the page stays.
  */
 export function sessionLost() {
   if (!useStore.getState().user) return;
@@ -176,6 +179,7 @@ export function sessionLost() {
   stopSyncingUnsynced();
   forgetSession();
   lostNotice();
+  void endModules(); // the reload waits for it (freshPage beforeLeaving); it never rejects
   startOver({ unasked: true }); // the fresh page shows the same notice (bootstrap)
 }
 
@@ -202,6 +206,15 @@ async function readyToSignOut(userId: string, ask: boolean): Promise<boolean> {
   });
 }
 
+/**
+ * The question's text for work a module has not stored. `modules`: workToLose(). Only Files' uploads need other words
+ * than "a document you edited", which also stands for a module that cannot say what it holds.
+ */
+export function unsavedMessage(modules: readonly string[], leaving: 'signOut' | 'reload'): string {
+  if (leaving === 'reload') return t('update.unsaved.message');
+  return modules.includes('files') ? t('signOut.unsaved.messageAny') : t('signOut.unsaved.message');
+}
+
 interface SignOutOptions {
   ask?: boolean;
   discard?: boolean;
@@ -222,14 +235,17 @@ export function signOut(opts: SignOutOptions = {}): Promise<boolean> {
 async function doSignOut({ ask = true, discard = false, leaveTo }: SignOutOptions): Promise<boolean> {
   const userId = useStore.getState().user?.id;
   if (userId && !discard && !(await readyToSignOut(userId, ask))) return false;
-  // A module (Documents, …) holds changes it has not stored yet; they exist only on this page, which is about to go.
-  if (userId && !discard && ask && leaveWouldAsk()) {
-    const go = await confirmDialog({ title: t('signOut.unsaved.title'), message: t('signOut.unsaved.message'), confirmLabel: t('signOut.unsynced.confirm') });
-    if (!go) return false;
+  // A module holds work it has not stored yet (a document still saving, uploads still running or failed); it exists
+  // only on this page, which is about to go. Every loaded module is asked, mounted or not (src/modules/lifecycle.ts).
+  if (userId && !discard && ask) {
+    const work = workToLose();
+    if (work && !(await confirmDialog({ title: t('signOut.unsaved.title'), message: unsavedMessage(work, 'signOut'), confirmLabel: t('signOut.unsynced.confirm') }))) return false;
   }
   try {
     stopSyncingUnsynced();
     disconnectEvents();
+    // The modules leave the page and are disposed while the session still exists; then it is ended.
+    await endModules();
     await endSession();
   } finally {
     // Always wipe this device's copy of the user's data, even if a step above failed.

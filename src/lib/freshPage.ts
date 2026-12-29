@@ -27,11 +27,41 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/** How long a page that is going waits for `beforeLeaving` at most; then it goes anyway. */
+export const CLOSE_DOWN_MAX_MS = 4_000;
+let closeDown: (() => Promise<unknown> | null) | null = null;
+/**
+ * What is ended before this page goes (the suite modules: src/modules/lifecycle.ts). `fn` returns null when there is
+ * nothing to wait for. Whatever it does (throws, rejects, never settles), the page goes after CLOSE_DOWN_MAX_MS.
+ */
+export function beforeLeaving(fn: () => Promise<unknown> | null): void {
+  closeDown = fn;
+}
+
+/** This page is going: nothing asks any more. */
+export const isLeaving = () => leaving;
+
 /** Leave this page now, without a "leave this page?" question. Never resolves: the page is going. */
 export function leavePage(go: () => void = () => window.location.reload()): Promise<never> {
   leaving = true;
   document.documentElement.classList.add('leaving'); // nothing to click in a page that is going
-  go();
+  let wait: Promise<unknown> | null = null;
+  try {
+    wait = closeDown?.() ?? null;
+  } catch {
+    wait = null;
+  }
+  if (!wait) go();
+  else {
+    let gone = false;
+    const leave = () => {
+      if (gone) return;
+      gone = true;
+      go();
+    };
+    setTimeout(leave, CLOSE_DOWN_MAX_MS);
+    void Promise.resolve(wait).then(leave, leave);
+  }
   return new Promise<never>(() => {});
 }
 

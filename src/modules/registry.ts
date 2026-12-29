@@ -7,6 +7,7 @@
 import { lazy, type ComponentType } from 'react';
 import { FileText, FolderOpen, Presentation, Sheet, type LucideIcon } from 'lucide-react';
 import type { ModuleProps, SuiteModule } from '@suite/contracts';
+import { moduleLoaded } from './lifecycle.ts';
 
 interface ModuleEntry {
   /** Route segment (/w/:wsId/<id>), `module:<id>` in /api/health, and back end at same-origin /x/<id>. */
@@ -42,7 +43,8 @@ const toModule = (e: ModuleEntry & { load: NonNullable<ModuleEntry['load']> }): 
   icon: e.icon,
   apiBase: `/x/${e.id}`,
   navIcon: e.navIcon,
-  Routes: lazy(e.load),
+  // The loaded package is noted for the sign-out contract: its optional hasUnstoredWork and dispose (lifecycle.ts).
+  Routes: lazy(() => e.load().then(moduleLoaded(e.id))),
 });
 
 /** Every module id the host knows, pinned or not (in sidebar order: Docs, Sheets, Slides, Files, after Notes and Tasks; fixed here, whatever order SUITE_MODULES lists them in). */

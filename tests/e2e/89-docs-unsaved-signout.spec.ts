@@ -9,7 +9,7 @@ const ORG = '0b7d6c1e-4f6a-4c55-9a51-2f0f3b1c9e02';
 const DOC = '5a0e1c2d-3b4f-4a6e-8c9d-1e2f3a4b5c6d';
 const doc = { id: DOC, workspaceId: ORG, title: 'Long document', createdBy: 'e2e', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', access: 'manage', restricted: false };
 
-const conns: { ws: WebSocketRoute; frames: number }[] = [];
+const conns: { ws: WebSocketRoute; frames: number; closedByPage: boolean }[] = [];
 
 async function standInDocs(page: Page) {
   await page.route('**/api/health', async (route) => {
@@ -41,7 +41,8 @@ async function standInDocs(page: Page) {
     await route.fulfill(body ? { json: body } : { status: 404, json: { error: 'not_found' } });
   });
   await page.routeWebSocket(/\/x\/docs\/ws\//, (ws) => {
-    const c = { ws, frames: 0 }; // never answers: nothing the editor sends is ever confirmed
+    const c = { ws, frames: 0, closedByPage: false }; // never answers: nothing the editor sends is ever confirmed
+    ws.onClose(() => void (c.closedByPage = true));
     conns.push(c);
     ws.onMessage(() => void c.frames++);
   });
@@ -97,8 +98,18 @@ test('unconfirmed document edits: sign-out asks, reloads, and the next account g
   await page.evaluate(() => void ((window as unknown as { __old?: number }).__old = 1));
 
   await clickSignOut(page);
+  expect(conns.some((c) => c.closedByPage)).toBe(false); // the closed document is still syncing
+  // The page reports each socket it closes itself, before it goes: dispose() of the real docs-web 0.1.21.
+  await page.evaluate(() => {
+    const real = WebSocket.prototype.close;
+    WebSocket.prototype.close = function (...args: [number?, string?]) {
+      sessionStorage.setItem('e2e.closed', String(Number(sessionStorage.getItem('e2e.closed') ?? 0) + 1));
+      return real.apply(this, args);
+    };
+  });
   await dialog.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
+  expect(await page.evaluate(() => Number(sessionStorage.getItem('e2e.closed') ?? 0))).toBeGreaterThan(0);
   await expect(page.getByLabel('Email')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __old?: number }).__old ?? null)).toBeNull(); // a fresh page
   expect(browserAsked).toHaveLength(1); // the browser did not ask again
