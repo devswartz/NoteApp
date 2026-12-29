@@ -258,16 +258,14 @@ export const personalOrgsOfOthers = async (exec: Db, sub: string, orgIds: string
  * confirmed or closed task has forgotten its sub). To the closed-org job these are the accounts on their way out:
  * what they left in a personal workspace is not "someone else's" (othersInWorkspace below).
  */
-export const accountsWithDeletionTask = (exec: Db) =>
-  column<string>(
-    exec,
-    `SELECT id FROM users WHERE id <> 'deleted-user' AND (
+export const accountsWithDeletionTask = (exec: Db) => column<string>(exec, `${WITH_DELETION_TASK} ORDER BY id`, []);
+const WITH_DELETION_TASK = `SELECT id FROM users WHERE id <> 'deleted-user' AND (
        external_sub IN (SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL)
-       OR id IN (SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL)) ORDER BY id`,
-    [],
-  );
+       OR id IN (SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL))`;
 
 export type OthersReason = 'member' | 'share' | 'work';
+/** Whose accounts are "mine" to othersInWorkspace: a list of account ids, or every account with a deletion task. */
+export type Mine = string[] | 'withDeletionTask';
 
 /**
  * Is anyone but `mine` in the workspace, or has a live share in it, or has work in it? Asked before a personal
@@ -277,12 +275,18 @@ export type OthersReason = 'member' | 'share' | 'work';
  *
  *   member  workspace_members
  *   share   page_shares, notebook_shares, notebook_grants to a user
- *   work    notebooks made; pages made or last edited; page versions; tasks made or completed; comment threads and
- *           comments; files (also those a page elsewhere still shows, from_workspace_id); Flow graphs, their nodes,
- *           edges and revisions (not the authorless "base" revision written when a graph's history began)
+ *   work    tasks made or completed; files (also those a page elsewhere still shows, from_workspace_id); templates
+ *           made; notebooks made; comment threads and comments; pages made or last edited; page versions; whose
+ *           editor wrote into a page (page_clients: partial, only written while that person's catch-up is on, and
+ *           pruned); Flow graphs, their nodes, edges and revisions (not the authorless "base" revision written when
+ *           a graph's history began). The sources that find the workspace by an index are asked first.
  *
- * Not read: being assigned a task, the activity log, tags and templates, invitations not yet accepted, and what the
- * suite apps (Docs, Sheets, Slides, Files) keep in their own databases.
+ * Not read: being assigned a task, the activity log, tags, a saved task view shared with the workspace, who resolved
+ * a thread, locked a page or put something in the Trash, reminders, public links, webhook subscriptions, invitations
+ * not yet accepted, and what the suite apps (Docs, Sheets, Slides, Files) keep in their own databases.
+ *
+ * `mine` is a list of account ids or 'withDeletionTask' (accountsWithDeletionTask, asked as a sub-query so that the
+ * number of such accounts is not bound by the number of parameters a statement may have).
  *
  * `gone` says what work left by an account that no longer exists counts as. Such work names the "Deleted user"
  * stand-in, or nobody (page versions and Flow rows lose their author):
@@ -291,7 +295,7 @@ export type OthersReason = 'member' | 'share' | 'work';
  *   'counts'   it is someone else's. For a caller that asks while the owner's accounts still exist.
  * Trashed pages, notebooks and tasks count like any other: they are still stored.
  */
-export async function othersInWorkspace(exec: Db, workspaceId: string, mine: string[], gone: 'ignored' | 'counts'): Promise<OthersReason | null> {
+export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Mine, gone: 'ignored' | 'counts'): Promise<OthersReason | null> {
   const ask = async (build: (w: () => string, other: (col: string, nullIsGone?: boolean) => string) => string) => {
     const params: unknown[] = [];
     const w = () => {
@@ -300,8 +304,11 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: str
     };
     // `nullIsGone`: a column the deletion of its account empties (ON DELETE SET NULL), so NULL is a former author.
     const other = (col: string, nullIsGone = false) => {
-      const notMine = mine.length ? `${col} NOT IN (${mine.map(() => '?').join(',')})` : `${col} IS NOT NULL`;
-      params.push(...mine);
+      // "IS NOT NULL" first: NOT IN over an empty sub-query is true for NULL too, and NULL is never "someone".
+      let notMine = `${col} IS NOT NULL`;
+      if (mine === 'withDeletionTask') notMine += ` AND ${col} NOT IN (${WITH_DELETION_TASK})`;
+      else if (mine.length) notMine += ` AND ${col} NOT IN (${mine.map(() => '?').join(',')})`;
+      if (mine !== 'withDeletionTask') params.push(...mine);
       if (gone === 'ignored') return `(${col} <> 'deleted-user' AND ${notMine})`;
       return nullIsGone ? `(${col} IS NULL OR ${notMine})` : `(${notMine})`;
     };
@@ -317,14 +324,18 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: str
     return 'share';
 
   const work: Parameters<typeof ask>[0][] = [
-    (w, o) => `notebooks WHERE workspace_id = ${w()} AND ${o('created_by')}`,
-    (w, o) => `pages p ${toWorkspace} WHERE n.workspace_id = ${w()} AND (${o('p.created_by')} OR ${o('p.updated_by')})`,
-    (w, o) => `page_versions v JOIN pages p ON p.id = v.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('v.author_id', true)}`,
     (w, o) => `tasks WHERE workspace_id = ${w()} AND (${o('created_by')} OR ${o('completed_by')})`,
+    (w, o) => `files WHERE (workspace_id = ${w()} OR from_workspace_id = ${w()}) AND ${o('created_by')}`,
+    // A template holds written content (its page and tasks), private or workspace-wide.
+    (w, o) => `templates WHERE workspace_id = ${w()} AND ${o('created_by')}`,
+    (w, o) => `flow_graphs WHERE workspace_id = ${w()} AND ${o('created_by', true)}`,
+    (w, o) => `notebooks WHERE workspace_id = ${w()} AND ${o('created_by')}`,
     (w, o) => `comment_threads WHERE workspace_id = ${w()} AND ${o('created_by')}`,
     (w, o) => `comments c JOIN comment_threads t ON t.id = c.thread_id WHERE t.workspace_id = ${w()} AND ${o('c.author_id')}`,
-    (w, o) => `files WHERE (workspace_id = ${w()} OR from_workspace_id = ${w()}) AND ${o('created_by')}`,
-    (w, o) => `flow_graphs WHERE workspace_id = ${w()} AND ${o('created_by', true)}`,
+    (w, o) => `pages p ${toWorkspace} WHERE n.workspace_id = ${w()} AND (${o('p.created_by')} OR ${o('p.updated_by')})`,
+    (w, o) => `page_versions v JOIN pages p ON p.id = v.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('v.author_id', true)}`,
+    // Whose editor wrote into a page: names a former member who is neither the page's maker nor its last editor.
+    (w, o) => `page_clients WHERE workspace_id = ${w()} AND ${o('user_id')}`,
     (w, o) => `flow_nodes x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
     (w, o) => `flow_edges x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
     (w, o) => `flow_revisions x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND x.kind <> 'base' AND ${o('x.user_id', true)}`,

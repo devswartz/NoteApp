@@ -27,7 +27,7 @@ import { now } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withOrgScope, withSystemScope, type Db } from '../data/db.ts';
 import * as repo from '../data/coreAuthority/repo.ts';
-import { accountsWithDeletionTask, othersInWorkspace, personalOwnerDeleted } from '../data/accountDeletions/repo.ts';
+import { othersInWorkspace, personalOwnerDeleted, type OthersReason } from '../data/accountDeletions/repo.ts';
 import * as wsRepo from '../data/workspaces/repo.ts';
 import { templateFilePaths } from '../data/templates/repo.ts';
 import { holdWorkspaceFiles, settleHeldFiles } from '../data/files/workspaceFiles.ts';
@@ -115,14 +115,14 @@ export const resetRetentionWarnings = () => {
 };
 
 /** A warning line and an alert for one org and reason: at most once a day per server process (the counts say it every run). */
-function warnDaily(code: string, d: { org_id: string; workspace_id: string }, message: string) {
+function warnDaily(code: string, d: { org_id: string; workspace_id: string }, message: string, more: Record<string, string> = {}) {
   const key = `${code}:${d.org_id}`;
   const at = (retentionHooks.now ?? Date.now)();
   const last = warned.get(key);
   if (last !== undefined && at - last < DAY_MS) return;
   warned.set(key, at);
-  log.warn(message, { orgId: d.org_id, workspaceId: d.workspace_id });
-  alert(code, { orgId: d.org_id, workspaceId: d.workspace_id });
+  log.warn(message, { orgId: d.org_id, workspaceId: d.workspace_id, ...more });
+  alert(code, { orgId: d.org_id, workspaceId: d.workspace_id, ...more });
 }
 
 /**
@@ -268,12 +268,15 @@ export async function runClosedOrgRetention(at = Date.now()): Promise<string[]> 
  * is an account that still exists and is not on its way out through an account.deleted task of its own. Work left by
  * accounts already deleted cannot count here: the erased owner's own work looks the same.
  */
-const othersIn = async (db: Db, workspaceId: string) => othersInWorkspace(db, workspaceId, await accountsWithDeletionTask(db), 'ignored');
+const othersIn = (db: Db, workspaceId: string) => othersInWorkspace(db, workspaceId, 'withDeletionTask', 'ignored');
 
-/** Kept and said so: counted on every run, alerted at most once a day (closed_personal_org_shared). No ids of people. */
-function keptShared(d: Due, run: RetentionRun) {
+/**
+ * Kept and said so: counted on every run, alerted at most once a day (closed_personal_org_shared) with the first
+ * reason found (member, share or work). No ids of people.
+ */
+function keptShared(d: Due, run: RetentionRun, reason: OthersReason) {
   run.keptShared++;
-  warnDaily('closed_personal_org_shared', d, 'closed personal org: other people are in its workspace or have work in it, content kept');
+  warnDaily('closed_personal_org_shared', d, 'closed personal org: other people are in its workspace or have work in it, content kept', { reason });
 }
 
 /** One due org. True when its workspace was deleted. */
@@ -320,8 +323,9 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
     return false;
   }
   // The owner's erasure is on record, but the workspace is not theirs alone: nothing here deletes other people's work.
-  if (personal && (await withSystemScope(SCOPE, (db) => othersIn(db, d.workspace_id)))) {
-    keptShared(d, run);
+  const others = personal ? await withSystemScope(SCOPE, (db) => othersIn(db, d.workspace_id)) : null;
+  if (others) {
+    keptShared(d, run, others);
     return false;
   }
   await retentionHooks.beforeDelete?.({ orgId: d.org_id, workspaceId: d.workspace_id });
@@ -332,7 +336,8 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
       if (!(await repo.claimClosedDue(tx, d.org_id, d.workspace_id, closedAt, cutoff))) return null;
       if (personal && !(await personalOwnerDeleted(tx, d.org_id, d.workspace_id))) return null;
       // Asked again where the deletion happens: someone let in, or work saved, since the check above.
-      if (personal && (await othersIn(tx, d.workspace_id))) return 'shared' as const;
+      const since = personal ? await othersIn(tx, d.workspace_id) : null;
+      if (since) return { shared: since };
       const members = await wsRepo.memberIds(tx, d.workspace_id);
       const templateFiles = await templateFilePaths(tx, await wsRepo.templateIdsIn(tx, d.workspace_id));
       // A file that a page outside this workspace still shows stays; all stay when that can't be found out
@@ -343,8 +348,8 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
       return { members, files: [...templateFiles, ...gone.map((f) => path.join(FILES_DIR, f.id + f.ext))] };
     }),
   );
-  if (out === 'shared') {
-    keptShared(d, run);
+  if (out?.shared) {
+    keptShared(d, run, out.shared);
     return false;
   }
   if (!out) {

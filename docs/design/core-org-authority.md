@@ -361,26 +361,50 @@ delete route (rows cascade; uploads and template files removed) and records a te
    **Other people in the workspace.** With the evidence in hand, a personal org's workspace is still deleted only
    when it is its erased owner's alone. What happens to other people's work in an erased person's personal
    workspace is an open product decision; until it is made, nothing deletes such a workspace. It is kept (counter
-   `keptShared`, alert `closed_personal_org_shared`) when someone else
+   `keptShared`, alert `closed_personal_org_shared` with the first reason found: `member`, `share` or `work`) when
+   someone else
    - is a member of it (`workspace_members`); or
    - has a page or a notebook of it shared with them (`page_shares`, `notebook_shares`, a `notebook_grants` row for
      a user); or
    - has work in it: a notebook made, a page made or last edited, a page version, a task made or completed, a
      comment thread or a comment, a file (also one that a page elsewhere still shows, `files.from_workspace_id`), a
-     Flow graph, node, edge or revision. Entries in the Trash count: they are still stored.
+     template (private or workspace-wide: it holds written content), a Flow graph, node, edge or revision, or an
+     edit that the collaboration path recorded for them (`page_clients`). Entries in the Trash count: they are
+     still stored.
 
    "Someone else" is an account that still exists and has no `account.deleted` task that names it
    (`accountsWithDeletionTask`: an account on its way out is not a reason to keep the workspace; its own erasure
-   decides about its data). One query per source, each for this one workspace (`othersInWorkspace` in
-   `server/data/accountDeletions/repo.ts`); a workspace with nothing of anyone else is the slow case, since each
-   source is then read to its end. Limits, on purpose and by nature:
+   decides about its data; the set is asked as a sub-query, so its size is not bound by a statement's parameter
+   limit). One query per source, each for this one workspace (`othersInWorkspace` in
+   `server/data/accountDeletions/repo.ts`), the sources that find the workspace by an index first.
+
+   Cost. A hit stops at the first row. A workspace with nothing of anyone else, which is the one that goes on to
+   deletion, is the slow case, and it is not all index reads: members, tasks, files, templates and Flow graphs are
+   found by an index on the workspace, but notebooks, comment threads, `page_clients` and everything reached through
+   pages (pages, page versions, page shares) have no index that leads from the workspace, so those queries read
+   their tables of the whole instance. That happens twice per deleted org, the second time inside the deleting
+   transaction, and grows with the instance, not with the workspace. Accepted for now: closed personal orgs that
+   reach deletion are rare and the job runs hourly; an index would need a migration.
+
+   Limits, on purpose and by nature:
    - Work left by an account that is **already deleted** does not count here. It names the "Deleted user" stand-in
      (or nobody: versions and Flow rows lose their author), and so does the erased owner's own work once their
      account is gone; counting it would keep every such workspace for good. So a former member whose account was
      deleted before the job runs does not keep the workspace.
-   - Not read: who a task is assigned to, the activity log, tags and templates, invitations not yet accepted.
-   - Not visible at all: who typed which part of a page (only the creator, the last editor and the versions name
-     people), and edits whose versions were pruned.
+   - Not read: who a task is assigned to, the activity log, tags, a saved task view someone shares with the
+     workspace (a stored query, deleted with the workspace), who resolved a comment thread, who locked a page, who
+     put something in the Trash, reminders, public links and webhook subscriptions someone made, invitations not
+     yet accepted.
+   - Only partly visible: who typed which part of a page. The creator, the last editor and the versions name
+     people. Beyond those, `page_clients` records whose editor wrote into a page, but only while that person's
+     catch-up setting is on, and its rows are pruned; an edit with neither a version nor such a row left is not
+     seen.
+   - Between the check inside the deleting transaction and the delete, another transaction can on Postgres still
+     save work or add a member (the claim locks the mapping row, not the content). The window is milliseconds and
+     the org is closed. A row lock on the workspace was considered and left out: it would cover only rows that
+     reference the workspace directly (not pages or versions), and it would be taken before the file rows this
+     transaction updates, the reverse of the order in which the deletion takes them today, which could deadlock
+     with a write that holds a file row and then adds a row to the workspace.
    - The suite apps (Docs, Sheets, Slides, Files) keep their data in their own databases and get `org.closed`
      themselves; this check does not read them.
    - False keeps are accepted: a notebook made by an administrator or an import in the owner's workspace names
