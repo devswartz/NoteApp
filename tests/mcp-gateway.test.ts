@@ -990,14 +990,16 @@ test('annotations: the gateway’s overrides win over the app’s hints (snapsho
   const flagged = ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'];
   for (const n of flagged) assert.deepEqual(A.ANNOTATION_OVERRIDES[n], { destructiveHint: true, idempotentHint: false }, n);
 
-  // The checked-in snapshots already carry the overrides, and every override names a real write tool.
+  // The checked-in snapshots are Suite's published tools.json (Suite's own hints, bytes unchanged): every override
+  // names a real write tool in them, and the override is what gets listed.
   const snap = new Map<string, Listed>();
   for (const id of ['docs', 'sheets', 'slides', 'files']) for (const t of SN.appSnapshot(id)!.tools) snap.set(t.name, t as Listed);
   for (const [n, o] of Object.entries(A.ANNOTATION_OVERRIDES)) {
     const t = snap.get(n);
     assert.ok(t, `${n} is in a snapshot`);
     assert.equal(t.annotations!.readOnlyHint, false, `${n} is a write tool`);
-    for (const [k, v] of Object.entries(o)) assert.equal(t.annotations![k], v, `${n} ${k} in the snapshot`);
+    const listed = A.withAnnotationOverride(n, t.annotations) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(o)) assert.equal(listed[k], v, `${n} ${k} as listed`);
   }
 
   // Listed: an old snapshot (Suite's hints) still comes out destructive.
