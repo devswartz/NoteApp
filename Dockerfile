@@ -50,6 +50,8 @@ COPY --from=build --chown=1000:1000 /app/dist ./dist
 COPY --chown=1000:1000 package.json tsconfig.json ./
 COPY --chown=1000:1000 server ./server
 COPY --chown=1000:1000 shared ./shared
+# The legal texts: the server puts them into the HTML of /privacy, /terms and /support (server/legalPages.ts).
+COPY --chown=1000:1000 legal ./legal
 # The Postgres cutover tool (docs/design/postgres-cutover-runbook.md): node scripts/pg-cutover/cutover.mjs <command>
 COPY --chown=1000:1000 scripts/pg-cutover ./scripts/pg-cutover
 # The identity-core cutover tools (docs/design/core-org-authority.md runbook, docs/design/core-org-import.md):

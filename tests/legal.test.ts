@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Markdown, safeHref } from '../src/lib/markdown.tsx';
+import { markdownHtml } from '../shared/legalMarkdown.ts';
 
 const values = { CONTACT_EMAIL: 'support@notiveloapp.com', OPERATOR_NAME: 'Notivelo', APP_NAME: 'Notivelo' };
 const render = (source: string) => renderToStaticMarkup(createElement(Markdown, { source, values }));
@@ -40,7 +41,7 @@ test('the published texts carry their date and no draft marker', () => {
 test('/privacy and /terms are routes of the web app that need no sign-in', () => {
   const app = fs.readFileSync('src/App.tsx', 'utf8');
   const routers = app.split('<BrowserRouter>').slice(1);
-  assert.equal(routers.length, 2, 'the "confirm your email" router and the main router');
+  assert.equal(routers.length, 3, 'the router while the app starts, the "confirm your email" router and the main router');
   for (const router of routers) {
     // In the main router, everything after "{user ? (" depends on being signed in.
     const open = router.split('{user ? (')[0];
@@ -50,6 +51,24 @@ test('/privacy and /terms are routes of the web app that need no sign-in', () =>
   // The page itself asks for nothing that needs a session: only the public /auth/config.
   const page = fs.readFileSync('src/pages/Legal.tsx', 'utf8');
   assert.deepEqual([...page.matchAll(/get<[^(]*\('([^']+)'/g)].map((m) => m[1]), ['/auth/config']);
+});
+
+// The server writes the text into the HTML of /privacy, /terms and /support (server/legalPages.ts) with the same parser
+// the page uses: what it writes is exactly what the page draws.
+test('the HTML the server writes equals what the page draws, for every text', () => {
+  for (const file of ['legal/privacy.md', 'legal/terms.md', 'legal/support.md']) {
+    const md = fs.readFileSync(file, 'utf8');
+    assert.equal(markdownHtml(md, values), render(md), file);
+  }
+  const tricky = '# A & B <i>\n\nx **b *not* [l](/a?b=1&c="2")** `<c>` *e* [bad](javascript:x) me@example.com \'q\' {{APP_NAME}} {{OTHER}}\n\n1. one\n   more\n2) two\n\n- a <b>\n\n### h3 [x](https://example.com/?a=1&b=2)';
+  assert.equal(markdownHtml(tricky, values), render(tricky));
+  assert.match(markdownHtml(tricky, values), /&lt;i&gt;.*href="\/a\?b=1&amp;c=&quot;2&quot;".*\{\{OTHER\}\}/s);
+});
+
+test('an email address that is a link\'s text is one link, not a link in a link', () => {
+  assert.equal(render('Email [a@example.com](mailto:a@example.com) or b@example.com.'), '<p>Email <a href="mailto:a@example.com">a@example.com</a> or <a href="mailto:b@example.com">b@example.com</a>.</p>');
+  assert.equal(render('[**c@example.com** now](/support)'), '<p><a href="/support"><strong>c@example.com</strong> now</a></p>');
+  for (const file of ['legal/privacy.md', 'legal/terms.md', 'legal/support.md']) assert.doesNotMatch(render(fs.readFileSync(file, 'utf8')), /<a [^>]*>(?:(?!<\/a>).)*<a /s, file);
 });
 
 test('support.md renders with a contact email and links to the policies', () => {
