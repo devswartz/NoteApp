@@ -349,3 +349,36 @@ test('closed org, 30 days on: a file kept earlier that only a page of the org\'s
     assert.equal((await setMode(null)).status, 200);
   }
 });
+
+test('REVIEW 675-1 closed org, 30 days on: a flow history entry that cannot be unpacked does not stop the deletion; a kept file a task of the workspace names still goes', async () => {
+  const ws = (await app.call('POST', '/workspaces', solo.token, { name: 'Closes with a damaged history' })).data.id as string;
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, mapped_by) VALUES (?, ?, 'Closes', ?, 'team', 'kept')").run(ws, ws, new Date().toISOString());
+  // A file kept earlier (uploaded outside the org, marked directly), named only by a task of the workspace.
+  const r = await fetch(`${app.origin}/api/uploads`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${admin.token}`, 'content-type': 'application/octet-stream', 'x-filename': 'note.txt' },
+    body: new Uint8Array(Buffer.from(`file ${crypto.randomUUID()}`)),
+  });
+  assert.equal(r.status, 200, 'upload');
+  const kept = (await r.json()) as { id: string; url: string };
+  db.prepare('UPDATE files SET detached_at = ? WHERE id = ? AND workspace_id IS NULL AND page_id IS NULL').run(new Date().toISOString(), kept.id);
+  assert.equal((await app.call('POST', `/workspaces/${ws}/tasks`, solo.token, { title: `see ${kept.url}` })).status, 200);
+  const g = await app.call('POST', `/workspaces/${ws}/flow/graphs`, solo.token, { name: 'Graph', description: '' });
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  const b = await app.call('POST', `/flow/graphs/${g.data.id}/batch`, solo.token, { ops: [{ op: 'create_node', ref: '$n', node: { name: 'Service', type: 'service', description: 'x' } }] });
+  assert.equal(b.status, 200, JSON.stringify(b.data));
+  assert.ok(db.prepare('UPDATE flow_revisions SET snapshot = ? WHERE graph_id = ?').run(Buffer.from('not gzip at all'), g.data.id).changes > 0, 'a history entry with a snapshot');
+
+  assert.equal((await setMode('core')).data.mode, 'core');
+  try {
+    db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(new Date().toISOString(), ws);
+    const done = await retention();
+    assert.deepEqual(done, [ws]);
+    assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', ws), 0, 'the workspace is deleted');
+    assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', kept.id), 0, 'the kept file only the workspace named is gone: the collection went on past the damaged entry');
+  } finally {
+    // Not to disturb later tests: while the entry is there, every file search fails.
+    db.prepare('DELETE FROM flow_revisions WHERE graph_id = ?').run(g.data.id);
+    assert.equal((await setMode(null)).status, 200);
+  }
+});
