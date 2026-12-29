@@ -101,7 +101,6 @@ export async function setWorkspaceFields(exec: Db, wsId: string, f: { name?: str
 }
 
 export const templateIdsIn = (exec: Db, wsId: string) => column<string>(exec, 'SELECT id FROM templates WHERE workspace_id = ?', [wsId]);
-export const uploadsIn = (exec: Db, wsId: string) => all<{ id: string; ext: string }>(exec, 'SELECT id, ext FROM files WHERE workspace_id = ?', [wsId]);
 export const deleteWorkspace = (exec: Db, wsId: string) => run(exec, 'DELETE FROM workspaces WHERE id = ?', [wsId]);
 
 export const membersOf = (exec: Db, wsId: string) =>

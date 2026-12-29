@@ -247,3 +247,105 @@ test('shadow authority, by poll alone: closing and the cancel change no content,
     assert.equal((await setMode(null)).status, 200);
   }
 });
+
+test('closed org, 30 days on: a file that a page in another workspace still shows is kept and stays openable; the rest go with the workspace', async () => {
+  const { settled, storedPath } = await import('./helpers/storage.ts');
+  const Y = await import('yjs');
+  const collab = await import('../server/collab.ts');
+  const write = (pageId: string, text: string) =>
+    collab.editPageDoc(pageId, (doc) => {
+      const p = new Y.XmlElement('paragraph');
+      p.insert(0, [new Y.XmlText(text)]);
+      doc.getXmlFragment('default').push([p]);
+    });
+  const upload = async (pageId: string) => {
+    const r = await fetch(`${app.origin}/api/workspaces/${TEAM}/files?pageId=${pageId}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${solo.token}`, 'content-type': 'application/octet-stream', 'x-filename': 'note.txt' },
+      body: new Uint8Array(Buffer.from(`file ${crypto.randomUUID()}`)),
+    });
+    assert.equal(r.status, 200, 'upload');
+    const data = (await r.json()) as { id: string; url: string };
+    return { id: data.id, url: data.url, path: await storedPath(data.id) };
+  };
+  // A page in the org's workspace with two files; one of them is also shown on a page in a workspace outside the org.
+  const page = (await newPage(TEAM, 'With files')).data.id as string;
+  const copied = await upload(page);
+  const onlyThere = await upload(page);
+  write(page, `here ${copied.url} ${onlyThere.url}`);
+  const nb = (await app.call('POST', `/workspaces/${admin.wsId}/notebooks`, admin.token, { name: 'Elsewhere', visibility: 'shared' })).data.id as string;
+  const sec = (await app.call('POST', `/notebooks/${nb}/sections`, admin.token, { name: 'Sec' })).data.id as string;
+  const outside = (await app.call('POST', `/sections/${sec}/pages`, admin.token, { title: 'Outside the org' })).data.id as string;
+  write(outside, `copied here ${copied.url}`);
+  assert.equal((await app.fetchFile(copied.url, admin)).status, 200, 'before: seen through the page outside the org');
+
+  assert.equal((await setMode('core')).data.mode, 'core');
+  try {
+    db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(new Date().toISOString(), TEAM);
+    assert.deepEqual(await retention(), [TEAM]);
+    assert.equal(content(TEAM).workspace, 0, 'the closed org\'s workspace is deleted');
+    const kept = db.prepare('SELECT workspace_id, page_id, detached_at FROM files WHERE id = ?').get(copied.id) as { workspace_id: string | null; page_id: string | null; detached_at: string | null } | undefined;
+    assert.ok(kept, 'the file a page outside the org shows stays');
+    assert.equal(kept.workspace_id, null);
+    assert.equal(kept.page_id, null);
+    assert.ok(kept.detached_at, 'marked: it can go later, with the last page that uses it');
+    assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', onlyThere.id), 0, 'a file only the org used is gone');
+    await settled();
+    assert.equal(fs.existsSync(copied.path), true, 'the kept file is still stored');
+    assert.equal(fs.existsSync(onlyThere.path), false, 'the other one is not');
+    assert.equal((await app.fetchFile(copied.url, admin)).status, 200, 'still openable through the page outside the org');
+  } finally {
+    assert.equal((await setMode(null)).status, 200);
+  }
+});
+
+test('closed org, 30 days on: a file kept earlier that only a page of the org\'s workspace names goes with it; one a page outside also shows stays', async () => {
+  const { settled, storedPath } = await import('./helpers/storage.ts');
+  const Y = await import('yjs');
+  const collab = await import('../server/collab.ts');
+  const write = (pageId: string, text: string) =>
+    collab.editPageDoc(pageId, (doc) => {
+      const p = new Y.XmlElement('paragraph');
+      p.insert(0, [new Y.XmlText(text)]);
+      doc.getXmlFragment('default').push([p]);
+    });
+  // A file kept earlier: no page, no workspace, the mark. Here uploaded by somebody outside the org and marked
+  // directly; how files get the mark is covered in tests/account-deletion-files.test.ts.
+  const keptEarlier = async () => {
+    const r = await fetch(`${app.origin}/api/uploads`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${admin.token}`, 'content-type': 'application/octet-stream', 'x-filename': 'note.txt' },
+      body: new Uint8Array(Buffer.from(`file ${crypto.randomUUID()}`)),
+    });
+    assert.equal(r.status, 200, 'upload');
+    const data = (await r.json()) as { id: string; url: string };
+    db.prepare('UPDATE files SET detached_at = ? WHERE id = ? AND workspace_id IS NULL AND page_id IS NULL').run(new Date().toISOString(), data.id);
+    return { id: data.id, url: data.url, path: await storedPath(data.id) };
+  };
+  const ws = (await app.call('POST', '/workspaces', solo.token, { name: 'Closes with kept files' })).data.id as string;
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, mapped_by) VALUES (?, ?, 'Closes', ?, 'team', 'kept')").run(ws, ws, new Date().toISOString());
+  const nb = (await app.call('POST', `/workspaces/${ws}/notebooks`, solo.token, { name: 'Notes', visibility: 'shared' })).data.id as string;
+  const sec = (await app.call('POST', `/notebooks/${nb}/sections`, solo.token, { name: 'Sec' })).data.id as string;
+  const page = (await app.call('POST', `/sections/${sec}/pages`, solo.token, { title: 'Shows kept files' })).data.id as string;
+  const onlyHere = await keptEarlier();
+  const alsoOutside = await keptEarlier();
+  write(page, `${onlyHere.url} ${alsoOutside.url}`);
+  const onb = (await app.call('POST', `/workspaces/${admin.wsId}/notebooks`, admin.token, { name: 'Outside', visibility: 'shared' })).data.id as string;
+  const osec = (await app.call('POST', `/notebooks/${onb}/sections`, admin.token, { name: 'Sec' })).data.id as string;
+  const outside = (await app.call('POST', `/sections/${osec}/pages`, admin.token, { title: 'Outside the org' })).data.id as string;
+  write(outside, `copied here ${alsoOutside.url}`);
+
+  assert.equal((await setMode('core')).data.mode, 'core');
+  try {
+    db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(new Date().toISOString(), ws);
+    assert.deepEqual(await retention(), [ws]);
+    assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', onlyHere.id), 0, 'nothing that is left names it: gone');
+    assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ? AND detached_at IS NOT NULL', alsoOutside.id), 1, 'still shown outside the org: stays');
+    await settled();
+    assert.equal(fs.existsSync(onlyHere.path), false);
+    assert.equal(fs.existsSync(alsoOutside.path), true);
+    assert.equal((await app.fetchFile(alsoOutside.url, admin)).status, 200, 'and opens through the page outside');
+  } finally {
+    assert.equal((await setMode(null)).status, 200);
+  }
+});

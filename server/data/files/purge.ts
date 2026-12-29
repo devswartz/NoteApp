@@ -333,6 +333,18 @@ function* searchReferences(ids: ReadonlySet<string>, purgedPages: ReadonlySet<st
   return used;
 }
 
+/**
+ * For other deletions (account deletion, server/accounts.ts): which of these files anything still names, by the same
+ * search. Call it after that deletion's own rows are gone. Throws when the search can't be completed (inside a
+ * savepoint, so the caller's transaction goes on): the caller then keeps every file.
+ */
+export function* filesStillUsed(ids: string[], gonePages: ReadonlySet<string>): Q<Set<string>> {
+  if (!ids.length) return new Set();
+  return yield* tx(function* () {
+    return yield* searchReferences(new Set(ids), gonePages);
+  });
+}
+
 /** Tables whose paging key is not `id`. */
 export const REFERENCE_KEYS: Record<string, string[]> = {
   flow_layout: ['graph_id', 'node_id'],
