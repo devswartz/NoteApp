@@ -135,7 +135,11 @@ export interface OrgWorkspacesTable {
   kind: string | null;
   org_version: number | null;
   org_status: string | null;
-  /** kept | personal_map | created | auto */
+  /**
+   * How the mapping came about: kept | personal_map | personal_new | created | auto, or null (POST /admin/core-links).
+   * Also personal_erased: the mark account.deleted leaves on a personal org of the erased owner whose workspace stays
+   * (data/accountDeletions/repo.ts markErasedOwner), read by the closed-org retention as its proof.
+   */
   mapped_by: string | null;
   synced_at: Iso | null;
   /** Migration 040: when the core closed the org (org.closed); the retention job deletes the workspace 30 days later. */

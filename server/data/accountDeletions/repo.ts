@@ -20,7 +20,11 @@ export interface DeletionRow {
   received_at: string;
   erased_at: string | null;
   confirmed_at: string | null;
-  /** Migration 045: JSON array of org ids to look at (former_member_ids keys, personal orgs found before erasing). */
+  /**
+   * Migration 045: JSON array of org ids to look at (former_member_ids keys, personal orgs found before erasing).
+   * Entries that start with "owned:" are not org ids to look at: they name the personal orgs found to be the sub's own
+   * before anything was erased (ownedOrgIdsOf).
+   */
   org_ids: string | null;
 }
 
@@ -39,8 +43,10 @@ export async function insertDeletion(
   return n > 0;
 }
 
-/** The task's stored org ids (JSON array text; anything else reads as none). */
-export function orgIdsOf(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
+const OWNED = 'owned:';
+
+/** Every string stored on the task (JSON array text; anything else reads as none). */
+function storedIds(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
   if (!row?.org_ids) return [];
   try {
     const v = JSON.parse(row.org_ids) as unknown;
@@ -50,16 +56,44 @@ export function orgIdsOf(row: Pick<DeletionRow, 'org_ids'> | undefined): string[
   }
 }
 
+/** The task's stored org ids to look at (without the "owned:" entries). */
+export const orgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): string[] => storedIds(row).filter((x) => !x.startsWith(OWNED));
+
+/**
+ * The personal orgs recorded on the task as the sub's own. Stored in the same JSON array as "owned:<org id>", so no
+ * new column is needed, and a server from before this (a rollback) reads such an entry as an org id that matches
+ * nothing and keeps it when it adds ids.
+ */
+export const ownedOrgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): string[] =>
+  storedIds(row)
+    .filter((x) => x.startsWith(OWNED))
+    .map((x) => x.slice(OWNED.length));
+
 /**
  * Add org ids to an open task (the event's former_member_ids keys, or the personal orgs found before erasing). Only
  * while the task is open: once erased, nothing more is erased. Returns the stored list.
  */
 export async function addOrgIds(exec: Db, id: string, orgIds: string[]): Promise<string[]> {
+  return (await addStored(exec, id, orgIds.filter((x) => !x.startsWith(OWNED)))).filter((x) => !x.startsWith(OWNED));
+}
+
+/**
+ * Record personal orgs as the sub's own on an open task, before its accounts are deleted. personalOrgsOwnedBy reads
+ * who created the workspace, and a deleted account no longer shows as the creator: a sub with two accounts whose
+ * erasure stops after the first one would, on the next attempt, no longer be found to own the org, and a workspace
+ * kept for someone else would get no mark. Returns every org recorded as owned.
+ */
+export async function addOwnedOrgIds(exec: Db, id: string, orgIds: string[]): Promise<string[]> {
+  const all = await addStored(exec, id, orgIds.map((x) => OWNED + x));
+  return all.filter((x) => x.startsWith(OWNED)).map((x) => x.slice(OWNED.length));
+}
+
+async function addStored(exec: Db, id: string, entries: string[]): Promise<string[]> {
   const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
   if (!row) return [];
-  const have = orgIdsOf(row);
+  const have = storedIds(row);
   if (row.status !== 'open') return have;
-  const next = [...new Set([...have, ...orgIds])].sort();
+  const next = [...new Set([...have, ...entries])].sort();
   if (next.length !== have.length) await run(exec, "UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = 'open'", [JSON.stringify(next), id]);
   return next;
 }
@@ -132,7 +166,9 @@ export const usersForSub = (exec: Db, sub: string) =>
  *
  * `task`: an account.deleted is on record (core_account_deletions still holds its sub) for the org's owner: the sub is
  * an owner in the membership mirror, or it belongs to the local account that created the workspace Notivelo made for
- * this personal org (mapped_by personal_new: created by its owner).
+ * this personal org (mapped_by personal_new: created by its owner). Not for a sub the erasure would leave this org
+ * alone for (personalOrgsOfOthers below: the mirror names another sub as owner, or another living account created the
+ * workspace): a task still waiting, for an account that was only let in, is not the owner's.
  *
  * `erased`: no such row (a confirmed or closed task forgets its sub and org ids, and the erasure purges the mirror),
  * but the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below): an
@@ -156,6 +192,8 @@ export async function personalOwnerDeleted(exec: Db, orgId: string, workspaceId:
   const made = ws.mapped_by === 'personal_new';
   const owners = await column<string>(exec, "SELECT sub FROM core_memberships WHERE org_id = ? AND lower(org_role) = 'owner'", [orgId]);
   for (const sub of await column<string>(exec, 'SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL ORDER BY deletion_id', [])) {
+    // The erasure's own rule first: an org it would leave alone for this sub as someone else's is no evidence either.
+    if ((await personalOrgsOfOthers(exec, sub, [orgId])).length) continue;
     if (owners.includes(sub)) return 'task';
     if (made && ws.created_by && ws.created_by !== 'deleted-user' && (await usersForSub(exec, sub)).includes(ws.created_by)) return 'task';
   }
@@ -183,6 +221,35 @@ export const personalOrgsOwnedBy = async (exec: Db, sub: string, userIds: string
        ${userIds.length ? `OR (o.mapped_by IN ('personal_new', '${ERASED_MARK}') AND o.workspace_id IN (SELECT id FROM workspaces WHERE created_by IN (${u})))` : ''}
      ) ORDER BY o.org_id`,
     [...orgIds, sub, ...userIds],
+  );
+};
+
+/**
+ * The personal orgs among `orgIds` that stored rows show to be SOMEONE ELSE'S. personalOrgsOf finds every personal org
+ * the sub had to do with, also one it was a member or guest of; these are taken out of the erasure, so that an org the
+ * core closed although its owner still exists does not lose the owner's workspace when its last guest is erased.
+ *   1. The mirror names another sub as owner. An ended membership keeps its role, so this holds after the core's
+ *      membership.removed for the owner too; the role is compared in any letter case.
+ *   2. The mirror does not name the sub as owner, and the workspace was created by an account that still exists and
+ *      is not one of the sub's. (Where the mirror does name the sub as the owner, the core's statement wins over who
+ *      created the workspace.)
+ * Everything else stays in the erasure, also an org nothing names an owner for: it may be the sub's own, and an
+ * erasure must not answer "erased" while the person's workspace stays. The sub's accounts are read from the users
+ * table, not passed in: a resumed run, after some of them are gone, gives the same answer (their workspaces then name
+ * the "Deleted user" stand-in as creator, which is nobody else's account either).
+ */
+export const personalOrgsOfOthers = async (exec: Db, sub: string, orgIds: string[]) => {
+  if (!orgIds.length) return [];
+  return column<string>(
+    exec,
+    `SELECT o.org_id FROM org_workspaces o JOIN workspaces w ON w.id = o.workspace_id
+     WHERE o.kind = 'personal' AND o.org_id IN (${orgIds.map(() => '?').join(',')}) AND (
+       EXISTS (SELECT 1 FROM core_memberships m WHERE m.org_id = o.org_id AND m.sub <> ? AND lower(m.org_role) = 'owner')
+       OR (NOT EXISTS (SELECT 1 FROM core_memberships m WHERE m.org_id = o.org_id AND m.sub = ? AND lower(m.org_role) = 'owner')
+         AND EXISTS (SELECT 1 FROM users x WHERE x.id = w.created_by AND x.id <> 'deleted-user' AND x.id <> ?
+                       AND (x.external_sub IS NULL OR x.external_sub <> ?)))
+     ) ORDER BY o.org_id`,
+    [...orgIds, sub, sub, sub, sub],
   );
 };
 

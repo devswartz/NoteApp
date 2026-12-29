@@ -346,7 +346,16 @@ delete route (rows cascade; uploads and template files removed) and records a te
 
    Such content is kept and reported (below); a person decides. The mark is a value of an existing column
    (`mapped_by` is plain text without a constraint, written only when a row is inserted, and read only here), so no
-   migration came with it. The erasure on `account.deleted` itself does not wait for any of this.
+   migration came with it. The mark is about one workspace: when `POST /admin/core-links` points the org at another
+   workspace, `mapped_by`, `org_status` and `closed_at` are cleared (`upsertOrgWorkspace`); the status comes back with
+   the next read at the core, with a clock from then, and without the mark. `kind` and `org_version` are not
+   cleared: they describe the org, not the workspace. The stored version therefore still counts: a read that carries
+   a lower version than the stored one is ignored as old, as for any org. The erasure on `account.deleted` itself does not wait for any of this. It leaves
+   a personal workspace that is shown to be someone else's to this job: the erasure of a member or guest does not
+   delete it ([core-account-erasure.md](core-account-erasure.md) "Personal orgs that are someone else's"). The job's
+   evidence follows the same rule: a deletion task on record for a sub the erasure would leave this org alone for
+   (the mirror names another sub as owner, or another living account created the workspace) is not a record of the
+   owner's deletion, so a guest's task that is still waiting does not make the owner's workspace due.
 4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due (and, for a
    personal org, the evidence again: evidence that went away since step 3 means nothing is deleted). An org
    reopened, or closed anew, since step 2 is left alone. No transaction is open during the read at the core.
@@ -388,7 +397,9 @@ orgs by hand, without a schema change.
   protects too much.
 - *Side effect to know:* a held org can still be erased by `account.deleted` (the hold does not stop that). Its
   mapping row goes with the workspace, so its id, still in the list, then matches no org and **holds everything**
-  until it is taken out of the list. The error line and the status page say which id.
+  until it is taken out of the list. The error line and the status page say which id. So **after an erasure, check
+  the hold list**: when an `account.deleted` was carried out (log line `core account erased`), look at
+  `closedOrgRetention.hold.unknownIds` in `GET /admin/workspace-authority` and take out any id listed there.
 - *Remove:* take the id out of the variable (or unset it) and restart.
 - *After removal when the 30 days have already passed:* the hold does not move the clock. The next hourly run
   treats the org like any other due org: it is read again at the core and deleted if the answer is `closed` (and,
@@ -504,6 +515,10 @@ Run on the Notivelo host / in the app container (`docker exec` into it; the CLIs
     is current (it is what core mode served), local writes resume at once, the sign-in stops asking for the core
     resource. Pending invitations made during core mode live at the core: list them (`GET /v1/orgs/{org}/invitations`)
     and re-create them locally or tell their inviters. `restore-snapshot --yes` only if the cache itself is wrong.
+    In `local` mode the sign-in sync and the hourly sweep rewrite a person's mirror rows from what the core lists, so
+    **ended mirror rows are gone after running in `local`** (`shadow` and `core` only end rows). An account erasure
+    then no longer sees from the mirror who owned a personal org that was closed: see
+    [core-account-erasure.md](core-account-erasure.md), "Personal orgs that are someone else's".
     Local tables (`workspace_members_pre_core`, `workspace_invites`) are kept for 7 days after the flip at least; **N4**
     (drop them, `via_org`, `core_membership_syncs`, the local write paths) at cutover + 30 days with no rollback.
 

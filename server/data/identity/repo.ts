@@ -98,10 +98,24 @@ export async function insertOrgWorkspace(exec: Db, orgId: string, workspaceId: s
   await run(exec, 'INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?)', [orgId, workspaceId, orgName, ts]);
 }
 
+/**
+ * Map an org to a workspace (POST /admin/core-links). Re-runnable: the same pair again changes nothing but the name.
+ * When the org is pointed at ANOTHER workspace, what the row said about the old one does not carry over: `mapped_by`
+ * (how the old mapping came about, and the erasure's `personal_erased` mark, which is the closed-org retention's proof
+ * to delete) and the stored status with its clock (`org_status`, `closed_at`) are cleared. The org's status comes back
+ * with the next read at the core, with a clock from then; until then the retention job does not see the row. `kind`
+ * and `org_version` stay (they are about the org): a read with a lower version than the stored one is still ignored.
+ */
 export async function upsertOrgWorkspace(exec: Db, orgId: string, workspaceId: string, orgName: string | null, ts: string): Promise<void> {
+  const moved = 'org_workspaces.workspace_id <> excluded.workspace_id';
   await run(
     exec,
-    'INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(org_id) DO UPDATE SET workspace_id = excluded.workspace_id, org_name = excluded.org_name',
+    `INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(org_id) DO UPDATE SET
+       mapped_by = CASE WHEN ${moved} THEN NULL ELSE org_workspaces.mapped_by END,
+       org_status = CASE WHEN ${moved} THEN NULL ELSE org_workspaces.org_status END,
+       closed_at = CASE WHEN ${moved} THEN NULL ELSE org_workspaces.closed_at END,
+       workspace_id = excluded.workspace_id, org_name = excluded.org_name`,
     [orgId, workspaceId, orgName, ts],
   );
 }
