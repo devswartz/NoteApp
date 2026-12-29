@@ -1109,8 +1109,7 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
       for (const n of ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'])
         assert.equal(list.find((t) => t.name === n)?.annotations?.destructiveHint, true, n);
     // sheets_import_xlsx takes the file the user attached in the chat: the listing must name that argument in
-    // _meta["openai/fileParams"], or ChatGPT never hands the file over. A Sheets snapshot without _meta (Suite's
-    // published tools.json leaves it out) must not be swapped in.
+    // _meta["openai/fileParams"], or ChatGPT never hands the file over. A later snapshot must keep it.
     for (const [mode, list] of Object.entries({ staticNone, staticAll, live }))
       assert.deepEqual((list.find((t) => t.name === 'sheets_import_xlsx') as { _meta?: Record<string, unknown> } | undefined)?._meta?.['openai/fileParams'], ['file'], `sheets_import_xlsx file params (${mode})`);
     // A hidden tool is refused when called too (connected, granted), and never reaches the app.
