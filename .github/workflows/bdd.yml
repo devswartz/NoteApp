@@ -4,8 +4,10 @@ name: BDD
 # On demand (Actions -> BDD -> Run workflow) or called by a release workflow (workflow_call). Never on push or pull request:
 # slow suites run only on demand or on releases (docs/ci/test-policy.md); apple-bdd.yml calls it for the Apple job.
 # All jobs are self-hosted (docs/ci/self-hosted-rewrite.md): web and summary on notivelo-linux, android on notivelo-linux + kvm,
-# windows on notivelo-win-ui (an interactive desktop for FlaUI), apple on the test Mac (notivelo-mac, xcode-26). No GitHub-hosted
-# runner and no job for a pull request from a fork (this workflow has no pull_request trigger).
+# windows on notivelo-win-ui (an interactive desktop for FlaUI), apple (mac) on the test Mac (notivelo-mac, xcode-26). One exception: apple (ipad)
+# runs on GitHub's standard hosted macos-26 while the repository is public (repository variable NV_IOS_SIM_RUNNER, see the job and
+# docs/ci/hosted-ios-simulators.md), because the Intel test Mac cannot start an app in the iPad simulator. No other
+# GitHub-hosted runner and no job for a pull request from a fork (this workflow has no pull_request trigger).
 #
 # Each platform job checks out the app (web_ref / native_ref) and, into .bdd/, the scenarios and the BDD kit (features_ref),
 # generates one test per scenario (scripts/bdd/gen.mjs), runs them, and uploads bdd-out/<platform>/ as artifact
@@ -480,14 +482,21 @@ jobs:
     # Mac's turn. Only for this repo and never for a pull request.
     needs: apple-mac
     if: ${{ !cancelled() && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.apple_targets || 'both') != 'mac' && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
-    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
-    # Today on the Intel Mac: about 5 min (the probe names the known fault before the build). With a simulator that works:
-    # boot + build 15 + scenarios up to BDD_LIMIT.
+    # Where the iPad simulator runs (docs/ci/hosted-ios-simulators.md). Repository variable NV_IOS_SIM_RUNNER:
+    #   hosted = GitHub's STANDARD hosted macos-26 (Apple silicon; free while the repository is public),
+    #   self   = our own Mac UI runner,
+    #   not set (or anything else) = hosted while the repository is public, our own Mac as soon as it is private.
+    # Only these two label sets can come out of it: never a "large" or "xlarge" macOS runner (those are billed everywhere).
+    # The hosted job gets no secret (this workflow passes none; the token is read-only) and uploads logs and JUnit only.
+    runs-on: ${{ fromJSON((vars.NV_IOS_SIM_RUNNER == 'self' || (vars.NV_IOS_SIM_RUNNER != 'hosted' && github.event.repository.private)) && '["self-hosted","macOS","notivelo-mac","xcode-26"]' || '["macos-26"]') }}
+    # Hosted: about 20-25 min (simulator 2, build 3-5, scenarios 11-15). On the Intel Mac: about 5 min (the probe names the
+    # known fault before the build).
     timeout-minutes: 100
-    # Its own group, not apple-bdd-self-hosted-mac: a group keeps one waiting job, so this job waiting there would cancel
-    # (or be cancelled by) the next run's waiting Mac job. The one Mac UI runner runs one job at a time anyway.
+    # On our own Mac: its own group, not apple-bdd-self-hosted-mac: a group keeps one waiting job, so this job waiting there
+    # would cancel (or be cancelled by) the next run's waiting Mac job. The one Mac UI runner runs one job at a time anyway.
+    # Hosted: a group per run, so runs never wait for or replace each other (how often the suite starts is apple-bdd.yml's gate).
     concurrency:
-      group: apple-bdd-self-hosted-mac-ipad
+      group: ${{ (vars.NV_IOS_SIM_RUNNER == 'self' || (vars.NV_IOS_SIM_RUNNER != 'hosted' && github.event.repository.private)) && 'apple-bdd-self-hosted-mac-ipad' || format('bdd-ipad-hosted-{0}-{1}', github.run_id, github.run_attempt) }}
       cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -513,8 +522,27 @@ jobs:
       - id: ref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Xcode and tools
+        if: runner.environment != 'github-hosted'
         run: |
           bash scripts/ci/apple-xcode.sh
+          echo "DD=$RUNNER_TEMP/dd-bdd" >> "$GITHUB_ENV"
+      # The hosted image has several Xcodes: exactly $NV_XCODE_VERSION is used, as on our own Mac, and the job fails when the
+      # image no longer has it (no silent move to another Xcode). Nothing system-wide is changed (DEVELOPER_DIR only).
+      - name: Xcode and tools (hosted image, pinned Xcode)
+        if: runner.environment == 'github-hosted'
+        run: |
+          echo "host: $(uname -m), macOS $(sw_vers -productVersion)"
+          dev=""
+          for app in "/Applications/Xcode_$NV_XCODE_VERSION.app" "/Applications/Xcode_$NV_XCODE_VERSION.0.app"; do
+            [ -x "$app/Contents/Developer/usr/bin/xcodebuild" ] && { dev="$app/Contents/Developer"; break; }
+          done
+          [ -n "$dev" ] || { echo "::error::Xcode $NV_XCODE_VERSION is not on this hosted image (found: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')). Change NV_XCODE_VERSION on purpose, or set NV_IOS_SIM_RUNNER=self."; exit 1; }
+          echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$dev"
+          xcodebuild -version
+          echo "### $(xcodebuild -version | head -1), hosted $(uname -m), macOS $(sw_vers -productVersion)" >> "$GITHUB_STEP_SUMMARY"
+          command -v xcodegen >/dev/null || brew install xcodegen
+          for t in git node jq xcodegen; do command -v "$t" >/dev/null || { echo "::error::missing tool: $t"; exit 1; }; done
           echo "DD=$RUNNER_TEMP/dd-bdd" >> "$GITHUB_ENV"
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
@@ -558,8 +586,15 @@ jobs:
         run: |
           if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
       - name: Rust toolchain (per user) and target dir
-        if: steps.prebuilt.outputs.ok != 'true'
+        if: steps.prebuilt.outputs.ok != 'true' && runner.environment != 'github-hosted'
         run: bash scripts/ci/apple-rust.sh apple-bdd
+      # Hosted, and only when the core is not published: the pinned toolchain. Nothing is published from here.
+      - name: Rust toolchain (hosted image)
+        if: steps.prebuilt.outputs.ok != 'true' && runner.environment == 'github-hosted'
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update \
+            --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
       - name: Build the core
         if: steps.prebuilt.outputs.ok != 'true'
         run: bash crates/nv-core/build-xcframework.sh
@@ -630,6 +665,8 @@ jobs:
         run: |
           mkdir -p "$BDD_OUT/logs"
           cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
+          # Hosted: logs and JUnit only. The result bundle (with the pictures of failed attempts) is not uploaded from there.
+          if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then rm -rf "$BDD_OUT"/*.xcresult; fi
       # The Mac keeps its disk between runs: stop the simulators and delete this run's (and leftover nv-*) devices. DerivedData
       # is under the job's temp dir, which the runner empties.
       - name: Clean up the Mac

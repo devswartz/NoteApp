@@ -11,7 +11,9 @@ name: Apple BDD (test Mac)
 # most; about 5 min while the Intel Mac's simulator cannot launch apps, which it reports as setup failed, never as a pass).
 # Each has its own limits and artifact, so a stuck iPad can no longer cost the Mac result. A failed scenario, a missing result
 # or a setup failure turns its job red; job `summary` lists each failure with its device (ipad / mac).
-# By hand (never gated): Actions -> BDD -> Run workflow, platforms=apple (always this Mac; there is no hosted fallback).
+# By hand (never gated): Actions -> BDD -> Run workflow, platforms=apple.
+# The Mac job always runs on this Mac. The iPad job runs on GitHub's standard hosted macos-26 while the repository is public
+# (repository variable NV_IOS_SIM_RUNNER, docs/ci/hosted-ios-simulators.md); the gate below counts it wherever it ran.
 on:
   push:
     branches: [rewrite/native]
