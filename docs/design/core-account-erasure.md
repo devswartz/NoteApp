@@ -318,7 +318,9 @@ the decision, a refusal included. No answer and no log line carries a sub.
   `ws:<workspace id>`), `reason` (`shared` or `unknown`), `orgId`, `workspaceId`, `since` (when the task was erased),
   `eraseBy`, `shownOwned` (did (a) hold when the erasure decided; always true for `ws:` and for `shared`),
   `aloneAtErasure` (an `unknown` entry for which the erasure recorded that nobody else was in the workspace; see
-  below) and `others`: `member`, `share`, `work` or null, for accounts that still exist **now**.
+  below), `others`: `member`, `share`, `work` or null, for accounts that still exist **now**, and `decisions`: the
+  decisions the route does not refuse outright for this entry (table below). An empty list means the workspace stays
+  kept and its task unconfirmed for now.
 - `ownerless`: workspaces with nobody in them and no org mapping that no task names, with `others`. This is what a
   deletion made in Notivelo itself leaves ("Deleted in Notivelo itself"). At most 200, oldest first
   (`ownerlessMore` says there are more). They are listed only: there is no task, and no route decides on them.
@@ -326,16 +328,20 @@ the decision, a refusal included. No answer and no log line carries a sub.
 `POST /api/admin/account-deletions/kept` with `{ deletionId, target, decision }`:
 
 - `not_theirs`: the workspace is not a record of the erased person. The entry is dropped and the workspace stays.
-  For an org, the `personal_erased` mark comes off its mapping (`mapped_by` becomes empty), so the closed-org
-  retention has no evidence of an erased owner and keeps the workspace as well. Available for every entry, and not
-  stopped by the hold: it deletes nothing.
+  **Only for an `unknown` entry that the task never showed to be the person's own** (no `owned:` for the org).
+  Refused with 409 `shown_owned` for a `shared` entry, for every `ws:` entry and for an org the task records as
+  owned: the task itself says the workspace is the person's, so "not theirs" would be untrue, and with the last
+  entry gone the task would confirm to the core as `erased` with nothing retained while the person's pages are still
+  here. Those tasks stay unconfirmed until it is decided what happens to other people's work. Not stopped by the
+  hold: it deletes nothing. It changes no mark: such an entry never has the `personal_erased` mark from this task.
 - `delete`: deletes the workspace and what is in it, the way the erasure would have, and adds the numbers to the
   task's counts (a task that held nothing else turns from `no_data` to `erased`). It is refused with 409 and a
   `code` unless all of this holds, checked in this order:
   - the entry is `unknown`, not `shared` (`shared_undecided` otherwise). What happens to other people's work in an
     erased person's workspace is an open product decision; until it is made, a workspace kept for other people is
     never deleted here, **also once those people's accounts are gone**: what they wrote is still in it. Every
-    `ws:` workspace is kept as `shared`, so `delete` exists for org entries only. The core is not asked;
+    `ws:` workspace is kept as `shared`, so `delete` exists for org entries only. The core is not asked. **No
+    decision is open for a `shared` entry**;
   - (a) held at the erasure (`not_shown_owned` otherwise: for such an `unknown` entry `not_theirs` is the only
     decision, and the core is not asked);
   - the erasure recorded that nobody else was in the workspace (`others_not_ruled_out` otherwise; "Was anyone else
@@ -352,6 +358,22 @@ the decision, a refusal included. No answer and no log line carries a sub.
 
 With no entry left the task confirms on the next run, at once.
 
+Which decision is open, by what the task recorded (`decisions` in the list; `decisionsFor`):
+
+| entry | shown as the person's own | alone at the erasure | `delete` | `not_theirs` |
+|---|---|---|---|---|
+| `shared` (org or `ws:`) | yes | no | `shared_undecided` | `shown_owned` |
+| `unknown` | yes (`owned:`) | yes (`alone:`) | open (then the hold, the core, other people) | `shown_owned` |
+| `unknown` | yes (`owned:`) | no | `others_not_ruled_out` | `shown_owned` |
+| `unknown` | no | either | `not_shown_owned` | open |
+
+Codes of the `POST` (409 unless said): `not_kept` (404), `shown_owned`, `shared_undecided`, `not_shown_owned`,
+`others_not_ruled_out`, `held`, `not_personal_here`, `core_unreachable`, `core_not_found`, `core_not_personal`,
+`core_not_closed`, `others_member`, `others_share`, `others_work`, `changed`.
+
+A task with a `shared` entry therefore stays unconfirmed, and alerts daily, until the product decision about other
+people's work is made (or its workspace is gone by another path, which drops the entry).
+
 **Was anyone else in it at the erasure.** By the time an operator decides, the erased person's own work names the
 "Deleted user" stand-in, and so does the work of anyone else whose account has gone since. The two can't be told
 apart afterwards, so the question has to be answered at the erasure and written down:
@@ -365,7 +387,8 @@ apart afterwards, so the question has to be answered at the erasure and written 
   the sub's accounts is deleted, the stand-in no longer counts in that re-check (it may be the person's own work);
   what was found before that deletion stands.
 - `delete` needs the entry. Without it, others can't be ruled out and the answer is `others_not_ruled_out`. That
-  holds for every task kept before this was recorded, too: for those, `not_theirs` is the only decision.
+  holds for every task kept before this was recorded, too: for those no decision is open while the task shows the
+  org as the person's own (`not_theirs` only where it never did).
 - A `shared` entry needs no such record: it says by itself that someone else was there.
 
 What the record does not cover: the milliseconds between the question and the erasure's transaction (the same

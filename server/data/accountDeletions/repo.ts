@@ -576,13 +576,6 @@ export async function markErasedOwner(exec: Db, orgIds: string[]): Promise<numbe
 }
 
 /**
- * An operator decided the org is not the erased person's: the mark comes off (nothing then says whose it was, and the
- * closed-org retention job keeps a personal org without evidence: the task's sub is not its owner by any stored row
- * once the erasure has run, since that purged the sub's mirror rows and the creator is the "Deleted user" stand-in).
- */
-export const unmarkErasedOwner = (exec: Db, orgId: string) => run(exec, `UPDATE org_workspaces SET mapped_by = NULL WHERE org_id = ? AND mapped_by = '${ERASED_MARK}'`, [orgId]);
-
-/**
  * Personal-org workspaces of the sub (contract §5.3: the only workspaces erased on account.deleted), whatever the
  * org's status: from the membership mirror, the account's memberships, the workspaces the account created, and
  * `orgIds` (the event's former_member_ids keys and the orgs recorded on the task). The core closes the personal org and

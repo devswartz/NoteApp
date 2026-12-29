@@ -739,6 +739,27 @@ export interface KeptWorkspace {
   aloneAtErasure: boolean;
   /** Is an account that still exists in the workspace, holding a share in it, or the author of work in it? */
   others: repo.OthersReason | null;
+  /**
+   * The decisions the route does not refuse outright for this entry (decisionsFor). Empty: the workspace stays kept
+   * and its task unconfirmed. `delete` here still has to pass the hold, the core's answer and the look for other people.
+   */
+  decisions: KeptDecision[];
+}
+
+export type KeptDecision = 'delete' | 'not_theirs';
+
+/**
+ * Which decisions are open for a kept entry, from what the task recorded:
+ *   - "shared" (every "ws:" entry is one): none. The task shows the workspace as the person's own, and it was kept for
+ *     other people; what happens to their work is not decided.
+ *   - "unknown", shown to be the person's own ("owned:"): `delete` if the erasure recorded that nobody else was in it
+ *     ("alone:"), otherwise none.
+ *   - "unknown", never shown to be the person's own: `not_theirs`.
+ */
+export function decisionsFor(k: { ws: boolean; shared: boolean; shownOwned: boolean; alone: boolean }): KeptDecision[] {
+  if (k.ws || k.shared) return [];
+  if (k.shownOwned) return k.alone ? ['delete'] : [];
+  return ['not_theirs'];
 }
 
 const OWNERLESS_LIMIT = 200;
@@ -761,6 +782,8 @@ export const keptList = () =>
       const { kept: entries, alone } = repo.taskFacts(row);
       for (const k of entries) {
         const ws = k.target.startsWith('ws:');
+        const shownOwned = ws || owned.includes(k.target);
+        const aloneAtErasure = k.reason === 'unknown' && alone.includes(k.target);
         let workspaceId = ws ? k.target.slice(3) : ((await repo.personalWorkspaceOf(db, k.target))?.workspace_id ?? null);
         if (ws && !(await repo.keptTargetExists(db, k.target))) workspaceId = null;
         kept.push({
@@ -771,9 +794,10 @@ export const keptList = () =>
           workspaceId,
           since: row.erased_at,
           eraseBy: row.erase_by,
-          shownOwned: ws || owned.includes(k.target),
-          aloneAtErasure: k.reason === 'unknown' && alone.includes(k.target),
+          shownOwned,
+          aloneAtErasure,
           others: workspaceId ? await repo.othersInWorkspace(db, workspaceId, [], 'ignored') : null,
+          decisions: decisionsFor({ ws, shared: entries.some((x) => x.target === k.target && x.reason !== 'unknown'), shownOwned, alone: aloneAtErasure }),
         });
       }
     }
@@ -802,13 +826,17 @@ const OTHERS_TEXT: Record<repo.OthersReason, string> = {
 /**
  * The operator's decision on one kept workspace of an erased, unconfirmed task. With no entry left the task confirms.
  *
- * `not_theirs`: the workspace is not a record of the erased person. The entry is dropped, the workspace stays, and an
- * org loses the mark of an erased owner.
+ * `not_theirs`: the workspace is not a record of the erased person. The entry is dropped and the workspace stays.
+ * Only for an "unknown" entry that the task never showed to be the person's own. Refused (shown_owned) for a "shared"
+ * entry, for every "ws:" entry and for an org the task records as the person's own ("owned:"): the task itself says
+ * the workspace is theirs, so "not theirs" would confirm the erasure to the core as complete, with nothing retained,
+ * while their pages are still here. Such a task stays unconfirmed until it is decided what happens to other people's
+ * work (or the workspace can be deleted by the rule below).
  *
  * `delete`: only what the erasure itself would have deleted, asked again now. Refused, with the reason, unless
  *   - the entry is not "shared" (shared_undecided). What happens to other people's work in an erased person's
  *     workspace is not decided, so a workspace kept for them is never deleted here, also once those people's accounts
- *     are gone: their work is still in it. Every "ws:" workspace is kept as shared;
+ *     are gone: their work is still in it. Every "ws:" workspace is kept as shared. No decision is open for these;
  *   - the org was shown to be the person's own when the erasure decided ((a): "owned:" on the task). For an "unknown"
  *     entry without it, `not_theirs` is the only decision (not_shown_owned);
  *   - the erasure recorded that nobody else was in the workspace, had a share or had work in it ("alone:" on the task,
@@ -838,8 +866,9 @@ export async function decideKept(deletionId: string, target: string, decision: '
   if (decision === 'not_theirs') {
     const out = await withSystemScope(SCOPE, (db) =>
       inTx(db, async (tx) => {
-        const { entries } = await find(tx);
-        if (!ws) await repo.unmarkErasedOwner(tx, target);
+        const { row, entries } = await find(tx);
+        if (ws || entries.some((k) => k.reason !== 'unknown') || repo.ownedOrgIdsOf(row).includes(target))
+          throw new KeptRefused('shown_owned', "The task shows this workspace as the erased person's own, so it cannot be decided as not theirs; it stays kept");
         return { reason: entries[0].reason, left: await drop(tx, entries) };
       }),
     );
@@ -851,7 +880,7 @@ export async function decideKept(deletionId: string, target: string, decision: '
   const reason = entries[0].reason;
   // Every "ws:" entry is a shared one, so past this line the target is an org.
   if (ws || entries.some((k) => k.reason !== 'unknown'))
-    throw new KeptRefused('shared_undecided', "The workspace was kept for other people who were in it or had work in it; what happens to their work is not decided, so it cannot be deleted. It can only be decided as not theirs");
+    throw new KeptRefused('shared_undecided', "The workspace was kept for other people who were in it or had work in it; what happens to their work is not decided, so it cannot be deleted. It stays kept");
   if (!repo.ownedOrgIdsOf(row).includes(target)) throw new KeptRefused('not_shown_owned', "The org was not shown to be this person's own: it can only be decided as not theirs");
   if (!repo.taskFacts(row).alone.includes(target))
     throw new KeptRefused('others_not_ruled_out', 'The erasure did not record that nobody else was in the workspace or had work in it, and it can no longer be found out; it cannot be deleted');

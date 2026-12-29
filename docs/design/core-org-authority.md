@@ -369,7 +369,8 @@ delete route (rows cascade; uploads and template files removed) and records a te
    - an account deleted only in Notivelo, with no `account.deleted` from the core, leaves no task and no mark (the
      person may still sign in at the core and come back);
    - a workspace that an erasure kept **before the mark existed** has no mark and is kept;
-   - a workspace an operator decided is not the erased person's (`not_theirs`) loses the mark and is kept;
+   - a workspace an operator decided is not the erased person's (`not_theirs`: only possible for one the erasure
+     never showed to be theirs, which never had the mark) is kept;
    - `scripts/core-import/load-mapping.ts` (the one-time cutover import) rewrites `kind` and `mapped_by`: a re-run
      would remove a mark, which again means kept.
 
