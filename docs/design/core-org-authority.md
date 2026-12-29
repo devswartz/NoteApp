@@ -282,6 +282,14 @@ deletes workspaces whose org closed more than **30 days** ago through the same c
 cascade; uploads and template files removed) and records the org in `core_ignored_orgs` (`closed_content_deleted`)
 so it is never re-created.
 
+While an org is `closing` or `closed` (core mode only), the daily Trash expiry leaves that workspace's Trash alone
+(`purgeExpired`, `server/data/trash/core.ts`). A page that expires takes the workspace link off its files, and the job
+above finds a workspace's files by that link: a page expiring during the wait would leave its files stored with nothing
+left to find them. The entries wait (at most the 30 days, plus the time the org was closing) and go with the workspace,
+files included. No row is changed for this, so when the org is active again the next daily run expires them as usual.
+Not covered: files of pages that left the Trash before the org started closing have no workspace link any more; they
+are the "expiry keeps files" case of `docs/design/delete-forever-files.md`, not special to closed orgs.
+
 ### For native apps (ADR-081; additive fields, old clients unaffected)
 
 | Where | Field | Meaning |
