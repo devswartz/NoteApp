@@ -160,6 +160,16 @@ export function DeleteAccountCard() {
                 <strong>{t('account.delete.wsClosingLabel')}</strong> {t('account.delete.wsClosingText', { names: names(preview.closingWorkspaces) })}
               </div>
             )}
+            {!!preview.keptNotebooks && (
+              <div data-testid="kept-notebooks">
+                <strong>{t('account.delete.nbKeptLabel')}</strong> {t('account.delete.nbKeptText', { count: preview.keptNotebooks })}
+              </div>
+            )}
+            {!!preview.sharedPagesDeleted && (
+              <div data-testid="shared-pages-deleted">
+                <strong>{t('account.delete.pagesGoLabel')}</strong> {t('account.delete.pagesGoText', { count: preview.sharedPagesDeleted })}
+              </div>
+            )}
             {preview.transferredWorkspaces.length > 0 && (
               <div data-testid="transfer-ws-list">
                 <strong>{t('account.delete.wsHandedOverLabel')}</strong>{' '}
