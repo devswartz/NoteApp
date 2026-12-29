@@ -81,7 +81,14 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
   if (closed || !sessionUser || !ws) return null;
   // The server has no back end for this module (prod, local workspace authority): the route doesn't exist here.
   if (available === false) return <Navigate to={`/w/${wsId}`} replace />;
-  if (available === null) return <div className="empty-page muted">{t('modules.loading', { title: m.title })}</div>;
+  // Not known yet (/api/health still loading). Already inside the module's wrapper, so the host's plain-key shortcuts
+  // keep quiet from the first moment (useShortcuts.ts); no <Mounted />: nothing of the module is on the page yet.
+  if (available === null)
+    return (
+      <div className="suite-module" data-module={m.id}>
+        <div className="empty-page muted">{t('modules.loading', { title: m.title })}</div>
+      </div>
+    );
   // Phase 1: modules key their data on the core org id (the same ids the session-verify answer lists,
   // docs/combined-app/session-verify.md). A workspace without a core org has no module data yet.
   if (!ws.orgId) return <div className="empty-page muted">{t('modules.noOrg', { title: m.title })}</div>;

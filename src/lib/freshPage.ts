@@ -66,6 +66,19 @@ export function leavePage(go: () => void = () => window.location.reload()): Prom
 }
 
 /**
+ * Hand the page to something that should replace it (`apply`: the waiting new version), and load it again after `ms`
+ * whatever `apply` did. The timer is set first, so an `apply` that throws cannot leave a page that never goes.
+ */
+export function handOver(apply: () => void, ms: number): void {
+  setTimeout(() => window.location.reload(), ms);
+  try {
+    apply();
+  } catch {
+    // the reload above still comes
+  }
+}
+
+/**
  * Would the browser ask before leaving this page now (a module holds changes it has not stored yet)?
  * Asks the page's own `beforeunload` listeners, the only thing every module has. They say "ask" the ways a browser
  * accepts: preventDefault(), a `returnValue` (a text, or the empty string that cancels), or a text returned from

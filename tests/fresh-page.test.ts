@@ -262,3 +262,21 @@ test('leavePage: closing that never finishes holds the page for CLOSE_DOWN_MAX_M
   await tick();
   assert.equal(gone, 1, 'not a second time when the closing finishes after all');
 });
+
+test('handOver: the page is loaded again after the wait, also when the hand-over throws', async () => {
+  const fine = await page();
+  let applied = 0;
+  fine.m.handOver(() => void applied++, 20);
+  assert.deepEqual([applied, fine.f.reloads], [1, 0], 'the new version gets its time first');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(fine.f.reloads, 1);
+
+  const throws = await page();
+  assert.doesNotThrow(() =>
+    throws.m.handOver(() => {
+      throw new Error('boom');
+    }, 20),
+  );
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(throws.f.reloads, 1, 'no hidden page that never goes');
+});

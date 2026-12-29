@@ -1,7 +1,7 @@
 // Offers to reload when a new version of the app is ready (service worker on the web, updater in shells).
 import { useEffect } from 'react';
 import { t } from '../i18n/index.ts';
-import { leavePage } from '../lib/freshPage.ts';
+import { handOver, leavePage } from '../lib/freshPage.ts';
 import { anyModuleLoaded, workToLose } from '../modules/lifecycle.ts';
 import { platform } from '../platform/index.ts';
 import { toast } from '../store.ts';
@@ -33,10 +33,7 @@ export async function reloadForUpdate(apply: () => void): Promise<boolean> {
   }
   // Asked (or nothing to lose): leave without the browser's own question, modules ended first. They cannot be used
   // again on this page, so it is loaded again even if the new version never takes over.
-  void leavePage(() => {
-    apply();
-    setTimeout(() => window.location.reload(), TAKEOVER_MAX_MS);
-  });
+  void leavePage(() => handOver(apply, TAKEOVER_MAX_MS));
   return true;
 }
 

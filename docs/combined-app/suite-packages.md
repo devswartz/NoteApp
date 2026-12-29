@@ -200,13 +200,16 @@ The old per-device `files` flag (`VITE_FLAG_FILES`, `localStorage noteapp.flags.
 ## Module lifecycle (`@suite/contracts` 0.3.0)
 
 A module entry may export `hasUnstoredWork(): boolean` and `dispose(): Promise<void>`. Both are optional, and versions
-with and without them are mounted side by side (today: Files 0.7.0 and Docs 0.1.21 have them, Sheets and Slides do not).
+with and without them are mounted side by side (today: Files 0.7.0 and Docs 0.1.22 have them, Sheets and Slides do not).
 The host side is `src/modules/lifecycle.ts`:
 
 - A module counts as **loaded** once its package has been imported on this page, mounted or not.
 - **Before sign-out and before the new-version reload** the host asks every loaded module `hasUnstoredWork()`. A module
   without the export, or one that throws or answers with anything but a boolean, is "unknown": for those the host falls
   back to what the page's `beforeunload` listeners say. If anything is unstored the user is asked once, in the app.
+  That fallback sends the page a `beforeunload` event of its own, also when the user then stays; a listener that does
+  more than answer runs then (the PDF viewer in Files ends an annotation edit in progress, keeping it). It goes away
+  once every package exports `hasUnstoredWork`.
 - **Before the session ends** (sign-out, session expired, another tab signed out or changed account, account deleted)
   the modules are unmounted, then every loaded module's `dispose()` is called. The host waits 2 seconds at most, treats
   a rejection or a throw like an answer, and then goes on. Nothing mounts a module again on that page.
