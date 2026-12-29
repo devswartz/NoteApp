@@ -103,8 +103,9 @@ org, or one of the sub's accounts created a workspace Notivelo made for the org;
 member of is not marked, and neither is one taken out of the erasure as someone else's (next section). The mark holds no id of the erased person, sits on the mapping row (which the confirm and
 `purgeSub` do not touch), and is rolled back with the erasure when the transaction fails. It is what the closed-org
 retention reads later as proof that the owner's account was deleted, so that what the erased person left in a shared
-personal workspace still goes 30 days after the org closed ([core-org-authority.md](core-org-authority.md) "Closed
-orgs", step 3). The orgs found to be the sub's own are recorded on the task before anything is erased, as
+personal workspace can still go 30 days after the org closed, once nobody else is in the workspace, has a share in
+it or has work in it; until then the job keeps it and alerts ([core-org-authority.md](core-org-authority.md) "Closed
+orgs", step 3, "Other people in the workspace"). The orgs found to be the sub's own are recorded on the task before anything is erased, as
 `"owned:<org id>"` entries in the same `org_ids` array (no new column; a server from before this reads such an entry
 as an org id that matches nothing), and the mark is set from there: a sub with two accounts whose erasure stops after
 the first one would otherwise no longer be found to own a workspace that account created. A deletion made only in Notivelo (no `account.deleted` task) never writes it, and erasures finished
