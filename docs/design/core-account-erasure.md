@@ -189,8 +189,9 @@ A personal workspace **of the erased owner** that stays because of someone else 
 (c) hold, (d) does not) is marked in that same transaction: `org_workspaces.mapped_by = 'personal_erased'`. One kept
 as unknown, or taken out as someone else's, is not marked. The mark holds no id of the erased person, sits on the
 mapping row (which the confirm and `purgeSub` do not touch), and is rolled back with the erasure when the transaction
-fails. It is what the closed-org retention reads later as proof that the owner's account was deleted
-([core-org-authority.md](core-org-authority.md) "Closed orgs", step 3). The orgs found to be the sub's own by (a) are
+fails. To the closed-org retention it means "an erasure kept this for other people": the job never deletes a marked
+workspace, also after the task is confirmed and its entry forgotten, and also once those people have deleted their
+accounts ([core-org-authority.md](core-org-authority.md) "Closed orgs", step 3). The orgs found to be the sub's own by (a) are
 recorded on the task before anything is erased, as `"owned:<org id>"` entries in the same `org_ids` array (no new
 column; a server from before this reads such an entry as an org id that matches nothing): once the sub's mirror rows
 are purged, an operator's later decision could not know otherwise. A deletion made only in Notivelo (no
@@ -255,7 +256,8 @@ and `org_ids` only while the task is open, erased (awaiting its confirm, or kept
 array: plain org ids (the personal orgs found), and tagged entries a server from before them reads as org ids that
 match nothing: `key:<org>` (a key of the core's map), `pid:<org>` (the event's `personal_org_id`), `owned:<org>` (the
 sub's own by (a)), `clear:<org>` / `clear:ws:<workspace>` ((d) found nobody else, when it was asked),
-`kept:shared:<org>` / `kept:shared:ws:<workspace>` / `kept:unknown:<org>` (kept, not confirmed), `begun:1` (one of
+`kept:shared:<org>` / `kept:shared:ws:<workspace>` / `kept:unknown:<org>` (kept, not confirmed), `alone:<org>` (a
+workspace kept as unknown in which (d) found nobody else; "The operator's decision"), `begun:1` (one of
 the sub's accounts is already deleted). No mapping from the sub to former
 member ids (contract: forbidden): only the org ids are stored, never the former-member ids.
 
@@ -275,8 +277,9 @@ the decision, a refusal included. No answer and no log line carries a sub.
 
 - `kept`: one row per `kept:` entry of an unconfirmed task: `deletionId`, `target` (the org id, or
   `ws:<workspace id>`), `reason` (`shared` or `unknown`), `orgId`, `workspaceId`, `since` (when the task was erased),
-  `eraseBy`, `shownOwned` (did (a) hold when the erasure decided; always true for `ws:` and for `shared`) and
-  `others`: `member`, `share`, `work` or null, for accounts that still exist.
+  `eraseBy`, `shownOwned` (did (a) hold when the erasure decided; always true for `ws:` and for `shared`),
+  `aloneAtErasure` (an `unknown` entry for which the erasure recorded that nobody else was in the workspace; see
+  below) and `others`: `member`, `share`, `work` or null, for accounts that still exist **now**.
 - `ownerless`: workspaces with nobody in them and no org mapping that no task names, with `others`. This is what a
   deletion made in Notivelo itself leaves ("Deleted in Notivelo itself"). At most 200, oldest first
   (`ownerlessMore` says there are more). They are listed only: there is no task, and no route decides on them.
@@ -285,31 +288,54 @@ the decision, a refusal included. No answer and no log line carries a sub.
 
 - `not_theirs`: the workspace is not a record of the erased person. The entry is dropped and the workspace stays.
   For an org, the `personal_erased` mark comes off its mapping (`mapped_by` becomes empty), so the closed-org
-  retention has no proof of an erased owner and keeps the workspace as well.
+  retention has no evidence of an erased owner and keeps the workspace as well. Available for every entry, and not
+  stopped by the hold: it deletes nothing.
 - `delete`: deletes the workspace and what is in it, the way the erasure would have, and adds the numbers to the
   task's counts (a task that held nothing else turns from `no_data` to `erased`). It is refused with 409 and a
-  `code` unless all of this holds now:
+  `code` unless all of this holds, checked in this order:
+  - the entry is `unknown`, not `shared` (`shared_undecided` otherwise). What happens to other people's work in an
+    erased person's workspace is an open product decision; until it is made, a workspace kept for other people is
+    never deleted here, **also once those people's accounts are gone**: what they wrote is still in it. Every
+    `ws:` workspace is kept as `shared`, so `delete` exists for org entries only. The core is not asked;
   - (a) held at the erasure (`not_shown_owned` otherwise: for such an `unknown` entry `not_theirs` is the only
     decision, and the core is not asked);
+  - the erasure recorded that nobody else was in the workspace (`others_not_ruled_out` otherwise; "Was anyone else
+    in it at the erasure" below);
+  - the closed-org retention hold (`CLOSED_ORG_RETENTION_HOLD`) does not hold the org (`held`). Read as the job
+    reads it: a value that can't be read (`*` included) or an id that matches no org holds every org;
   - a fresh `GET /v1/orgs/{id}`, outside any transaction, says personal and closed: `core_unreachable` (no answer,
-    5xx, 401, 403, 429), `core_not_found` (404 never means closed), `core_not_personal`, `core_not_closed`. A
-    `ws:` workspace has no org; none is read;
-  - nobody who still exists is in the workspace, has a share in it or has work in it: `others_member`,
+    5xx, 401, 403, 429), `core_not_found` (404 never means closed), `core_not_personal`, `core_not_closed`;
+  - nobody who still exists is in the workspace now, has a share in it or has work in it: `others_member`,
     `others_share`, `others_work`. Asked in full right before the deleting transaction and, for members and
     shares, again inside it. There is no override.
-  `not_kept` (404): no unconfirmed task holds that entry. `changed`: the workspace is gone or mapped differently
-  since the question.
+  `not_kept` (404): no unconfirmed task holds that entry. `changed`: the task's entries, or the workspace or its
+  mapping, are no longer what was asked about.
 
 With no entry left the task confirms on the next run, at once.
 
-**"Others" here means accounts that still exist.** By the time an operator decides, the erased person's own work
-names the "Deleted user" stand-in, and so does the work of anyone else whose account has gone since. The two can't
-be told apart, so the stand-in can't count: it would refuse every deletion for good. The consequence: a `shared`
-workspace can be deleted once everyone else with work in it has left Notivelo altogether, and what they wrote goes
-with it. While any of them still has an account, `delete` is refused.
+**Was anyone else in it at the erasure.** By the time an operator decides, the erased person's own work names the
+"Deleted user" stand-in, and so does the work of anyone else whose account has gone since. The two can't be told
+apart afterwards, so the question has to be answered at the erasure and written down:
 
-The closed-org hold (`CLOSED_ORG_RETENTION_HOLD`) is for the retention job and does not stop this route: the
-decision here is an operator's own.
+- For a workspace it keeps as `unknown`, the erasure asks the full question (d) (members, shares, work; the
+  stand-in counts as someone else, the sub's own accounts do not) **before any of the sub's accounts is deleted**,
+  in the step that writes the `kept:` entry. If nobody else is found it adds `alone:<org>` to the task's `org_ids`.
+  No migration: one more tagged entry.
+- Like a `clear:`, a stored `alone:` is asked again on every later attempt of the task (a retry, a restart, a wait
+  for the core) and taken back when someone else is found then, or when the workspace can't be found. Once one of
+  the sub's accounts is deleted, the stand-in no longer counts in that re-check (it may be the person's own work);
+  what was found before that deletion stands.
+- `delete` needs the entry. Without it, others can't be ruled out and the answer is `others_not_ruled_out`. That
+  holds for every task kept before this was recorded, too: for those, `not_theirs` is the only decision.
+- A `shared` entry needs no such record: it says by itself that someone else was there.
+
+What the record does not cover: the milliseconds between the question and the erasure's transaction (the same
+accepted limit as for `clear:`), and someone who came into the workspace after the erasure and deleted their
+account before the operator decides. The owner is gone and the org is closed, so nobody is left to let them in;
+people who still have an account are found by the last check.
+
+The closed-org hold (`CLOSED_ORG_RETENTION_HOLD`) stops `delete` as it stops the retention job (`held`). It does not
+stop `not_theirs`.
 
 ## Operating it
 

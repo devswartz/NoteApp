@@ -14,10 +14,15 @@
 //      below); no answer, an error, or an answer without a status the core has keeps it until the next run;
 //   3. an org that is personal by the stored row OR by the core's answer needs stored evidence that its owner's
 //      account was deleted (data/accountDeletions/repo.ts personalOwnerDeleted); without it the content is kept and
-//      reported. With the evidence, its workspace is still deleted only when it is the erased owner's alone: one that
-//      someone else is a member of, has a share in or has work in is kept and reported (othersIn below);
+//      reported. The evidence that lets a deletion go on is a deletion task that still names the owner. A workspace
+//      the erasure itself kept is never deleted here: not while its task holds a kept: entry, and not on the mark the
+//      erasure left on the mapping either (the mark is only left on a workspace kept for other people, and says
+//      nothing about whether they are still there). With a task on record, the workspace is deleted only when it is
+//      the erased owner's alone: one that someone else is a member of, has a share in or has work in is kept and
+//      reported (othersIn below);
 //   4. the deleting transaction first claims the row: still closed, same closed_at, still due (and, for a personal org,
-//      the evidence and the question about other people again). An org reopened since step 2 is left alone.
+//      the task that names the owner and the question about other people again). An org reopened since step 2 is left
+//      alone.
 // A closed row without a clock gets one first (startMissingClocks): always the time of that run, so nothing is deleted
 // less than 30 days after the job first saw it.
 // Off unless WORKSPACE_AUTHORITY=core. Runs hourly (and 1 minute after start).
@@ -282,6 +287,18 @@ function keptShared(d: Due, run: RetentionRun, reason: OthersReason) {
   warnDaily('closed_personal_org_shared', d, 'closed personal org: other people are in its workspace or have work in it, content kept', { reason });
 }
 
+/**
+ * The mapping carries the mark the erasure left (personalOwnerDeleted 'erased'), and the erasure leaves it only on a
+ * workspace it kept because someone else was in it, had a share in it or had work in it. The task's kept: entry may be
+ * gone (the task was confirmed or closed, which forgets its entries), but what it stood for is not: those people's
+ * work is still there, also once their accounts are deleted and it names the "Deleted user" stand-in. Never deleted
+ * here, whoever is left. Counted with the workspaces an erasure keeps.
+ */
+function keptMarked(d: Due, run: RetentionRun) {
+  run.keptByErasure++;
+  warnDaily('closed_personal_org_kept_at_erasure', d, 'closed personal org: its erasure kept it for other people and left the mark, content kept');
+}
+
 function keptByErasure(d: Due, run: RetentionRun) {
   run.keptByErasure++;
   warnDaily('closed_personal_org_kept_by_erasure', d, 'closed personal org: kept by an account erasure that is not confirmed, content kept');
@@ -325,7 +342,8 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
   }
   // Personal when either side says so: a mapping row written without a kind says "team" (the column's default).
   const personal = d.kind === 'personal' || r.org.kind === 'personal';
-  if (personal && !(await withSystemScope(SCOPE, (db) => personalOwnerDeleted(db, d.org_id, d.workspace_id)))) {
+  const evidence = personal ? await withSystemScope(SCOPE, (db) => personalOwnerDeleted(db, d.org_id, d.workspace_id)) : null;
+  if (personal && !evidence) {
     run.keptPersonal++;
     warnDaily('closed_personal_org_kept', d, 'closed personal org: no record that its owner was deleted, content kept');
     return false;
@@ -334,6 +352,12 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
   // goes. What the erasure saw (work that names the "Deleted user" stand-in, an owner nothing names) is not visible here.
   if (personal && (await withSystemScope(SCOPE, (db) => orgKeptByTask(db, d.org_id)))) {
     keptByErasure(d, run);
+    return false;
+  }
+  // Only the erasure's mark is left as evidence. The erasure leaves it on a workspace it kept for other people, and
+  // whose work that was cannot be told any more once they have deleted their accounts too: the mark never deletes.
+  if (evidence === 'erased') {
+    keptMarked(d, run);
     return false;
   }
   // The owner's erasure is on record, but the workspace is not theirs alone: nothing here deletes other people's work.
@@ -348,7 +372,9 @@ async function retainOne(d: Due, cutoff: string, hold: RetentionHold, run: Reten
     inTx(db, async (tx) => {
       // First statement: the row as decided on, or nothing happens (reopened or re-clocked since the check).
       if (!(await repo.claimClosedDue(tx, d.org_id, d.workspace_id, closedAt, cutoff))) return null;
-      if (personal && !(await personalOwnerDeleted(tx, d.org_id, d.workspace_id))) return null;
+      // Still a task on record that names the owner, and no mark: an erasure that ran since the check and kept the
+      // workspace for other people has marked it, and a marked workspace is never deleted here.
+      if (personal && (await personalOwnerDeleted(tx, d.org_id, d.workspace_id)) !== 'task') return null;
       // Asked again where the deletion happens: someone let in, or work saved, since the check above.
       if (personal && (await orgKeptByTask(tx, d.org_id))) return { byErasure: true };
       const since = personal ? await othersIn(tx, d.workspace_id) : null;

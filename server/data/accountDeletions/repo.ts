@@ -67,6 +67,9 @@ function storedIds(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
 //   kept:shared:<org> | kept:shared:ws:<workspace>  the workspace is kept because someone else is in it, or has work
 //                             or a share in it. `ws:` is a workspace with no org mapping
 //   kept:unknown:<org>        the workspace is kept because nothing shows whose it is, or the core could not say
+//   alone:<org>               beside a kept:unknown:<org>: when the erasure kept it, nobody else was in the workspace,
+//                             had work or a share in it (asked like clear:, before any of the sub's accounts was
+//                             deleted). Without it that cannot be ruled out, and an operator cannot have it deleted
 //   begun:1                   one of the sub's accounts is already deleted (a sub with several accounts whose erasure
 //                             stopped part-way): its work now names the "Deleted user" stand-in
 // While a task holds a kept: entry it is never confirmed (server/identity/accountErasure.ts).
@@ -75,7 +78,8 @@ const PID = 'pid:';
 const CLEAR = 'clear:';
 const KEPT = 'kept:';
 const BEGUN = 'begun:';
-const TAGS = [OWNED, KEY, PID, CLEAR, KEPT, BEGUN];
+const ALONE = 'alone:';
+const TAGS = [OWNED, KEY, PID, CLEAR, KEPT, BEGUN, ALONE];
 const tagged = (x: string) => TAGS.some((t) => x.startsWith(t));
 
 /** The task's stored org ids to look at (without the tagged entries). */
@@ -89,7 +93,7 @@ export interface KeptEntry {
 }
 
 /** What the task says beyond its org ids. */
-export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys: string[]; pid: string | null; clear: string[]; kept: KeptEntry[]; begun: boolean } {
+export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys: string[]; pid: string | null; clear: string[]; kept: KeptEntry[]; begun: boolean; alone: string[] } {
   const ids = storedIds(row);
   const of = (t: string) => ids.filter((x) => x.startsWith(t)).map((x) => x.slice(t.length));
   const kept: KeptEntry[] = [];
@@ -98,11 +102,12 @@ export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys
     const reason = x.slice(0, i);
     if (i > 0 && (reason === 'shared' || reason === 'unknown') && x.length > i + 1) kept.push({ reason, target: x.slice(i + 1) });
   }
-  return { keys: of(KEY), pid: of(PID)[0] ?? null, clear: of(CLEAR), kept, begun: of(BEGUN).length > 0 };
+  return { keys: of(KEY), pid: of(PID)[0] ?? null, clear: of(CLEAR), kept, begun: of(BEGUN).length > 0, alone: of(ALONE) };
 }
 
 export const keptEntry = (k: KeptEntry) => `${KEPT}${k.reason}:${k.target}`;
 export const clearEntry = (target: string) => CLEAR + target;
+export const aloneEntry = (org: string) => ALONE + org;
 export const BEGUN_ENTRY = `${BEGUN}1`;
 
 /**
@@ -273,9 +278,6 @@ export async function addToDeletionCounts(exec: Db, id: string, add: Record<stri
   await run(exec, "UPDATE core_account_deletions SET result = 'erased', counts = ? WHERE deletion_id = ? AND status = 'erased'", [JSON.stringify(counts), id]);
 }
 
-/** Is the workspace mapped to an org (of any kind)? */
-export const workspaceMapped = async (exec: Db, workspaceId: string) => !!(await first(exec, 'SELECT 1 AS x FROM org_workspaces WHERE workspace_id = ?', [workspaceId]));
-
 /**
  * Workspaces with nobody in them and no org mapping, oldest first: what a deletion made here (no task at the core)
  * leaves behind when it keeps a workspace for other people's work, and a "ws:" workspace an erasure task kept.
@@ -321,12 +323,14 @@ export const usersForSub = (exec: Db, sub: string) =>
  * an owner in the membership mirror, or it belongs to the local account that created the workspace Notivelo made for
  * this personal org (mapped_by personal_new: created by its owner). Not for a sub the erasure would leave this org
  * alone for (personalOrgsOfOthers below: the mirror names another sub as owner, or another living account created the
- * workspace): a task still waiting, for an account that was only let in, is not the owner's.
+ * workspace): a task still waiting, for an account that was only let in, is not the owner's. This is the only answer
+ * the job deletes on.
  *
- * `erased`: no such row (a confirmed or closed task forgets its sub and org ids, and the erasure purges the mirror),
- * but the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below): an
- * account.deleted for the org's owner was carried out here and kept the workspace because someone else was in it.
- * Not when a live account is still tied to an owner of the org (owner by role in the mirror, any letter case).
+ * `erased`: the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below):
+ * an account.deleted for the org's owner was carried out here and kept the workspace because someone else was in it,
+ * had a share in it or had work in it. Asked before the tasks: whatever a task says, a marked workspace is one an
+ * erasure kept for other people, and the job keeps it (their work may by now name only the "Deleted user" stand-in).
+ * Not when a live account is still tied to an owner of the org (owner by role in the mirror, any letter case): null.
  *
  * null: neither, also when nothing says who the owner is. A deleted creator (the "Deleted user" stand-in) is not
  * proof: an account deleted only here, with no account.deleted from the core, leaves the same trace, and its owner may
@@ -344,18 +348,20 @@ export async function personalOwnerDeleted(exec: Db, orgId: string, workspaceId:
   if (!ws) return null;
   const made = ws.mapped_by === 'personal_new';
   const owners = await column<string>(exec, "SELECT sub FROM core_memberships WHERE org_id = ? AND lower(org_role) = 'owner'", [orgId]);
+  if (ws.mapped_by === ERASED_MARK) {
+    if (owners.length) {
+      const ph = owners.map(() => '?').join(',');
+      if (await first(exec, `SELECT 1 AS x FROM users WHERE (external_sub IN (${ph}) OR id IN (${ph})) AND id <> 'deleted-user' LIMIT 1`, [...owners, ...owners])) return null;
+    }
+    return 'erased';
+  }
   for (const sub of await column<string>(exec, 'SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL ORDER BY deletion_id', [])) {
     // The erasure's own rule first: an org it would leave alone for this sub as someone else's is no evidence either.
     if ((await personalOrgsOfOthers(exec, sub, [orgId])).length) continue;
     if (owners.includes(sub)) return 'task';
     if (made && ws.created_by && ws.created_by !== 'deleted-user' && (await usersForSub(exec, sub)).includes(ws.created_by)) return 'task';
   }
-  if (ws.mapped_by !== ERASED_MARK) return null;
-  if (owners.length) {
-    const ph = owners.map(() => '?').join(',');
-    if (await first(exec, `SELECT 1 AS x FROM users WHERE (external_sub IN (${ph}) OR id IN (${ph})) AND id <> 'deleted-user' LIMIT 1`, [...owners, ...owners])) return null;
-  }
-  return 'erased';
+  return null;
 }
 
 /** What stored rows say about whose personal org this is (the erasure's rule, accountErasure.ts). */
@@ -536,7 +542,8 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Min
 /**
  * The account.deleted erasure, in its transaction, after the owner's own workspaces are gone: a personal org of the
  * erased owner whose workspace stays (someone else is in it) is marked. The mark names nobody, is on the mapping row
- * (which no later step of the task touches) and is what personalOwnerDeleted reads once the task has forgotten its sub.
+ * (which no later step of the task touches) and is what personalOwnerDeleted reads, also once the task has forgotten
+ * its sub. To the closed-org retention job it means "kept for other people": the job never deletes a marked workspace.
  * Never written by a deletion made only here (server/accounts.ts deleteAccount without a task).
  */
 export async function markErasedOwner(exec: Db, orgIds: string[]): Promise<number> {
@@ -546,7 +553,8 @@ export async function markErasedOwner(exec: Db, orgIds: string[]): Promise<numbe
 
 /**
  * An operator decided the org is not the erased person's: the mark comes off (nothing then says whose it was, and the
- * closed-org retention job keeps a personal org without evidence).
+ * closed-org retention job keeps a personal org without evidence: the task's sub is not its owner by any stored row
+ * once the erasure has run, since that purged the sub's mirror rows and the creator is the "Deleted user" stand-in).
  */
 export const unmarkErasedOwner = (exec: Db, orgId: string) => run(exec, `UPDATE org_workspaces SET mapped_by = NULL WHERE org_id = ? AND mapped_by = '${ERASED_MARK}'`, [orgId]);
 
