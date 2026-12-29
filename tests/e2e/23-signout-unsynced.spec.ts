@@ -67,15 +67,17 @@ test('signing out offline asks, keeps the edits, hides them from another account
   await expect(page).toHaveURL(/\/login/);
   expect(await copies(page, pageId)).toEqual([`noteapp-page-${pageId}`]);
 
-  // Bob, on the same page: neither sees nor sends them.
+  // Bob, in the same tab: neither sees nor sends them. Back online, the page loads afresh by itself (src/lib/freshPage.ts).
+  await page.evaluate(() => void ((window as unknown as { __old?: number }).__old = 1));
   await setOffline(false);
-  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __old?: number }).__old === 1).catch(() => true)).toBe(false);
   await login(page, bob);
   await openPage(page, wsId, pageId);
   await expect(firstEditor(page)).toContainText('Sent line.');
   await expect(firstEditor(page)).not.toContainText('Unsent line.');
   await clickSignOut(page);
   await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByLabel('Email')).toBeVisible(); // the page has loaded afresh
   expect(await copies(page, pageId)).toEqual([`noteapp-page-${pageId}`]);
 
   // Alice again: sent without opening the page.
@@ -132,6 +134,7 @@ test('signing out with everything sent doesn’t ask and removes the local copie
   await page.keyboard.type('All of it.'); // signed out right away: sent first, so nothing to ask
   await clickSignOut(page);
   await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
+  await expect(page.getByLabel('Email')).toBeVisible(); // the page has loaded afresh
   await expect.poll(() => copies(page, pageId)).toEqual([]);
   expect(await marked(page)).toBeNull();
   await ctx.close();
