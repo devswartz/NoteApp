@@ -160,11 +160,31 @@ export const addEntries = (exec: Db, id: string, entries: string[]) => addStored
  * gone). The erasure turning a "clear" into a "kept", and the review of kept workspaces dropping an entry.
  */
 export async function swapEntries(exec: Db, id: string, drop: string[], add: string[]): Promise<void> {
-  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
-  if (!row || row.status === 'confirmed' || row.status === 'closed') return;
-  const next = [...new Set([...storedIds(row).filter((x) => !drop.includes(x)), ...add])].sort();
-  await run(exec, 'UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = ?', [JSON.stringify(next), id, row.status]);
+  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, ...swapReadSql(id));
+  const write = row && swapWriteSql(id, row, drop, add);
+  if (write) await run(exec, ...write);
 }
+/** swapEntries' read as statement and parameters (also run as written by tests/kept-decision-race-pg.test.ts). */
+export const swapReadSql = (id: string): [string, unknown[]] => ['SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]];
+/** swapEntries' write for the row its read found; null when the task's list is gone (confirmed or closed). */
+export const swapWriteSql = (id: string, row: Pick<DeletionRow, 'org_ids' | 'status'>, drop: string[], add: string[]): [string, unknown[]] | null => {
+  if (row.status === 'confirmed' || row.status === 'closed') return null;
+  const next = [...new Set([...storedIds(row).filter((x) => !drop.includes(x)), ...add])].sort();
+  return ['UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = ?', [JSON.stringify(next), id, row.status]];
+};
+
+/**
+ * Postgres: lock a task's row until the transaction ends. The entries (org_ids) and the counts of a task are changed
+ * by reading the row, working out the new value and writing it back, and an operator can decide on two kept
+ * workspaces of one task at the same time (two requests, two replicas), as can the review of kept tasks. Without the
+ * lock the second writer would work from the row as it was before the first one's commit, and its write would put the
+ * first one's entry back (a workspace decided or deleted, listed as kept again) or lose its counts. With it the second
+ * waits and then reads the row as it is. (SQLite has one writer at a time, and takes no FOR UPDATE.) Called first in
+ * the transaction, before anything is read from the task: identity/accountErasure.ts lockTask.
+ */
+export const lockDeletion = (exec: Db, id: string) => first<{ deletion_id: string }>(exec, ...lockDeletionSql(id));
+/** lockDeletion as statement and parameters (also run as written by tests/kept-decision-race-pg.test.ts). */
+export const lockDeletionSql = (id: string): [string, unknown[]] => ['SELECT deletion_id FROM core_account_deletions WHERE deletion_id = ? FOR UPDATE', [id]];
 
 /**
  * Record personal orgs as the sub's own on an open task, before its accounts are deleted. personalOrgsOwnedBy reads

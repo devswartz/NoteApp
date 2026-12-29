@@ -46,6 +46,7 @@
 //
 // CORE_ACCOUNT_ERASURE=off holds every task open (received and polled tasks are still recorded) until it is unset.
 import { now } from '../db.ts';
+import { DB_DRIVER } from '../config.ts';
 import { withSystemScope } from '../data/db.ts';
 import * as repo from '../data/accountDeletions/repo.ts';
 import { inTx } from '../platform/db/index.ts';
@@ -516,6 +517,11 @@ async function eraseOnce(id: string, sub: string): Promise<void> {
  * each task is read again right before it is looked at, and the write of the far-future time asks for a kept: entry
  * in its own statement (repo.keepUnconfirmed): it never lands on a task that is due for its confirm.
  */
+/** The task's row is this transaction's until it ends (Postgres; repo.lockDeletion says why). First in the transaction. */
+const lockTask = async (tx: Parameters<typeof repo.lockDeletion>[0], deletionId: string) => {
+  if (DB_DRIVER === 'postgres') await repo.lockDeletion(tx, deletionId);
+};
+
 async function reviewKept(): Promise<boolean> {
   let freed = false;
   for (const listed of await withSystemScope(SCOPE, (db) => repo.keptDeletions(db))) {
@@ -526,7 +532,11 @@ async function reviewKept(): Promise<boolean> {
       if (!kept.length) return; // decided meanwhile: due for its confirm
       const gone: repo.KeptEntry[] = [];
       for (const k of kept) if (!(await repo.keptTargetExists(db, k.target))) gone.push(k);
-      if (gone.length) await repo.swapEntries(db, row.deletion_id, gone.map(repo.keptEntry), []);
+      if (gone.length)
+        await inTx(db, async (tx) => {
+          await lockTask(tx, row.deletion_id); // an operator's decision on another entry is not written over
+          await repo.swapEntries(tx, row.deletion_id, gone.map(repo.keptEntry), []);
+        });
       if (gone.length === kept.length) {
         await repo.freeToConfirm(db, row.deletion_id);
         log.info('core account deletion: no workspace kept any more, confirming', { deletionId: row.deletion_id });
@@ -870,6 +880,7 @@ export async function decideKept(deletionId: string, target: string, decision: '
   if (decision === 'not_theirs') {
     const out = await withSystemScope(SCOPE, (db) =>
       inTx(db, async (tx) => {
+        await lockTask(tx, deletionId);
         const { row, entries } = await find(tx);
         if (ws || entries.some((k) => k.reason !== 'unknown') || repo.ownedOrgIdsOf(row).includes(target))
           throw new KeptRefused('shown_owned', "The task shows this workspace as the erased person's own, so it cannot be decided as not theirs; it stays kept");
@@ -913,6 +924,7 @@ export async function decideKept(deletionId: string, target: string, decision: '
   await erasureHooks.beforeKeptDelete?.();
   const out = await withSystemScope(SCOPE, (db) =>
     inTx(db, async (tx) => {
+      await lockTask(tx, deletionId); // two decisions on one task: the second waits, then reads the task as it is
       const again = await find(tx);
       // The same entry and workspace as asked about: still unknown and alone, still this org's personal workspace.
       if (again.entries.some((k) => k.reason !== 'unknown') || !repo.taskFacts(again.row).alone.includes(target))

@@ -361,6 +361,13 @@ the operator typed: the log has them as typed only when they named a task or an 
 
 With no entry left the task confirms on the next run, at once.
 
+**Two decisions on one task at once.** A task's entries are one list in one row, changed by reading it and writing
+the new list back. On Postgres the transaction of a decision (both kinds) first locks the task's row
+(`SELECT ... FOR UPDATE`, `repo.lockDeletion`), and so does the review of kept tasks when it drops an entry whose
+workspace is gone. A second decision on another workspace of the same task (another request, another replica) waits
+for the first and then reads the task as it is: no entry comes back and no counts are lost. SQLite has one writer
+at a time and takes no lock. `tests/kept-decision-race-pg.test.ts` runs it on separate sessions.
+
 Which decision is open, by what the task recorded (`decisions` in the list; `decisionsFor`):
 
 | entry | shown as the person's own | alone at the erasure | `delete` | `not_theirs` |
