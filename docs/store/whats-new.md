@@ -14,6 +14,21 @@ Only a manual **Store submit** run (an older tag) falls back, when a section is 
 
 Newest version first.
 
+## v1.5.126
+
+- New here? The first screen now has a clear Create account button next to Sign in.
+- Delete account now opens your Notivelo account page, where the whole account is deleted. You have 30 days to change your mind.
+- Updated Terms and Privacy Policy.
+- Find text in a page.
+- iPhone: favourites on the Notes screen, and tapping a notebook or section shows its contents, with a Continue row back to your last page.
+- Back and Forward through the places you visited.
+- Drag notebooks to reorder them, give a workspace its own icon and colour, and move several selected pages at once.
+- Ask for access to a notebook you can't open yet.
+- Locked pages lock again after 5 minutes without activity.
+- Changes made offline are kept, and signing out asks first if some are not sent yet.
+- Changing several tasks at once is a single Undo step.
+- Other fixes and polish since 1.5.102.
+
 ## v1.5.117
 
 - Fixed: Notivelo could seem not to open on Windows when it was already running in the tray. Opening it again now brings its window back.

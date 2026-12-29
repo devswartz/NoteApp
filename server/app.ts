@@ -7,7 +7,8 @@
 //   /oauth/*      OAuth authorization server for AI connectors (server/oauth/routes.ts); open in every AUTH_MODE with MCP_AS=own
 //   /auth/callback  the Universal Core's redirect after a web sign-in (server/identity/routes.ts); OIDC only
 //   /mcp          the AI connector: a remote MCP server (server/mcp/)
-//   everything else: the web app (dist/), with index.html as the SPA fallback
+//   everything else: the web app (dist/), with index.html as the SPA fallback (/privacy, /terms and /support carry
+//                    their text in that HTML: server/legalPages.ts)
 // server/index.ts starts it; tests start it on a random port.
 import express from 'express';
 import http from 'node:http';
@@ -33,6 +34,7 @@ import { mcpRoutes } from './mcp/index.ts';
 import { publicPageRoutes } from './publicPage.ts';
 import { oidcCallbackRoutes } from './identity/routes.ts';
 import { refuseSuiteInternal } from './internalPaths.ts';
+import { buildLegalPages, serveLegalPages } from './legalPages.ts';
 
 /**
  * Page loads that get index.html. /x/<app>/* belongs to the per-app backends (the tunnel routes it by path;
@@ -40,7 +42,8 @@ import { refuseSuiteInternal } from './internalPaths.ts';
  */
 export const SPA_FALLBACK = /^(?!\/api\/|\/uploads\/|\/collab\/|\/s\/|\/mcp(\/|$)|\/x(\/|$)).*/;
 
-export function createServer(opts: { serveWeb?: boolean } = {}) {
+/** `dist` (the built web app) and `legalDir` (legal/*.md) default to the folders beside the working directory; tests pass their own. */
+export function createServer(opts: { serveWeb?: boolean; dist?: string; legalDir?: string } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback'); // behind the Cloudflare tunnel / reverse proxy
@@ -72,7 +75,7 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
   app.use('/s', requestLog, publicPageRoutes); // share links: the read-only page for anyone with the link (server/publicPage.ts)
 
   // In production the server also serves the built web app.
-  const dist = path.resolve('dist');
+  const dist = path.resolve(opts.dist ?? 'dist');
   if (opts.serveWeb !== false && fs.existsSync(dist)) {
     // Hashed assets can be cached forever; index.html and sw.js must revalidate.
     app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true }));
@@ -80,7 +83,10 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
     // misleading error (Sheets showed "the file could not be read" when its import worker was missing).
     app.use('/assets', (_req, res) => res.status(404).type('text/plain').send('Not found'));
     app.use(express.static(dist, { index: false, maxAge: 0 }));
-    app.get(SPA_FALLBACK, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+    // /privacy, /terms, /support: index.html with the legal text already in it, readable without JavaScript (server/legalPages.ts).
+    app.use(serveLegalPages(buildLegalPages(dist, path.resolve(opts.legalDir ?? 'legal'))));
+    // `root`: only the name is checked for dot files, so the app is also served from a folder such as ~/.local/….
+    app.get(SPA_FALLBACK, (_req, res) => res.sendFile('index.html', { root: dist }));
   }
 
   const server = http.createServer(app);

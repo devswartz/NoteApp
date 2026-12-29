@@ -1,20 +1,24 @@
 // Public /privacy, /terms and /support pages. The text lives in legal/*.md (plain Markdown the
 // owner edits); it is bundled at build time. Works signed out and inside the desktop
 // and mobile shells (in-app routes; the contact email opens via the external-link handler).
+// On the web the server already sends the same text in the page (server/legalPages.ts), so it can be read
+// without JavaScript; this page then draws the same markup over it.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import privacyMd from '../../legal/privacy.md?raw';
 import termsMd from '../../legal/terms.md?raw';
 import supportMd from '../../legal/support.md?raw';
 
-const DOCS = { privacy: { md: privacyMd, title: 'Privacy Policy' }, terms: { md: termsMd, title: 'Terms of Service' }, support: { md: supportMd, title: 'Support' } };
 import { APP_NAME } from '../../shared/config.ts';
 import { get } from '../api.ts';
 import { Markdown } from '../lib/markdown.tsx';
+import { LEGAL_DEFAULT_CONTACT_EMAIL, LEGAL_DEFAULT_OPERATOR_NAME, LEGAL_DOCS, type LegalDoc } from '../../shared/legalMarkdown.ts';
 
-export const LEGAL_DEFAULTS = { CONTACT_EMAIL: 'support@notiveloapp.com', OPERATOR_NAME: 'Notivelo', APP_NAME };
+const MD: Record<LegalDoc, string> = { privacy: privacyMd, terms: termsMd, support: supportMd };
 
-export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
+export const LEGAL_DEFAULTS = { CONTACT_EMAIL: LEGAL_DEFAULT_CONTACT_EMAIL, OPERATOR_NAME: LEGAL_DEFAULT_OPERATOR_NAME, APP_NAME };
+
+export function LegalPage({ doc }: { doc: LegalDoc }) {
   const [values, setValues] = useState<Record<string, string>>(LEGAL_DEFAULTS);
   useEffect(() => {
     // The server may override the defaults with LEGAL_CONTACT_EMAIL / LEGAL_OPERATOR_NAME.
@@ -30,7 +34,7 @@ export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
   }, []);
   useEffect(() => {
     const prev = document.title;
-    document.title = `${DOCS[doc].title} · ${APP_NAME}`;
+    document.title = `${LEGAL_DOCS[doc].title} · ${APP_NAME}`;
     return () => void (document.title = prev);
   }, [doc]);
   return (
@@ -40,7 +44,7 @@ export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
           ← Back to {APP_NAME}
         </Link>
         <Markdown
-          source={DOCS[doc].md}
+          source={MD[doc]}
           values={values}
           link={(href, children, key) =>
             href.startsWith('/') ? (
