@@ -36,6 +36,18 @@ test('the published texts carry their date and no draft marker', () => {
   assert.match(privacy, /signed out everywhere, within about 15 minutes/);
 });
 
+// "Files left stored before [release date] …" (legal/privacy.md): the date is the day the release with
+// files.from_workspace_id (migration 049) goes live, which isn't known when the text is written. The placeholder may
+// sit on main between releases, never in one: a release changes the version in package.json inside the pull request
+// that ships it (scripts/release-prep.mjs), and from then on this test fails until the date is written in. When the
+// date is in, delete this test. (An unrelated release merged before this text is: set LAST_RELEASED to it.)
+test('the Privacy Policy’s [release date] placeholder is filled in by the release that ships it', () => {
+  const LAST_RELEASED = '1.5.126';
+  const pending = /\[release date\]/i.test(fs.readFileSync('legal/privacy.md', 'utf8'));
+  const version = (JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string }).version;
+  assert.ok(!pending || version === LAST_RELEASED, `legal/privacy.md still says [release date], and package.json is at ${version}: write the date this release goes live`);
+});
+
 // The store listings and the apps link to <web app>/privacy and <web app>/terms (docs/MOBILE.md): the addresses
 // must stay, and must open without signing in.
 test('/privacy and /terms are routes of the web app that need no sign-in', () => {

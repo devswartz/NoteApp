@@ -366,6 +366,10 @@ Could remove a file that is still wanted:
 - A file URL typed as plain text in an **older saved version** of another page, split over several edits: the version
   is searched as bytes and a split id is not found. Current content is safe (`pages.text`); pictures and attachments
   are attribute values and are never split.
+- A template's own copy of a file (`files.template_id`) goes with its template, and with its workspace, without the
+  search. Using a template gives the page copies of its own (new ids), so pages made from it keep their pictures
+  (test in `tests/templates.test.ts`, "a page made from a template keeps its picture …"). Only a link to the
+  template's own copy that somebody put on a page by hand is broken. Decided to leave as is (2026-12-28).
 - When row-level security is switched on for Postgres, this search must run with a system scope, or it would not see
   other workspaces. The code carries a note.
 - More than one server process on one database: the room check sees only this process's rooms. Today each environment
