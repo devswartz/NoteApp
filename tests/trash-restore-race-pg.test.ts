@@ -300,6 +300,87 @@ test('Postgres: a page restore that arrives after the section purge locked its p
   assertGone(f.other, 'the page trashed with the section');
 });
 
+// ── Delete forever a notebook, with a page in it that has its own Trash entry ──
+//
+// A page trashed on its own, in a notebook trashed later, cannot be restored (409) but can be deleted for good on its
+// own. Both purges want the page and the task that went to the Trash with it. The notebook purge locks its sections,
+// then its pages, before it touches a task, so both take the page first: one waits for the other, neither is stopped
+// by a deadlock ("database is locked" would fail assertWon here).
+
+/** The notebook purge has locked the pages in the notebook; no task or file is touched yet. */
+const lockedPagesOfNotebook = isSql('UPDATE pages SET deleted_at = deleted_at WHERE section_id IN (SELECT id FROM sections WHERE notebook_id');
+
+async function notebookWithOwnPage(s: Space) {
+  const nb = await ok<{ id: string; sectionId: string }>('POST', `/workspaces/${s.ws}/notebooks`, { name: 'Going' });
+  const own = await page(s, nb.sectionId); // its own Trash entry
+  const other = await page(s, nb.sectionId); // goes with the notebook
+  await ok('DELETE', `/pages/${own.id}`);
+  await ok('DELETE', `/notebooks/${nb.id}`);
+  return { nb: nb.id, own, other };
+}
+function assertNotebookGone(f: Awaited<ReturnType<typeof notebookWithOwnPage>>, what: string) {
+  assert.ok(!exists('notebooks', f.nb), `${what}: the notebook is gone`);
+  assertGone(f.own, `${what}: the page with its own entry`);
+  assertGone(f.other, `${what}: the page trashed with the notebook`);
+}
+
+test('Postgres: a page purge that holds its page while the notebook purge wants it: the notebook purge waits, both succeed, no deadlock', { skip }, async () => {
+  const s = await space();
+  const f = await notebookWithOwnPage(s);
+  const pause = pauseAfter(claims('pages')); // the page purge has its page; its task is not touched yet
+  const pagePurge = start(B.run(core.purgeItem('page', f.own.id, me()), pause.hooks));
+  await pause.reached;
+  const nbPurge = start(A.run(core.purgeItem('notebook', f.nb, me())));
+  await untilWaitingForLock(monitor, A.pid, 'the notebook purge');
+  // It waits for the page before it has touched a task: the page's task is not locked, so the page purge can go on.
+  assert.ok(exists('tasks', f.own.task), 'nothing is decided while both are open');
+  pause.open();
+  assertWon(await pagePurge, 'Delete forever (page)');
+  assertWon(await nbPurge, 'Delete forever (notebook)');
+  assertNotebookGone(f, 'page purge first');
+});
+
+test('Postgres: a page purge that arrives after the notebook purge locked its pages waits, then answers 404; all went with the notebook', { skip }, async () => {
+  const s = await space();
+  const f = await notebookWithOwnPage(s);
+  const pause = pauseAfter(lockedPagesOfNotebook);
+  const nbPurge = start(A.run(core.purgeItem('notebook', f.nb, me()), pause.hooks));
+  await pause.reached;
+  const pagePurge = start(B.run(core.purgeItem('page', f.own.id, me())));
+  await untilWaitingForLock(monitor, B.pid, 'the page purge');
+  pause.open();
+  assertWon(await nbPurge, 'Delete forever (notebook)');
+  assertLost(await pagePurge, 'Delete forever (page)');
+  assertNotebookGone(f, 'notebook purge first');
+});
+
+test('Postgres: a page purged after the notebook purge began, before its pages were locked: both succeed', { skip }, async () => {
+  const s = await space();
+  const f = await notebookWithOwnPage(s);
+  const pause = pauseAfter(claims('notebooks'));
+  const nbPurge = start(A.run(core.purgeItem('notebook', f.nb, me()), pause.hooks));
+  await pause.reached;
+  await B.run(core.purgeItem('page', f.own.id, me())); // does not wait: the notebook purge holds the notebook only
+  assertGone(f.own, 'purged on its own');
+  pause.open();
+  assertWon(await nbPurge, 'Delete forever (notebook)');
+  assertNotebookGone(f, 'page purged in between');
+});
+
+test('Postgres: a notebook purge and the purge of a page inside it started together, ten times: never a deadlock, everything goes', { skip }, async () => {
+  const s = await space();
+  for (let i = 0; i < 10; i++) {
+    const f = await notebookWithOwnPage(s);
+    const runNb = () => start(A.run(core.purgeItem('notebook', f.nb, me())));
+    const runPage = () => start(B.run(core.purgeItem('page', f.own.id, me())));
+    const both = i % 2 ? [runPage(), runNb()].reverse() : [runNb(), runPage()];
+    const [nbPurge, pagePurge] = [await both[0], await both[1]];
+    assertWon(nbPurge, `round ${i}: Delete forever (notebook)`);
+    if (pagePurge.status === 'rejected') assertLost(pagePurge, `round ${i}: Delete forever (page)`); // the notebook took it first
+    assertNotebookGone(f, `round ${i}`);
+  }
+});
+
 // ── A task ──
 
 test('Postgres: restoring a task while its Delete forever is inside its transaction waits, then answers 404', { skip }, async () => {

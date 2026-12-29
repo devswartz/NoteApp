@@ -401,27 +401,30 @@ export function* restoreItem(kind: TrashKind, id: string, userId: string, opts: 
 export function* purgeItem(kind: TrashKind, id: string, userId: string | null): Q<void> {
   const root = userId ? yield* mustActOn(kind, id, userId) : yield* rootOf(kind, id);
   if (!root) return;
-  const done = yield* purgeRoot(root, purgeDeletesFiles() ? 'now' : 'keep');
+  const done = yield* purgeRoot(root, purgeDeletesFiles() ? 'later' : 'keep');
   if (!done) {
     if (userId) throw new HttpError(404, NOT_IN_TRASH);
     return;
   }
-  filesDone('delete-forever', done.files, { kind: root.kind, pages: done.pages.length });
+  // After the entry's transaction, in one of its own: the search for other uses can take up to its time limit, and
+  // the entry's row locks must not be held that long (another server process waiting for them stands still).
+  filesDone('delete-forever', yield* purgeFilesOf([done]), { kind: root.kind, pages: done.pages.length });
 }
 
 /**
  * What a purge does with the files of the pages it deletes:
  *   keep:  nothing (the kill switch, and the daily job unless its own setting is on);
- *   now:   decides and deletes the file rows in the same transaction as the pages ("Delete forever");
- *   later: only collects the candidates; the caller decides once for all its entries (purgeFilesOf).
+ *   later: collects the candidates inside the entry's transaction, after the claim; the caller decides afterwards, in
+ *          a transaction of its own, once for all its entries (purgeFilesOf). The search for other uses is never
+ *          inside the transaction that holds an entry's locks. Stopped in between (a crash), the files stay stored,
+ *          private to the uploader, as with 'keep': nothing is lost.
  */
-type FilesMode = 'keep' | 'now' | 'later';
+type FilesMode = 'keep' | 'later';
 
 interface Purged {
   pages: string[];
-  /** Files that may go, read before the delete (mode 'later' only: 'now' has decided them already). */
+  /** Files that may go, read before the delete, after the claim. */
   candidates: string[];
-  files: FilePurge;
 }
 
 /** Log line (counts only) and, when file rows went, the storage sweep that removes the objects: after the commit. */
@@ -433,7 +436,7 @@ function filesDone(trigger: 'delete-forever' | 'empty-trash' | 'trash-expiry', f
   if (files.removed) void sweepSoon();
 }
 
-/** Mode 'later': one decision for everything a run deleted, after the last entry went. */
+/** One decision for everything a run deleted, after the last entry went. */
 function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
   const candidates = [...new Set(done.flatMap((d) => d.candidates))];
   if (!candidates.length) return NO_FILES;
@@ -446,7 +449,11 @@ function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
  *
  * `root` was read before this transaction, so nothing in it is trusted for the decision; and what goes with the entry
  * is read inside the transaction, after its rows are locked, never before:
- *  - a notebook: nothing in it can be restored while the notebook is in the Trash (409), so the claim covers it all;
+ *  - a notebook: nothing in it can be restored while the notebook is in the Trash (409), so the claim covers a
+ *    restore. A page or section inside with its own, earlier entry can still be DELETED on its own, so the notebook's
+ *    sections, then its pages, are locked before any task or file is touched: every purge takes its locks top-down
+ *    (notebook, sections, pages) and containers before tasks, and two purges of nested entries wait for one another
+ *    instead of deadlocking;
  *  - a section: a page or subsection inside with its own, earlier Trash entry can be restored on its own. That moves
  *    it out (the page to a live section, the subsection to the top of its notebook). So the subtree's sections are
  *    locked and read again, then the pages in them are locked and read: a restore that got there first has moved its
@@ -459,19 +466,26 @@ function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
  */
 function* purgeRoot(root: Root, filesMode: FilesMode): Q<Purged | null> {
   // A task deleted on its own: its files stay (they belong to a page or to nobody).
-  if (root.kind === 'task') return (yield* purgeTask(root.id, null)) ? { pages: [], candidates: [], files: NO_FILES } : null;
+  if (root.kind === 'task') return (yield* purgeTask(root.id, null)) ? { pages: [], candidates: [] } : null;
   const kind = root.kind;
   let allPages: string[] = [];
   let standalone: string[] = [];
   const affected: string[] = [];
   let candidates: string[] = [];
-  let files = NO_FILES;
   const purged = yield* tx(function* () {
     if (!(yield* claimEntry(kind, root.id))) return false;
     const pageIds = ((yield* all('SELECT id FROM pages WHERE trash_id = ?', [root.id])) as { id: string }[]).map((r) => r.id);
     // A section or page trashed on its own earlier, inside a notebook trashed later, goes with the notebook (it cascades).
     let inside = pageIds;
     if (kind === 'notebook') {
+      // Lock what is in the notebook before any of its tasks or files is touched: its sections, then its pages. Every
+      // purge then takes its locks top-down (notebook, sections, pages) and containers before tasks. Without this the
+      // notebook purge held task rows and reached the pages only through the cascade of its last DELETE, while the purge
+      // of a page with its own Trash entry inside the notebook held that page and wanted the same task rows: a deadlock
+      // (an error and a stopped run on Postgres, never lost data). A page or section purged on its own while this
+      // waited is gone when the lists below are read.
+      yield* run('UPDATE sections SET deleted_at = deleted_at WHERE notebook_id = ?', [root.id]);
+      yield* run('UPDATE pages SET deleted_at = deleted_at WHERE section_id IN (SELECT id FROM sections WHERE notebook_id = ?)', [root.id]);
       inside = ((yield* all('SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ?', [root.id])) as { id: string }[]).map((r) => r.id);
     } else if (kind === 'section') {
       const before = yield* sectionSubtreeAll(root.id);
@@ -495,8 +509,6 @@ function* purgeRoot(root: Root, filesMode: FilesMode): Q<Purged | null> {
     // The claim holds the row, so this finds it. Should it ever not, nothing above may stay: the throw rolls it back.
     const gone = yield* run(`DELETE FROM ${TABLE[kind]} WHERE id = ? AND trash_id = id AND deleted_at IS NOT NULL`, [root.id]);
     if (!gone) throw new Error(`trash purge: the ${kind} left the Trash inside its own transaction`);
-    // Same transaction as the delete: a crash leaves either both or neither.
-    if (filesMode === 'now') files = yield* deleteUnreferenced(candidates, new Set(allPages), now());
     return true;
   });
   if (!purged) return null;
@@ -507,7 +519,7 @@ function* purgeRoot(root: Root, filesMode: FilesMode): Q<Purged | null> {
   }
   accessChanged();
   publish({ type: 'tree', workspaceId: root.workspaceId });
-  return { pages: allPages, candidates: filesMode === 'later' ? candidates : [], files };
+  return { pages: allPages, candidates };
 }
 
 /** A section and everything nested under it, trashed or not. */
