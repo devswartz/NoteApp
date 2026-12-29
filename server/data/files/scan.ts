@@ -194,8 +194,29 @@ export function placeSql(p: Place, filter: boolean, dialect: Dialect = DB_DRIVER
   };
 }
 
-/** For tests: an extra condition on every scan statement of a table (to make one slow), and a count of statements. */
-export const scanHooks: { where: ((table: string) => string | null) | null; statements: number; rows: number; bytes: number } = { where: null, statements: 0, rows: 0, bytes: 0 };
+/**
+ * For tests and measurements: `where` adds a condition to every scan statement of a table (to make one slow),
+ * `before` is called before each statement; the rest counts statements, rows and document bytes that travelled, and
+ * keeps the largest single read of documents (bytes) and the longest single statement (ms).
+ */
+export const scanHooks: { where: ((table: string) => string | null) | null; before: ((table: string) => void) | null; statements: number; rows: number; bytes: number; largestRead: number; longestMs: number } = {
+  where: null,
+  before: null,
+  statements: 0,
+  rows: 0,
+  bytes: 0,
+  largestRead: 0,
+  longestMs: 0,
+};
+function* timed<T>(table: string, b: Budget, q: () => Q<T>): Q<T> {
+  scanHooks.before?.(table);
+  yield* tick(b);
+  scanHooks.statements++;
+  const t = performance.now();
+  const r = yield* q();
+  scanHooks.longestMs = Math.max(scanHooks.longestMs, performance.now() - t);
+  return r;
+}
 
 type Row = Record<string, unknown>;
 
@@ -218,17 +239,15 @@ export function* scan(p: Place, ids: (() => string[]) | null, b: Budget, see: (r
     const want = filter ? ids!() : null;
     if (want && !want.length) return;
     const list = want ? JSON.stringify(want) : null;
-    yield* tick(b);
-    scanHooks.statements++;
     if (!p.docs) {
-      const rows: Row[] = yield* all<Row>(sql.rows(!after), params(list));
+      const rows: Row[] = yield* timed(p.table, b, () => all<Row>(sql.rows(!after), params(list)));
       scanHooks.rows += rows.length;
       if (rows.length && see(rows)) return;
       if (rows.length < searchTuning.textRows) return;
       after = p.key.map((k) => rows[rows.length - 1][k]);
       continue;
     }
-    const keys: Row[] = yield* all<Row>(sql.keys(!after), params(list));
+    const keys: Row[] = yield* timed(p.table, b, () => all<Row>(sql.keys(!after), params(list)));
     // The documents, in groups limited by bytes and rows; a document larger than the limit travels alone.
     const maxRows = filter ? searchTuning.filterDocRows : searchTuning.docRows;
     let at = 0;
@@ -241,11 +260,10 @@ export function* scan(p: Place, ids: (() => string[]) | null, b: Budget, see: (r
         group.push(keys[at][p.key[0]]);
         at++;
       }
-      yield* tick(b);
-      scanHooks.statements++;
-      const rows: Row[] = yield* all<Row>(sql.fetch, { keys: JSON.stringify(group) });
+      const rows: Row[] = yield* timed(p.table, b, () => all<Row>(sql.fetch, { keys: JSON.stringify(group) }));
       scanHooks.rows += rows.length;
       scanHooks.bytes += bytes;
+      scanHooks.largestRead = Math.max(scanHooks.largestRead, bytes);
       if (rows.length && see(rows)) return;
       after = [group[group.length - 1]];
       // An id was found: ask the database again from here, without it, so rows that only repeat it stay there.

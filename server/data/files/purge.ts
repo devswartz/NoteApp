@@ -11,7 +11,7 @@
 // switched on (server/platform/db/scope.ts), run this part in a system scope, or it will delete files other
 // workspaces still use.
 import { gunzipSync } from 'node:zlib';
-import { all, column, first, run, tx, type Q } from '../../platform/db/dual.ts';
+import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
 import { liveDocStates, openPageIds } from '../../collab.ts';
 import { log } from '../../log.ts';
 import { SearchTimeout, inList, isTimeout, limited, newBudget, parts, routeFor, scan, searchBudgetMs, searchRoute, spend, type Budget, type Place } from './scan.ts';
@@ -265,12 +265,26 @@ export function* purgeCandidates(pageIds: string[], trashId: string, budget: Bud
 /** A file id as the search finds it: 32 lower-case hex characters (eachFileId). Anything else is never found. */
 const FILE_ID = /^[0-9a-f]{32}$/;
 
-/** Hands the content of rows to `see`, unpacking gzipped columns (one that can't be unpacked throws: the files are kept). */
-function seeRows(p: Place, rows: Record<string, unknown>[], see: (v: unknown) => void): boolean {
+/**
+ * Hands the content of rows to `see`, unpacking gzipped columns. One that can't be unpacked throws (in the search:
+ * the files are kept), unless `damaged` is given: then the row's id is noted there and the row is skipped.
+ */
+function seeRows(p: Place, rows: Record<string, unknown>[], see: (v: unknown) => void, damaged?: unknown[]): boolean {
   for (const r of rows) {
     for (const c of p.text) see(r[c]);
     for (const c of p.blob) see(r[c]);
-    for (const c of p.packed ?? []) if (r[c]) see(gunzipSync(r[c] as Uint8Array));
+    for (const c of p.packed ?? []) {
+      if (!r[c]) continue;
+      let plain: Uint8Array;
+      try {
+        plain = gunzipSync(r[c] as Uint8Array);
+      } catch (e) {
+        if (!damaged) throw e;
+        damaged.push(r[p.key[0]]);
+        continue;
+      }
+      see(plain);
+    }
   }
   return false;
 }
@@ -355,12 +369,20 @@ export function* namedByWorkspaces(workspaceIds: string[], budget: Budget = newB
     ['flow_revisions', inGraph],
   ];
   const ws = JSON.stringify(workspaceIds);
+  // A flow history entry that can't be unpacked is skipped (not as in the search, where it keeps the files): this
+  // runs inside the deletion of the workspace, which a damaged entry must not stop. Skipping can only keep a file:
+  // one that only this entry names is not collected and stays.
+  const damaged: unknown[] = [];
   yield* collect(detached, out, budget, { workspaces: workspaceIds.length }, function* (ids) {
     for (const [table, sql] of where) {
       const p: Place = { ...placeOf(table), scope: { sql, params: { ws } } };
-      yield* scan(p, ids, budget, (rows) => seeRows(p, rows, see));
+      yield* scan(p, ids, budget, (rows) => seeRows(p, rows, see, damaged));
     }
   });
+  for (const entry of damaged) {
+    const workspace = yield* value<string>('SELECT g.workspace_id FROM flow_revisions r JOIN flow_graphs g ON g.id = r.graph_id WHERE r.id = ?', [entry]);
+    log.warn('workspace files: a flow history entry could not be unpacked, skipped', { entry, workspace });
+  }
   return [...out];
 }
 
@@ -443,7 +465,9 @@ export type DecideWhy = 'trash' | 'expiry' | 'deletion';
  * that Delete forever or a workspace deletion already owes a decision keeps that reason.
  */
 export function* markToDecide(ids: string[], at: string, why: DecideWhy): Q<void> {
-  for (const part of chunks(ids, 200))
+  // In id order, as everywhere file rows are written one after another: two server processes then meet on the first
+  // row they share instead of holding one each. (Rows inside one statement are taken in the database's own order.)
+  for (const part of chunks([...ids].sort(), 200))
     yield* run(`UPDATE files SET decide_after = ?, decide_why = ? WHERE id IN (${marks(part.length)})${why === 'expiry' ? ' AND decide_after IS NULL' : ''}`, [at, why, ...part]);
 }
 
@@ -460,6 +484,8 @@ export interface DecidedAgain {
   /** Marks taken off without a decision: the file has a page or a template again, is a pre-042 disk file, or came from the 60-day removal while that setting is off. */
   released: number;
   searchFailed: boolean;
+  /** The search failed because it ran out of time (the job then waits longer before it tries again: decide.ts). */
+  timedOut?: boolean;
 }
 const NOTHING_DECIDED: DecidedAgain = { due: 0, removed: 0, kept: 0, released: 0, searchFailed: false };
 
@@ -485,6 +511,7 @@ export function* decideAgain(at: Date = new Date(), graceMs: number = decideGrac
   let removed = 0;
   let kept = 0;
   let searchFailed = false;
+  let timedOut = false;
   try {
     [removed, kept] = yield* tx(function* () {
       const open = new Set<string>();
@@ -507,6 +534,7 @@ export function* decideAgain(at: Date = new Date(), graceMs: number = decideGrac
     });
   } catch (e) {
     searchFailed = true;
+    timedOut = isTimeout(e);
     const oldest = yield* first<{ at: string | null; n: number }>('SELECT MIN(decide_after) AS at, COUNT(*) AS n FROM files WHERE decide_after IS NOT NULL');
     const waiting = oldest?.at ? at.getTime() - Date.parse(oldest.at) : 0;
     const fields = { due: due.length, waiting: Number(oldest?.n ?? 0), oldestHours: Math.floor(waiting / 3600_000), reason: isTimeout(e) ? 'timeout' : 'error', error: e instanceof Error ? e.name : 'unknown' };
@@ -514,7 +542,7 @@ export function* decideAgain(at: Date = new Date(), graceMs: number = decideGrac
     if (waiting >= DECIDE_OVERDUE_MS) log.error('files: kept files could not be decided for 24 hours', fields);
     else log.warn('files: file search failed, decision left for the next run', fields);
   }
-  return { due: due.length, removed, kept, released, searchFailed };
+  return { due: due.length, removed, kept, released, searchFailed, timedOut };
 }
 
 /** One log line per run that did something: counts only. */
@@ -664,8 +692,9 @@ export const addFilePurge = (a: FilePurge, b: FilePurge): FilePurge => ({
  * the files are kept and the page deletion stands. Kept files get the `detached_at` mark. The `decide_after` mark
  * (markToDecide) is cleared when the search answered and stays when it failed.
  */
-export function* deleteUnreferenced(candidates: string[], purgedPages: ReadonlySet<string>, at: string, budget: Budget = newBudget()): Q<FilePurge> {
-  if (!candidates.length) return NO_FILES;
+export function* deleteUnreferenced(unsorted: string[], purgedPages: ReadonlySet<string>, at: string, budget: Budget = newBudget()): Q<FilePurge> {
+  if (!unsorted.length) return NO_FILES;
+  const candidates = [...unsorted].sort(); // file rows in id order (see markToDecide)
   let removed = 0;
   let searchFailed = false;
   try {
@@ -677,7 +706,7 @@ export function* deleteUnreferenced(candidates: string[], purgedPages: ReadonlyS
       if (!open.size) return 0;
       const used = yield* searchReferences(open, purgedPages, budget);
       let n = 0;
-      for (const id of open) if (!used.has(id)) n += yield* run(`DELETE FROM files WHERE id = ? AND page_id IS NULL AND ${OWN_FILE}`, [id]);
+      for (const id of [...open].sort()) if (!used.has(id)) n += yield* run(`DELETE FROM files WHERE id = ? AND page_id IS NULL AND ${OWN_FILE}`, [id]);
       return n;
     });
   } catch (e) {

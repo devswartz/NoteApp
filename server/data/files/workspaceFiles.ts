@@ -99,7 +99,8 @@ export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: strin
     log.warn(`${what}: file search failed, files kept`, { candidates: files.length, error: isTimeout(e) ? 'timeout' : e instanceof Error ? e.name : 'unknown' });
   }
   const at = new Date().toISOString();
-  for (const f of files) {
+  // In id order, as everywhere file rows are written one after another (purge.ts markToDecide).
+  for (const f of [...files].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     if (used && !used.has(f.id)) {
       // Only while it has no page: one attached to a page meanwhile is that page's now and stays.
       if (await run(tx, 'DELETE FROM files WHERE id = ? AND page_id IS NULL', [f.id])) out.removed.push(f);
