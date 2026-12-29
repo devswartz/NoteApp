@@ -990,14 +990,16 @@ test('annotations: the gateway’s overrides win over the app’s hints (snapsho
   const flagged = ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'];
   for (const n of flagged) assert.deepEqual(A.ANNOTATION_OVERRIDES[n], { destructiveHint: true, idempotentHint: false }, n);
 
-  // The checked-in snapshots already carry the overrides, and every override names a real write tool.
+  // The checked-in snapshots are Suite's published tools.json (Suite's own hints, bytes unchanged): every override
+  // names a real write tool in them, and the override is what gets listed.
   const snap = new Map<string, Listed>();
   for (const id of ['docs', 'sheets', 'slides', 'files']) for (const t of SN.appSnapshot(id)!.tools) snap.set(t.name, t as Listed);
   for (const [n, o] of Object.entries(A.ANNOTATION_OVERRIDES)) {
     const t = snap.get(n);
     assert.ok(t, `${n} is in a snapshot`);
     assert.equal(t.annotations!.readOnlyHint, false, `${n} is a write tool`);
-    for (const [k, v] of Object.entries(o)) assert.equal(t.annotations![k], v, `${n} ${k} in the snapshot`);
+    const listed = A.withAnnotationOverride(n, t.annotations) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(o)) assert.equal(listed[k], v, `${n} ${k} as listed`);
   }
 
   // Listed: an old snapshot (Suite's hints) still comes out destructive.
@@ -1106,6 +1108,11 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
     for (const list of [staticNone, staticAll, live])
       for (const n of ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'])
         assert.equal(list.find((t) => t.name === n)?.annotations?.destructiveHint, true, n);
+    // sheets_import_xlsx takes the file the user attached in the chat: the listing must name that argument in
+    // _meta["openai/fileParams"], or ChatGPT never hands the file over. A Sheets snapshot without _meta (Suite's
+    // published tools.json leaves it out) must not be swapped in.
+    for (const [mode, list] of Object.entries({ staticNone, staticAll, live }))
+      assert.deepEqual((list.find((t) => t.name === 'sheets_import_xlsx') as { _meta?: Record<string, unknown> } | undefined)?._meta?.['openai/fileParams'], ['file'], `sheets_import_xlsx file params (${mode})`);
     // A hidden tool is refused when called too (connected, granted), and never reaches the app.
     appCalls.length = 0;
     for (const n of W.HIDDEN_TOOLS) {
