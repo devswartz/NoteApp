@@ -39,7 +39,11 @@ async function standInDocs(page: Page) {
                 : null;
     await route.fulfill(body ? { json: body } : { status: 404, json: { error: 'not_found' } });
   });
-  await page.routeWebSocket(/\/x\/docs\/ws\//, () => {});
+  // What a sync 0.5.11 server sends first: ACCESS write, SYNC step 1 (empty state vector), SYNC step 2 (empty update).
+  // docs-web 0.1.22 opens the editor for writing only once that has arrived.
+  await page.routeWebSocket(/\/x\/docs\/ws\//, (ws) => {
+    for (const f of [[6, 2], [0, 0, 1, 0], [0, 1, 2, 0, 0]]) ws.send(Buffer.from(f));
+  });
 }
 
 test.afterEach(async ({ page }) => {

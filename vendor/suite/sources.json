@@ -1,18 +1,18 @@
 {
-  "suite-contracts-0.1.0.tgz": {
+  "suite-contracts-0.3.0.tgz": {
     "repo": "devswartz/suite",
-    "tag": "contracts-v0.1.0",
-    "sha256": "74180ddd6a499ba385bf461c8ef0409b3223b2e9219de202f54bb011e6c78581"
+    "tag": "contracts-v0.3.0",
+    "sha256": "242ad56455d4953ca700b4b9cf4e4522da916dc2970112d7fa751cdfb803926d"
   },
-  "suite-app-files-web-0.6.2.tgz": {
+  "suite-app-files-web-0.7.0.tgz": {
     "repo": "devswartz/suite-files",
-    "tag": "files-web-v0.6.2",
-    "sha256": "b6eee527bcd7b8cf591f47917d624d4d0ebd7554adece4d5baf1003ebd5021b6"
+    "tag": "files-web-v0.7.0",
+    "sha256": "b922f1b56470a1ddc71c45cded00087899d55deb1eab2bfa46eb54c759edd77c"
   },
-  "suite-app-docs-web-0.1.19.tgz": {
+  "suite-app-docs-web-0.1.22.tgz": {
     "repo": "devswartz/suite-docs",
-    "tag": "docs-web-v0.1.19",
-    "sha256": "802dca103811b2b4230722205e145b96eefa3a88185da4bff3c9ab50d935285a"
+    "tag": "docs-web-v0.1.22",
+    "sha256": "24587b12c4458a816c45a8ffdd0cd646507d53f69ee63b5fbbae8e3a7a1d86a0"
   },
   "suite-app-sheets-web-0.1.13.tgz": {
     "repo": "devswartz/suite-sheets",

@@ -3,7 +3,6 @@
   "src/App.tsx": 3,
   "src/components/AccountSettings.tsx": 8,
   "src/components/AppShell.tsx": 2,
-  "src/components/AppUpdates.tsx": 2,
   "src/components/CommandPalette.tsx": 11,
   "src/components/ConnectedApps.tsx": 8,
   "src/components/ErrorBoundary.tsx": 4,

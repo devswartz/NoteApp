@@ -41,6 +41,7 @@ test('the published texts carry their date and no draft marker', () => {
 // sit on main between releases, never in one: a release changes the version in package.json inside the pull request
 // that ships it (scripts/release-prep.mjs), and from then on this test fails until the date is written in. When the
 // date is in, delete this test. (An unrelated release merged before this text is: set LAST_RELEASED to it.)
+// Never raise LAST_RELEASED in the release that contains migration 049: there the placeholder must be filled in.
 test('the Privacy Policy’s [release date] placeholder is filled in by the release that ships it', () => {
   const LAST_RELEASED = '1.5.126';
   const pending = /\[release date\]/i.test(fs.readFileSync('legal/privacy.md', 'utf8'));

@@ -69,11 +69,15 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
   const aFile = await upload(alice.token, A, aShared.page, 'shared file');
   const thread = (await app.call('POST', `/pages/${aShared.page}/comments`, alice.token, { threadId: crypto.randomUUID(), quote: 'q', body: 'Alice says hi' })).data;
   await app.call('POST', `/comment-threads/${thread.id}/replies`, bob.token, { body: "Bob replies" });
-  // Alice's private notebook in A, shared with carol, with a file, a task and a comment.
+  // Alice's private notebook in A that nobody else can open, with a file and a task.
   const aPriv = await notebook(alice.token, A, 'private', 'A private');
   const privTask = (await app.call('POST', `/workspaces/${A}/tasks`, alice.token, { title: 'Private page task', pageId: aPriv.page })).data.id as string;
   const privFile = await upload(alice.token, A, aPriv.page, 'private file');
-  await app.call('PUT', `/notebooks/${aPriv.nb}/shares`, alice.token, { userIds: [carol.user.id] });
+  // A second private notebook in A, shared with carol (the older apps' route), with a file and a task: it stays for her.
+  const aKept = await notebook(alice.token, A, 'private', 'A shared privately');
+  const keptTask = (await app.call('POST', `/workspaces/${A}/tasks`, alice.token, { title: 'Kept page task', pageId: aKept.page })).data.id as string;
+  const keptFile = await upload(alice.token, A, aKept.page, 'kept file');
+  await app.call('PUT', `/notebooks/${aKept.nb}/shares`, alice.token, { userIds: [carol.user.id] });
   // A standalone task only Alice can see.
   db.prepare(
     `INSERT INTO tasks (id, workspace_id, title, description, status, priority, created_by, private_owner_only, created_at, updated_at)
@@ -142,6 +146,7 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
   assert.deepEqual(preview.data.sharedOwnership.map((w: { id: string }) => w.id), [D]);
   assert.deepEqual(preview.data.leftWorkspaces.map((w: { id: string }) => w.id), [C]);
   assert.equal(preview.data.privateNotebooks, 2);
+  assert.equal(preview.data.keptNotebooks, 1);
 
   // Wrong password and a missing body: 401, nothing deleted.
   const wrong = await app.call('DELETE', '/auth/account', alice.token, { password: 'not-my-password' });
@@ -206,6 +211,14 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
   assert.equal(await count('SELECT COUNT(*) AS n FROM pages_fts WHERE page_id = ?', aPriv.page), 0);
   assert.equal(fs.existsSync(privFile.file), false);
   assert.equal(await count('SELECT COUNT(*) AS n FROM notebook_shares WHERE notebook_id = ?', aPriv.nb), 0);
+  // The private notebook she shared with carol: still there for carol, with its page, task and file; carol manages it.
+  assert.equal(await count('SELECT COUNT(*) AS n FROM notebooks WHERE id = ?', aKept.nb), 1);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM pages WHERE id = ?', aKept.page), 1);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM tasks WHERE id = ? AND created_by = 'deleted-user'", keptTask), 1);
+  assert.equal(await count('SELECT COUNT(*) AS n FROM files WHERE id = ?', keptFile.id), 1);
+  assert.equal(fs.existsSync(keptFile.file), true);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM notebook_grants WHERE notebook_id = ? AND principal_id = ? AND role = 'manage'", aKept.nb, carol.user.id), 1);
+  assert.equal((await app.call('GET', `/pages/${aKept.page}`, carol.token)).status, 200);
 
   // B: stays with its content and files; carol (the member) owns it now, dave is still a viewer.
   assert.equal(await count('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', B), 1);
