@@ -7,11 +7,13 @@ import path from 'node:path';
 import WS from 'ws';
 import { settled } from './helpers/storage.ts';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
+import { signFileName, fileKeyExpiry } from '../shared/fileLinks.ts';
 
 let app: TestApp;
 let owner: TestUser, admin: TestUser, member: TestUser, viewer: TestUser, stranger: TestUser;
 let filesDir: string;
 let db: typeof import('../server/db.ts').db;
+let fileKeySecret: (u: string, e: number) => string;
 let ws: string;
 let shared: { nb: string; sec: string; page: string };
 let priv: { nb: string; sec: string; page: string };
@@ -21,6 +23,7 @@ before(async () => {
   [owner, admin, member, viewer, stranger] = await Promise.all(['TOwner', 'TAdmin', 'TMember', 'TViewer', 'TStranger'].map((n) => app.signUp(n)));
   ({ FILES_DIR: filesDir } = await import('../server/config.ts'));
   ({ db } = await import('../server/db.ts'));
+  ({ fileKeySecret } = await import('../server/auth.ts'));
   ws = owner.wsId;
   for (const [u, role] of [[admin, 'admin'], [member, 'member'], [viewer, 'viewer']] as const)
     await app.call('POST', `/workspaces/${ws}/members`, owner.token, { email: u.user.email, role });
@@ -340,6 +343,65 @@ test('deleting a workspace removes its templates and their attachment copies', a
   await settled();
   assert.ok(!fs.existsSync(stored), 'the object goes once nothing references it');
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM templates WHERE id = ?').get(t.data.id) as { n: number }).n, 0);
+});
+
+// What the Privacy Policy says about templates (legal/privacy.md, "Deleting a template removes its own copies of
+// files; pages made from it have their own copies and keep them"), with bytes nothing else stores: the only other
+// references to the stored object are removed first, so the page's own copy is what keeps it.
+test('a page made from a template keeps its picture when the template is deleted, and when the template’s workspace is deleted after the page moved out', async () => {
+  const u = await app.signUp('TKeep');
+  const home = u.wsId;
+  const opens = async (url: string, bytes: string) => {
+    const id = idOf(url);
+    assert.equal((await app.call('GET', `/files/${id}`, u.token)).status, 200, 'the file is listed for its page’s reader');
+    const e = fileKeyExpiry(Math.floor(Date.now() / 1000));
+    const r = await fetch(`${app.origin}${url}?u=${u.user.id}&e=${e}&s=${signFileName(fileKeySecret(u.user.id, e), url.slice('/uploads/'.length))}`);
+    assert.equal(r.status, 200, 'the picture opens');
+    assert.equal(await r.text(), bytes);
+  };
+  const pictureOf = (content: { content: { type: string; attrs?: Record<string, string> }[] }) => content.content.find((n) => n.type === 'image')!.attrs!.src;
+  /** In workspace `w`: a page with a picture, saved as a template, used on a second page; the source page is then deleted for good. */
+  const make = async (w: string, bytes: string) => {
+    const nb = (await app.call('POST', `/workspaces/${w}/notebooks`, u.token, { name: 'NB', visibility: 'shared' })).data.id as string;
+    const sec = (await app.call('POST', `/notebooks/${nb}/sections`, u.token, { name: 'S' })).data.id as string;
+    const src = (await app.call('POST', `/sections/${sec}/pages`, u.token, { title: 'Source' })).data.id as string;
+    const img = await upload(u.token, w, src, bytes, 'pic.png');
+    const t = await save(u, src, doc({ type: 'image', attrs: { src: img.url, alt: 'pic' } }), 'With picture');
+    assert.equal(t.status, 200);
+    assert.equal(t.data.fileCount, 1);
+    const target = (await app.call('POST', `/sections/${sec}/pages`, u.token, { title: '' })).data.id as string;
+    const used = await app.call('POST', `/templates/${t.data.id}/use`, u.token, { pageId: target });
+    assert.equal(used.status, 200);
+    const url = pictureOf(used.data.content);
+    const copy = (db.prepare('SELECT id FROM files WHERE template_id = ?').get(t.data.id) as { id: string }).id;
+    assert.ok(![img.id, copy].includes(idOf(url)), 'the page has a copy of its own');
+    assert.equal((await app.call('PATCH', `/pages/${target}`, u.token, { content: used.data.content })).status, 200);
+    // The source page and its upload go for good: the template's copy and the page's copy are all that is left.
+    assert.equal((await app.call('DELETE', `/pages/${src}`, u.token)).status, 200);
+    assert.equal((await app.call('DELETE', `/trash/page/${src}`, u.token)).status, 200);
+    assert.equal(db.prepare('SELECT 1 FROM files WHERE id = ?').get(img.id), undefined, 'the source upload is gone');
+    return { nb, target, template: t.data.id as string, copy, url };
+  };
+
+  // 1. The template is deleted.
+  const a = await make(home, 'KEEP-PICTURE-1');
+  await opens(a.url, 'KEEP-PICTURE-1');
+  assert.equal((await app.call('DELETE', `/templates/${a.template}`, u.token)).status, 200);
+  await settled();
+  assert.equal(db.prepare('SELECT 1 FROM files WHERE id = ?').get(a.copy), undefined, 'the template’s own copy is gone');
+  await opens(a.url, 'KEEP-PICTURE-1');
+
+  // 2. The template's workspace is deleted. A template only works in its own workspace, so the page is in another one
+  //    only after its notebook moved there.
+  const other = (await app.call('POST', '/workspaces', u.token, { name: 'Template home' })).data.id as string;
+  const b = await make(other, 'KEEP-PICTURE-2');
+  assert.equal((await app.call('POST', `/notebooks/${b.nb}/move-workspace`, u.token, { workspaceId: home })).status, 200);
+  assert.equal((await app.call('DELETE', `/workspaces/${other}`, u.token)).status, 200);
+  await settled();
+  assert.equal(db.prepare('SELECT 1 FROM templates WHERE id = ?').get(b.template), undefined);
+  assert.equal(db.prepare('SELECT 1 FROM files WHERE id = ?').get(b.copy), undefined, 'the template’s own copy is gone');
+  assert.deepEqual(db.prepare('SELECT workspace_id, page_id FROM files WHERE id = ?').get(idOf(b.url)), { workspace_id: home, page_id: b.target });
+  await opens(b.url, 'KEEP-PICTURE-2');
 });
 
 test('live "templates" events: workspace-visible ones reach members, private ones only their creator', async () => {

@@ -849,13 +849,24 @@ test('the daily Trash expiry keeps files unless TRASH_EXPIRY_DELETES_FILES=1', a
   await assertKept(a.file, 'expired earlier with the setting off: stays');
 });
 
-test('files left stored by the daily expiry: they stay when the workspace is deleted, go with the uploader\'s account, and stay for good when that account was gone first', async () => {
+// ── Files left stored remember the workspace they came from (files.from_workspace_id, migration 049) ──
+
+const cameFrom = (f: Upload) => (db.prepare('SELECT from_workspace_id FROM files WHERE id = ?').get(f.id) as { from_workspace_id: string | null } | undefined)?.from_workspace_id;
+const usage = (u: TestUser) => db.prepare('SELECT bytes, files FROM file_usage WHERE user_id = ?').get(u.user.id) as { bytes: number; files: number } | undefined;
+const deleteWorkspace = async (s: Space) => {
+  assert.equal((await app.call('DELETE', `/workspaces/${s.ws}`, s.u.token)).status, 200);
+  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(s.ws), undefined, 'the workspace is gone');
+};
+const freshRead = async () => (await import('../server/routes/files.ts')).clearFileReadCache();
+
+test('files left stored by the daily expiry: they go when their workspace is deleted, also when the uploader was gone first; one a page elsewhere still shows stays', async () => {
   const { purgeExpired } = await import('../server/trash.ts');
   const { deleteAccount } = await import('../server/accounts.ts');
   const boss = await app.signUp('Leftover Boss');
   const early = await app.signUp('Leaves Early');
   const late = await app.signUp('Leaves Late');
   const s = await space(boss, 'Leftovers');
+  const other = await space(boss, 'Another workspace');
   for (const u of [early, late]) assert.equal((await app.call('POST', `/workspaces/${s.ws}/members`, boss.token, { email: u.user.email, role: 'member' })).status, 200);
   const uploader = (f: Upload) => (db.prepare('SELECT created_by FROM files WHERE id = ?').get(f.id) as { created_by: string } | undefined)?.created_by;
 
@@ -865,33 +876,133 @@ test('files left stored by the daily expiry: they stay when the workspace is del
   const pageEarly = await newPage(s, 'File of a person who leaves first');
   const fileEarly = await upload({ ...s, u: early }, pageEarly);
   write(pageEarly, fileEarly.url);
+  const pageUsed = await newPage(s, 'File that a page in another workspace shows too');
+  const fileUsed = await upload({ ...s, u: late }, pageUsed);
+  write(pageUsed, fileUsed.url);
+  const copy = await newPage(other, 'Copy');
+  write(copy, `copied ${fileUsed.url}`);
 
   // The uploader's account goes while the page is still there: the file is in a shared place and stays.
   assert.equal(await deleteAccount(early.user.id), true);
   await assertKept(fileEarly, 'in a shared place');
   assert.equal(uploader(fileEarly), 'deleted-user');
 
-  await toTrash(s, pageLate);
-  await toTrash(s, pageEarly);
-  assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 2);
-  for (const f of [fileLate, fileEarly]) {
+  const before = usage(late);
+  for (const pg of [pageLate, pageEarly, pageUsed]) await toTrash(s, pg);
+  assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 3);
+  for (const f of [fileLate, fileEarly, fileUsed]) {
     await assertKept(f, 'expired, setting off');
     assert.equal(row(f)!.workspace_id, null, 'a leftover belongs to no workspace');
+    assert.equal(row(f)!.detached_at, null, 'and is not marked');
+    assert.equal(cameFrom(f), s.ws, 'it remembers the workspace it came from');
   }
 
-  // Deleting the workspace does not take them.
-  assert.equal((await app.call('DELETE', `/workspaces/${s.ws}`, boss.token)).status, 200);
-  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(s.ws), undefined, 'the workspace is gone');
-  await assertKept(fileLate, 'workspace deleted');
-  await assertKept(fileEarly, 'workspace deleted');
+  // Remembering the workspace gives nobody anything: as before, a leftover's details open for its uploader only, it is
+  // in no workspace export, and it counts for its uploader exactly as it did.
+  assert.deepEqual(usage(late), before, 'storage count unchanged');
+  assert.equal((await app.call('GET', `/files/${fileLate.id}`, late.token)).status, 200, 'the uploader');
+  assert.equal((await app.call('GET', `/files/${fileLate.id}`, boss.token)).status, 404, 'the owner of the workspace it came from: not found');
+  assert.equal((await app.call('GET', `/files/${fileEarly.id}`, boss.token)).status, 404);
+  await freshRead();
+  assert.notEqual((await app.fetchFile(fileLate.url, boss)).status, 200, 'nor its content');
+  const exp = await fetch(`${app.origin}/api/workspaces/${s.ws}/export`, { headers: { authorization: `Bearer ${boss.token}` } });
+  assert.equal(exp.status, 200);
+  const entries = await (await import('../server/zip.ts')).readZip(Buffer.from(await exp.arrayBuffer()));
+  const manifest = entries.find((e) => e.name === 'workspace.json')!.data.toString();
+  for (const f of [fileLate, fileEarly, fileUsed]) {
+    assert.ok(!entries.some((e) => e.name.includes(f.id)), 'not in the export');
+    assert.ok(!manifest.includes(f.id), 'nor listed in it');
+  }
+  assert.ok(!manifest.includes('from_workspace_id'), 'the export does not carry the column');
 
-  // The uploader's account takes its own leftover; the one whose uploader was gone before stays, and nothing else removes it.
-  assert.equal(await deleteAccount(late.user.id), true);
-  await assertGone(fileLate, 'the uploader\'s account is deleted');
-  await assertKept(fileEarly, 'the uploader was gone before the page');
-  assert.equal(uploader(fileEarly), 'deleted-user');
-  assert.equal(await deleteAccount('deleted-user'), false, 'the stand-in is never deleted');
-  await assertKept(fileEarly, 'still stored');
+  // Deleting the workspace takes its leftovers, with the usual search.
+  await deleteWorkspace(s);
+  await assertGone(fileLate, 'workspace deleted');
+  await assertGone(fileEarly, 'workspace deleted, uploader gone before the page');
+  await assertKept(fileUsed, 'a page in another workspace still shows it');
+  assert.ok(row(fileUsed)!.detached_at, 'marked: it goes with the last page that uses it');
+  assert.equal(cameFrom(fileUsed), null, 'the deleted workspace is not remembered');
+  await freshRead();
+  assert.equal((await app.fetchFile(fileUsed.url, boss)).status, 200, 'and opens for the person who can open that page');
+});
+
+test('"Delete forever" that leaves the files (PURGE_DELETES_FILES=0, or a failed search): they remember the workspace and go with it', async () => {
+  const s = await space(await app.signUp('Keeps Files'), 'Kept by setting');
+  process.env.PURGE_DELETES_FILES = '0';
+  const off = await pageWithFile(s);
+  await deleteForever(s, off.page);
+  delete process.env.PURGE_DELETES_FILES;
+  await assertKept(off.file, 'setting off');
+  assert.equal(cameFrom(off.file), s.ws);
+
+  const failed = await pageWithFile(s);
+  purge.searchHooks.afterRooms = () => {
+    throw new Error('test: search failed');
+  };
+  await deleteForever(s, failed.page);
+  purge.searchHooks.afterRooms = null;
+  await assertKept(failed.file, 'search failed');
+  assert.equal(cameFrom(failed.file), s.ws);
+
+  await deleteWorkspace(s);
+  await assertGone(off.file, 'workspace deleted');
+  await assertGone(failed.file, 'workspace deleted');
+});
+
+test('a left-over file that has a page again is that page\'s file: deleting the workspace it came from leaves it', async () => {
+  const { purgeExpired } = await import('../server/trash.ts');
+  const u = await app.signUp('Page Again');
+  const s = await space(u, 'Came from here');
+  const other = await space(u, 'Lives here now');
+  const a = await pageWithFile(s);
+  await toTrash(s, a.page);
+  assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 1);
+  assert.equal(cameFrom(a.file), s.ws);
+  // Nothing in the app gives a file a page again today; the rule must hold if something ever does.
+  const home = await newPage(other, 'New home');
+  db.prepare('UPDATE files SET page_id = ?, workspace_id = ? WHERE id = ?').run(home, other.ws, a.file.id);
+
+  await deleteWorkspace(s);
+  await assertKept(a.file, 'it has a page');
+  assert.deepEqual({ ...row(a.file)!, from: cameFrom(a.file) }, { id: a.file.id, workspace_id: other.ws, page_id: home, detached_at: null, from: null });
+});
+
+test('a left-over file and its uploader\'s account: the account still takes an unused one; one still shown elsewhere stays, and goes with the workspace it came from once nothing shows it', async () => {
+  const { purgeExpired } = await import('../server/trash.ts');
+  const { deleteAccount } = await import('../server/accounts.ts');
+  const boss = await app.signUp('Stays Boss');
+  const leaver = await app.signUp('Leaver');
+  const s = await space(boss, 'Came from');
+  const other = await space(boss, 'Shows it');
+  assert.equal((await app.call('POST', `/workspaces/${s.ws}/members`, boss.token, { email: leaver.user.email, role: 'member' })).status, 200);
+  const pageA = await newPage(s, 'Unused later');
+  const unused = await upload({ ...s, u: leaver }, pageA);
+  write(pageA, unused.url);
+  const pageB = await newPage(s, 'Shown elsewhere');
+  const shown = await upload({ ...s, u: leaver }, pageB);
+  write(pageB, shown.url);
+  const copy = await newPage(other, 'Copy');
+  write(copy, `copied ${shown.url}`);
+  await toTrash(s, pageA);
+  await toTrash(s, pageB);
+  assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 2);
+
+  assert.equal(await deleteAccount(leaver.user.id), true);
+  await assertGone(unused, 'the uploader\'s account takes its unused leftover, as before');
+  await assertKept(shown, 'a page that stays shows it');
+  assert.equal(cameFrom(shown), s.ws, 'still remembered');
+  await freshRead();
+  assert.equal((await app.fetchFile(shown.url, boss)).status, 200);
+
+  // The page stops showing it and the workspace the file came from is deleted. Before, nothing would ever have
+  // removed this file: its uploader is gone.
+  assert.equal((await app.call('DELETE', `/pages/${copy}`, boss.token)).status, 200);
+  process.env.PURGE_DELETES_FILES = '0'; // so that it is the workspace's deletion that decides it
+  assert.equal((await forever(other, 'page', copy)).status, 200);
+  delete process.env.PURGE_DELETES_FILES;
+  await assertKept(shown, 'left by that page\'s removal');
+  await deleteWorkspace(s);
+  await assertGone(shown, 'nothing shows it any more');
 });
 
 test('a task deleted forever on its own leaves files alone', async () => {

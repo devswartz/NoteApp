@@ -554,7 +554,9 @@ function* detachPagesTasks(pageIds: string[]): Q<string[]> {
     // (pages.id → files.page_id is ON DELETE SET NULL). Without a workspace, a file's
     // metadata is visible only to its uploader (GET /files/:id). The bytes stay at their
     // capability URL, so copies of the page that embed them keep working.
-    yield* run('UPDATE files SET workspace_id = NULL WHERE page_id = ?', [id]);
+    // `from_workspace_id` remembers the workspace, for one purpose: when that workspace is deleted later, its
+    // deletion still finds the file (server/data/files/workspaceFiles.ts). It gives nobody access.
+    yield* run('UPDATE files SET from_workspace_id = COALESCE(workspace_id, from_workspace_id), workspace_id = NULL WHERE page_id = ?', [id]);
   }
   return affected;
 }

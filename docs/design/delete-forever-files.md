@@ -242,7 +242,8 @@ do not matter. The server writes one line at start, `trash: file deletion settin
   stay, nothing is marked.
 - `TRASH_EXPIRY_DELETES_FILES`: default off. `1` makes the daily 60-day purge remove files by the same rule: one search
   per run, for everything that expired that day. No effect while the kill switch is `0`. Pages that expired while it
-  was off keep their files for good.
+  was off keep their files until the uploader's account or the workspace they came from is deleted (§7, "A whole
+  workspace goes").
 - `PURGE_FILES_WARN`: default `20`. Every deletion that looked at files writes one line with counts only
   (`trash: files removed`: `trigger`, `kind` or `entries`, `pages`, `candidates`, `removed`, `kept`, `searchFailed`,
   `warnAt`); when `removed` reaches the threshold the line is a **warning** (`trash: many files removed`). No ids,
@@ -285,7 +286,8 @@ still show one of them (a picture copied there), so all four now go through `ser
 
 1. `holdWorkspaceFiles`, before the workspace's `DELETE`: the uploads are taken out of the workspace
    (`workspace_id = NULL`; the column is `ON DELETE CASCADE`). Template copies are not held: they go with their
-   template as before. Also held: files kept earlier (marked, no page, no workspace), whoever uploaded them, that
+   template as before. Held with them: the files that came from the workspace and were left stored when their page
+   was removed for good (see "Files that remember their workspace" below). Also held: files kept earlier (marked, no page, no workspace), whoever uploaded them, that
    the workspace's pages, their versions, comments or tasks name (`purgeCandidates`, as for a page deleted from the
    Trash). Such a file may have been kept only for one of these pages, and nothing else would look at it again;
 2. the workspace is deleted (its pages go, which sets the held files' `page_id` to NULL);
@@ -294,6 +296,29 @@ still show one of them (a picture copied there), so all four now go through `ser
    no workspace and the `detached_at` mark, so it goes later with the last page that names it. **When the search
    cannot be completed, every file of the workspace stays** (marked), and the deletion still succeeds; the warning
    line is `<deletion>: file search failed, files kept`.
+
+**Files that remember their workspace** (`files.from_workspace_id`, migration 049). When a page is removed for good
+and its files stay stored (the daily job with its setting off, "Delete forever" with the kill switch off or after a
+failed search), the files lose their workspace, as before, and now record which one it was
+(`detachPagesTasks`, `server/data/trash/core.ts`). Before, such a file could only go with its uploader's account, and
+never when that account was gone first or, for a closed org, when nobody's account is deleted at all. The column is
+read in one place, `holdWorkspaceFiles`: when that workspace is deleted by any of the four deletions, its left-over
+files are decided with the same search as its other files. Rules:
+
+- It gives nobody access. A left-over file is exactly what it was: its details open for its uploader only (unless it
+  carries the `detached_at` mark), it is in no workspace export, and it counts for its uploader as before.
+- Only a file that is still loose is taken (no workspace, no page, no template). One that has a page again is that
+  page's file.
+- The column is `ON DELETE SET NULL`: a deletion path that forgets the helper leaves the file stored, it never removes
+  a row without the search. A kept file therefore no longer remembers the deleted workspace.
+- A left-over file that the workspace's deletion keeps (still shown elsewhere, or the search failed) gets the
+  `detached_at` mark like every kept file, so from then on being its uploader no longer opens it (see below).
+- The uploader's account deletion works as before (it takes the person's page-less files that nothing shows); the
+  column plays no part there.
+- Files left before migration 049 are not filled in: they are the rows with no workspace, page, template or
+  `from_workspace_id`, and stay as they were (they go with their uploader's account).
+
+Tests: `tests/closed-org-trash-expiry.test.ts`, `tests/delete-forever-files.test.ts` ("files left stored …").
 
 **Who opens a kept file.** A file with the `detached_at` mark has no page and no workspace. It is opened by whoever
 can open a page that shows it, or a saved version of such a page (`referencedInVisiblePage`), as before. Being its
@@ -341,6 +366,10 @@ Could remove a file that is still wanted:
 - A file URL typed as plain text in an **older saved version** of another page, split over several edits: the version
   is searched as bytes and a split id is not found. Current content is safe (`pages.text`); pictures and attachments
   are attribute values and are never split.
+- A template's own copy of a file (`files.template_id`) goes with its template, and with its workspace, without the
+  search. Using a template gives the page copies of its own (new ids), so pages made from it keep their pictures
+  (test in `tests/templates.test.ts`, "a page made from a template keeps its picture …"). Only a link to the
+  template's own copy that somebody put on a page by hand is broken. Decided to leave as is (2026-12-28).
 - When row-level security is switched on for Postgres, this search must run with a system scope, or it would not see
   other workspaces. The code carries a note.
 - More than one server process on one database: the room check sees only this process's rooms. Today each environment
@@ -350,7 +379,9 @@ Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
 
 - files whose last use was a template, a task, a comment or a Flow graph that is deleted later;
 - files of a task deleted forever on its own;
-- pre-042 disk files; files of pages purged by the daily job while its setting is off, or while the kill switch is off;
+- pre-042 disk files; files of pages purged by the daily job while its setting is off, or while the kill switch is
+  off: they stay until their uploader's account or the workspace they came from is deleted (those left before
+  migration 049: only with the uploader's account, and for good when that was gone first);
 - the simultaneous case and the half-way Empty Trash in §5;
 - files of a whole workspace kept because the search failed, and never named by a page: nothing deletes them later;
 - a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then

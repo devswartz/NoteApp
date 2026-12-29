@@ -5,9 +5,12 @@
 //
 // Two steps around the workspace's DELETE, in the caller's transaction:
 //   1. holdWorkspaceFiles BEFORE: takes the files out of the workspace (files.workspace_id is ON DELETE CASCADE), so
-//      their rows outlive it. Also held: files kept earlier (the `detached_at` mark, no workspace any more) that the
-//      workspace's pages name. Such a file may have been kept only for one of these pages; nothing else would look at
-//      it again once they are gone.
+//      their rows outlive it. Also held:
+//      - the files that came from the workspace and were left stored when their page was removed for good
+//        (files.from_workspace_id, migration 049): they have no workspace any more, and without this no deletion of
+//        the workspace would ever find them;
+//      - files kept earlier (the `detached_at` mark, no workspace any more) that the workspace's pages name. Such a
+//        file may have been kept only for one of these pages; nothing else would look at it again once they are gone.
 //   2. settleHeldFiles AFTER (when everything else the deletion removes is gone): one search over what is left. A file
 //      nothing names is deleted; one that is still named, and every file when the search can't be completed, stays
 //      without a workspace and with the `detached_at` mark (it goes with the last page that uses it: purgeCandidates).
@@ -21,8 +24,8 @@ export type FileRef = { id: string; ext: string };
 
 export interface HeldFiles {
   /**
-   * Uploads of the workspaces (page attachments, pictures, page-less uploads), and files kept earlier that their
-   * pages name: decided by settleHeldFiles.
+   * Uploads of the workspaces (page attachments, pictures, page-less uploads), the files left stored from their
+   * removed pages, and files kept earlier that their pages name: decided by settleHeldFiles.
    */
   files: FileRef[];
   /** Copies owned by the workspaces' templates: they go with their template (ON DELETE CASCADE), as before. */
@@ -39,7 +42,14 @@ export async function holdWorkspaceFiles(tx: Db, workspaceIds: string[]): Promis
   if (!workspaceIds.length) return NONE;
   const inWs = `workspace_id IN (${marks(workspaceIds.length)})`;
   const templateFiles = await all<FileRef>(tx, `SELECT id, ext FROM files WHERE ${inWs} AND template_id IS NOT NULL`, workspaceIds);
-  const files = await all<FileRef>(tx, `SELECT id, ext FROM files WHERE ${inWs} AND template_id IS NULL`, workspaceIds);
+  // A left-over file counts only while it is still loose: with a page, a template or a workspace again it is that
+  // one's file. from_workspace_id is ON DELETE SET NULL, so the workspace's deletion clears it on what is kept.
+  const files = await all<FileRef>(
+    tx,
+    `SELECT id, ext FROM files WHERE template_id IS NULL
+        AND (${inWs} OR (from_workspace_id IN (${marks(workspaceIds.length)}) AND workspace_id IS NULL AND page_id IS NULL))`,
+    [...workspaceIds, ...workspaceIds],
+  );
   const pageIds = await column<string>(
     tx,
     `SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.${inWs}`,
