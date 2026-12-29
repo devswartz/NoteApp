@@ -31,6 +31,7 @@ import { signUploadPath, type FileKey } from '../shared/fileLinks.ts';
 import { detectPlatform, platform } from './platform/index.ts';
 import { mobileServerUrl, REFRESH_TOKEN_KEY, serverBuild } from './platform/serverUrl.ts';
 import { mayTryMigration, type MigrateTries } from './lib/authMigration.ts';
+import { leavePage } from './lib/freshPage.ts';
 
 // The desktop shell injects its configured server before any script runs. Only
 // trusted inside Tauri and only as a string, so a DOM element with that id
@@ -323,8 +324,7 @@ export function refreshSession(): Promise<AuthSession | null> {
       if (!s || !sessionUser || s.user.id === sessionUser) return s;
       // Someone else signed in in another tab: this one still shows the previous account, so start over as the new one.
       access = null;
-      window.location.reload();
-      return new Promise<null>(() => {});
+      return leavePage();
     })
     .finally(() => {
       refreshing = null;

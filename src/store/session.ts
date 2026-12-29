@@ -15,6 +15,7 @@ import { t } from '../i18n/index.ts';
 import { confirmDialog } from '../components/shell/dialogs.tsx';
 import { uncachedCount, unsyncedOf } from '../lib/unsynced.ts';
 import { stopSyncingUnsynced, syncUnsynced } from '../lib/unsyncedSync.ts';
+import { leavePage, leaveWouldAsk, startOver, startOverPending, takeNotice } from '../lib/freshPage.ts';
 
 /** The account signed in on this device, for the other tabs (see the `storage` listener below). */
 const SIGNED_IN_KEY = 'noteapp.signedInUser';
@@ -40,11 +41,12 @@ async function dropOthersData(user: User): Promise<boolean> {
   return true;
 }
 
-// Another tab signed in as someone else: this tab would go on with the previous account's pages on the new session.
+// Another tab signed out or signed in as someone else: this tab would go on with the previous account's pages, and on
+// the new session once there is one. It starts over instead (src/lib/freshPage.ts).
 if (typeof window !== 'undefined')
   window.addEventListener?.('storage', (e) => {
     const me = useStore.getState().user?.id;
-    if (e.key === SIGNED_IN_KEY && e.newValue && me && e.newValue !== me) window.location.reload();
+    if (e.key === SIGNED_IN_KEY && me && e.newValue !== me) void leavePage();
   });
 
 /**
@@ -54,6 +56,8 @@ if (typeof window !== 'undefined')
  */
 export async function bootstrap(): Promise<boolean> {
   let user: User | null = null;
+  const notice = takeNotice(); // left by the page this one replaced (e.g. "your account was deleted")
+  if (notice) toast(notice);
   try {
     const s = await refreshSession();
     if (!s) {
@@ -116,6 +120,8 @@ export async function recheckEmailVerified(): Promise<boolean> {
 }
 
 export async function signIn(mode: 'login' | 'register', body: Record<string, unknown>) {
+  // A session ended on this page while offline and its reload is still due: nobody signs in before it.
+  if (startOverPending()) await leavePage();
   const s = await post<AuthSession>(`/auth/${mode}`, body);
   // A different person signing in on this device must not inherit the previous
   // user's cached notes and files (they survive if that session ended without a
@@ -160,6 +166,7 @@ export function sessionLost() {
   stopSyncingUnsynced();
   forgetSession();
   lostNotice();
+  startOver(); // the fresh page shows the same notice (bootstrap)
 }
 
 const unsentCount = (userId: string) => new Set(unsyncedOf(userId).map((c) => c.page)).size + uncachedCount();
@@ -198,6 +205,11 @@ export function signOut(opts: { ask?: boolean; discard?: boolean } = {}): Promis
 async function doSignOut({ ask = true, discard = false }: { ask?: boolean; discard?: boolean }): Promise<boolean> {
   const userId = useStore.getState().user?.id;
   if (userId && !discard && !(await readyToSignOut(userId, ask))) return false;
+  // A module (Documents, …) holds changes it has not stored yet; they exist only on this page, which is about to go.
+  if (userId && !discard && ask && leaveWouldAsk()) {
+    const go = await confirmDialog({ title: t('signOut.unsaved.title'), message: t('signOut.unsaved.message'), confirmLabel: t('signOut.unsynced.confirm') });
+    if (!go) return false;
+  }
   try {
     stopSyncingUnsynced();
     disconnectEvents();
@@ -210,9 +222,11 @@ async function doSignOut({ ask = true, discard = false }: { ask?: boolean; disca
     platform.kv.remove(SESSION_LOST_KEY);
     forgetSession();
     taskHistory.clear();
-    // Signed in through the Universal Core: end its session too (it comes back to /login).
+    // Signed in through the Universal Core: end its session too (it comes back to /login). Otherwise load this page
+    // afresh: either way nothing of this session stays in memory for the next one (src/lib/freshPage.ts).
     const end = takeEndSessionUrl();
-    if (end) window.location.assign(end);
+    if (end) void leavePage(() => window.location.assign(end));
+    else startOver();
   }
   return true;
 }
