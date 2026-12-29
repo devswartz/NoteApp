@@ -16,6 +16,7 @@ import { closeRoom, extractPage } from '../../collab.ts';
 import { getTask, keepPrivateWhenDetaching, rowToTask, type TaskRow } from '../tasks/core.ts';
 import { NOT_IN_TRASH, mayActOnTrashedTask, purgeTask, restoreTask, taskTrashRoot } from '../tasks/trash.ts';
 import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
+import { coreAuthority } from '../../identity/authority.ts';
 import type { TrashItem, TrashKind } from '../../../shared/types.ts';
 
 /** How long trashed items are kept before the daily job removes them for good. */
@@ -517,13 +518,21 @@ export function* emptyTrash(workspaceId: string, userId: string): Q<number> {
 /** The daily job: delete forever whatever has been in Trash longer than TRASH_DAYS. `at` is injectable for tests. */
 export function* purgeExpired(at = new Date()): Q<number> {
   const cutoff = new Date(at.getTime() - TRASH_DAYS * DAY_MS).toISOString();
+  // The Trash of a closing or closed org waits (WORKSPACE_AUTHORITY=core only). The retention job deletes a closed
+  // org's workspace 30 days after it closed (server/identity/orgRetention.ts) and finds its files by their workspace.
+  // A page that expired here first would take that link off its files (detachPagesTasks), and nothing would ever
+  // find them again. Left alone, the entries go with the workspace, files included; when the org is active again
+  // (a cancelled closing, a reopened org) the next run expires them as usual. No row is changed for this.
+  const waiting = new Set<string>(
+    coreAuthority() ? yield* column<string>("SELECT workspace_id FROM org_workspaces WHERE org_status IN ('closing', 'closed')", []) : [],
+  );
   const expired: Root[] = [];
   for (const kind of ['notebook', 'section', 'page', 'task'] as const) {
     const t = TABLE[kind];
     const ids = (yield* all(`SELECT id FROM ${t} WHERE trash_id = id AND deleted_at IS NOT NULL AND deleted_at < ?`, [cutoff])) as { id: string }[];
     for (const r of ids) {
       const root = yield* rootOf(kind, r.id);
-      if (root) expired.push(root);
+      if (root && !waiting.has(root.workspaceId)) expired.push(root);
     }
   }
   // Notebooks first: they take their separately trashed sections and pages with them.
