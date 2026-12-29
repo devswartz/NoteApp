@@ -37,6 +37,15 @@ export async function planOwned(exec: Db, userId: string): Promise<OwnedPlan[]> 
   return out;
 }
 
+/** The longest-standing person with the member role (never a viewer), other than `userId`. */
+export const longestStandingMember = (exec: Db, workspaceId: string, userId: string) =>
+  first<{ id: string; name: string }>(
+    exec,
+    `SELECT m.user_id AS id, u.name FROM workspace_members m JOIN users u ON u.id = m.user_id
+     WHERE m.workspace_id = ? AND m.role = 'member' AND m.user_id <> ? ORDER BY m.joined_at, m.user_id LIMIT 1`,
+    [workspaceId, userId],
+  );
+
 export const workspacesNotOwned = (exec: Db, userId: string) =>
   all<{ id: string; name: string }>(
     exec,
