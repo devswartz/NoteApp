@@ -325,6 +325,17 @@ jobs:
           head -5 cutover-help.txt
           docker run --rm "$IMG" sh -c 'mkdir -p /tmp/x && DB_FILE=/tmp/x/a.db node --import tsx --input-type=module -e "await import(\"./server/db.ts\")" && node scripts/pg-cutover/cutover.mjs snapshot --from /tmp/x/a.db --to /tmp/x/snap.db'
 
+      # /privacy, /terms and /support carry their text in the HTML: the server reads legal/*.md in the image
+      # (server/legalPages.ts). Starts the server in the image and reads the three pages with a plain GET.
+      - name: Legal pages have their text in the image
+        env:
+          IMG: noteapp:ci-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          docker run --rm -i -e JWT_SECRET=ci-only-secret-not-used-anywhere-else-0123456789 "$IMG" \
+            sh -c 'node --import tsx server/index.ts >/tmp/server.log 2>&1 & node --input-type=module - || { cat /tmp/server.log; exit 1; }' \
+            < tests/helpers/legal-image-check.mjs
+
       # Persistent self-hosted runner: the image (unique per run) does not stay behind.
       - name: Remove the image
         if: always()
