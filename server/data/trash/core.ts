@@ -500,7 +500,7 @@ function* purgeRoot(root: Root, filesMode: FilesMode, why: DecideWhy, budget: Bu
     allPages = [...new Set([...pageIds, ...inside])];
     // Read before anything is deleted (afterwards the pages' content, which names the files, is gone) and after the
     // claim and the locks: only pages that really go are looked at.
-    candidates = filesMode === 'keep' ? [] : yield* purgeCandidates(allPages, root.id, budget);
+    candidates = filesMode === 'keep' ? [] : yield* purgeCandidates(allPages, root.id, budget, why);
     // The decision is owed from here on, committed with the deletion: if it never comes (the server stops before
     // purgeFilesOf, or the search fails), decideAgain makes it later (server/data/files/purge.ts).
     yield* markToDecide(candidates, now(), why);

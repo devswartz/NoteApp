@@ -216,8 +216,11 @@ open in a browser does not keep its files".
   search ends and by the rollback when it fails), so one slow statement ends when the time is up. When the
   **collection** runs out of time (`trash: looking for kept files took too long, files kept`), the deletion goes on
   with the files attached to its pages and the kept files found so far, the search that follows fails at once, and so
-  all of them are kept and marked. A kept file the collection had not reached is not marked: it stays stored, as it
-  would have before kept files were collected at all. Tests: `tests/files-search-routes.test.ts`.
+  all of them are kept and marked. The kept files the collection had not found by then are marked for the job as
+  well, with the deletion's reason (`markToDecide` in `collect`): the pages that may have named them go now, so no
+  later deletion would collect them. The job's search then decides each one: still named somewhere, it stays; named
+  by nothing, it is removed, as this deletion would have done. (With many kept files that is one job run with more
+  than 20 ids, which reads every document.) Tests: `tests/files-search-routes.test.ts`.
 - **Empty Trash / daily job stopped half-way** (crash or error between the page deletions and the single file
   decision): the pages deleted so far are gone and their files stay. They carry the `decide_after` mark, set in the
   transaction that removed their pages, and are decided later ("Decide again" below).
@@ -397,25 +400,26 @@ requests wait. Both share one time limit (`PURGE_FILES_SEARCH_MS`, §5); past it
 
 Measured on Postgres by `tests/files-team-cost.test.ts` and `tests/files-collection-cost.test.ts` (made-up data, one
 run on a CI runner that runs other test files at the same time; the tests print `COST` lines and check results only,
-never the clock). "Small team": about 1,200 pages, 1,700 saved versions and 1,200 tasks, 24 MB of documents of varied
-size, among them one page of 430 KB and one version of 4.6 MB, 300 flow history entries. "Growth": three workspaces of
-5,000 pages with three versions each, 430 MB of documents (`COST_PAGES=5000`; the normal run uses 300 pages). "Before"
-is the search as it was (`PURGE_FILES_SEARCH=old`).
+never the clock). "Small example": 1,000 pages, 2,000 saved versions and 1,000 tasks, about 30 MB of documents of
+varied size, among them one page of 500 KB and one version of 5 MB, 200 flow history entries. "Growth": three
+workspaces of 5,000 pages with three versions each, over 400 MB of documents (`COST_PAGES=5000`; the normal run uses
+300 pages). "Before" is the search as it was (`PURGE_FILES_SEARCH=old`). The numbers are from one run with an example
+of about this size and are rough: read them as "a third of a second" or "a few seconds", not to the digit.
 
-| Time the connection is held | Small team, before | Small team, now | Growth, before | Growth, now |
+| Time the connection is held | Small example, before | Small example, now | Growth, before | Growth, now |
 |---|---|---|---|---|
-| "Delete forever" of one page with one file | 0.62 s | 0.33 s | 12.3 s | 1.2 s |
-| One run of the job, 20 files waiting | 0.71 s | 0.51 s | 12.5 s | 3.0 s |
-| Deleting a workspace (a fifth, a third of the pages) that names 20 kept files | 1.19 s | 0.56 s | 17.6 s | 4.2 s |
-| The same deletion with no kept file anywhere (no collection, no search) | 0.18 s | 0.18 s | 0.93 s | 0.93 s |
-| Longest single statement of the search | | 0.17 s | | 1.5 s |
+| "Delete forever" of one page with one file | 0.6 s | 0.3 s | 12 s | 1.2 s |
+| One run of the job, 20 files waiting | 0.7 s | 0.5 s | 13 s | 3 s |
+| Deleting a workspace (a fifth, a third of the pages) that names 20 kept files | 1.2 s | 0.6 s | 18 s | 4 s |
+| The same deletion with no kept file anywhere (no collection, no search) | 0.2 s | 0.2 s | 0.9 s | 0.9 s |
+| Longest single statement of the search | | 0.2 s | | 1.5 s |
 
-About 0.3 s of each "now" number of the small team is the flow history, which is read and unpacked in the server. The
-4.6 MB version does not travel at all when the filter is used; when documents are read it travels alone, in about
-0.07 s. On SQLite nothing changes (the read route, in the server's own process): 0.6 to 0.75 s for each of the three
-operations at the small team's size on a development PC.
+About 0.3 s of each "now" number of the small example is the flow history, which is read and unpacked in the server.
+The largest version does not travel at all when the filter is used; when documents are read it travels alone, in
+under 0.1 s. On SQLite nothing changes (the read route, in the server's own process): 0.6 to 0.75 s for each of the
+three operations at the small example's size on a development PC.
 
-On these numbers one hold passes one second at roughly three to four times the small team's amount of documents for
+On these numbers one hold passes one second at roughly three to four times the small example's amount of documents for
 the job and the workspace deletion, and at roughly fifteen times for "Delete forever". Section 8 describes how the job
 could work in short steps then; it is not built.
 

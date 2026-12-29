@@ -234,8 +234,10 @@ const OWN_FILE = 'template_id IS NULL AND sha256 IS NOT NULL';
  *       when its last page goes.
  * Never: a file attached to a page that stays, a template's copy, a pre-042 disk file, and any page-less file
  * without the mark: files orphaned before this feature, and files uploaded without a page (whoever uploaded them).
+ * `why`: the reason of the deletion this runs in; kept files the collection did not reach in its time are marked
+ * with it for the job (collect). Without it nothing is written.
  */
-export function* purgeCandidates(pageIds: string[], trashId: string, budget: Budget = newBudget()): Q<string[]> {
+export function* purgeCandidates(pageIds: string[], trashId: string, budget: Budget = newBudget(), why: DecideWhy | null = null): Q<string[]> {
   if (searchRoute() === 'old') return yield* purgeCandidatesOld(pageIds, trashId);
   if (!pageIds.length) return [];
   const out = new Set<string>();
@@ -256,7 +258,7 @@ export function* purgeCandidates(pageIds: string[], trashId: string, budget: Bud
     { table: 'comments', key: ['id'], text: ['body'], blob: [], scope: { sql: `t.thread_id IN (SELECT id FROM comment_threads WHERE ${inList('page_id', 'scope')})`, params: { scope: list } } },
     { table: 'tasks', key: ['id'], text: ['title', 'description', 'notes', 'trash_anchor'], blob: [], scope: { sql: `(${inList('t.page_id', 'scope')} OR t.trash_id = @trash)`, params: { scope: list, trash: trashId } } },
   ];
-  yield* collect(detached, out, budget, { pages: pageIds.length }, function* (ids) {
+  yield* collect(detached, out, budget, why, { pages: pageIds.length }, function* (ids) {
     for (const part of parts(pageIds, 500)) for (const p of places(JSON.stringify(part))) yield* scan(p, ids, budget, (rows) => seeRows(p, rows, see));
   });
   return [...out];
@@ -292,11 +294,14 @@ function seeRows(p: Place, rows: Record<string, unknown>[], see: (v: unknown) =>
 /**
  * Runs a collection of kept files (`detached`) named by content that is about to go, within the deletion's time
  * budget. `body` gets the ids still looked for (null: read everything). When the time runs out, what was found so
- * far stands, the rest of the kept files is not looked at (they stay stored, as before they were kept), and the
- * budget is used up: the search that follows fails at once, so every candidate is kept and decided later (decideAgain).
+ * far stands and the budget is used up: the search that follows fails at once, so every candidate is kept and
+ * decided later (decideAgain). The kept files not found so far were not all looked at, and the content that may
+ * have named them goes now, so no later deletion would collect them: they are marked for the job too (`why`, the
+ * deletion's reason; an 'expiry' mark is acted on only while that setting is on), whose search over everything that
+ * is left decides each of them: still named, it stays; named by nothing, it goes, as it would have here.
  * Any other failure is thrown, as before.
  */
-function* collect(detached: ReadonlySet<string>, out: ReadonlySet<string>, budget: Budget, fields: Record<string, number>, body: (ids: (() => string[]) | null) => Q<void>): Q<void> {
+function* collect(detached: ReadonlySet<string>, out: ReadonlySet<string>, budget: Budget, why: DecideWhy | null, fields: Record<string, number>, body: (ids: (() => string[]) | null) => Q<void>): Q<void> {
   const left = () => [...detached].filter((id) => !out.has(id) && FILE_ID.test(id)).sort();
   const filter = routeFor(detached.size) === 'filter';
   try {
@@ -304,7 +309,9 @@ function* collect(detached: ReadonlySet<string>, out: ReadonlySet<string>, budge
   } catch (e) {
     if (!isTimeout(e)) throw e;
     spend(budget);
-    log.warn('trash: looking for kept files took too long, files kept', { ...fields, kept: detached.size });
+    const rest = why ? left() : [];
+    yield* markToDecide(rest, new Date().toISOString(), why ?? 'deletion');
+    log.warn('trash: looking for kept files took too long, files kept', { ...fields, kept: detached.size, toDecide: rest.length });
   }
 }
 
@@ -346,7 +353,7 @@ function* purgeCandidatesOld(pageIds: string[], trashId: string): Q<string[]> {
  * groups, history). All of that goes with the workspace, so a file kept only for it must be looked at again when the
  * workspace is deleted (holdWorkspaceFiles); nothing else would. Same columns as the search (REFERENCE_COLUMNS).
  */
-export function* namedByWorkspaces(workspaceIds: string[], budget: Budget = newBudget()): Q<string[]> {
+export function* namedByWorkspaces(workspaceIds: string[], budget: Budget = newBudget(), why: DecideWhy | null = null): Q<string[]> {
   if (searchRoute() === 'old') return yield* namedByWorkspacesOld(workspaceIds);
   if (!workspaceIds.length) return [];
   const detached = new Set(yield* column<string>(`SELECT id FROM files WHERE detached_at IS NOT NULL AND page_id IS NULL AND ${OWN_FILE}`));
@@ -373,7 +380,7 @@ export function* namedByWorkspaces(workspaceIds: string[], budget: Budget = newB
   // runs inside the deletion of the workspace, which a damaged entry must not stop. Skipping can only keep a file:
   // one that only this entry names is not collected and stays.
   const damaged: unknown[] = [];
-  yield* collect(detached, out, budget, { workspaces: workspaceIds.length }, function* (ids) {
+  yield* collect(detached, out, budget, why, { workspaces: workspaceIds.length }, function* (ids) {
     for (const [table, sql] of where) {
       const p: Place = { ...placeOf(table), scope: { sql, params: { ws } } };
       yield* scan(p, ids, budget, (rows) => seeRows(p, rows, see, damaged));

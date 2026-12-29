@@ -329,13 +329,52 @@ test('the collection and the search share one time budget: a collection that run
   assert.equal(db.prepare('SELECT 1 AS x FROM pages WHERE id = ?').get(page), undefined, 'the page is gone');
   assert.ok(fileRow(attached.id), 'the attached file is kept: nothing was decided');
   assert.ok(fileRow(attached.id)?.decide_after, 'and waits for the job');
-  assert.ok(fileRow(onlyHere), 'the kept file was not looked at: it stays');
-  assert.equal(fileRow(onlyHere)?.decide_after, null, 'unmarked: nothing will look at it again by itself (the documented limit)');
+  assert.ok(fileRow(onlyHere), 'the kept file was not looked at: it stays for now');
+  assert.ok(fileRow(onlyHere)?.decide_after, 'and is marked for the job: the page that named it is gone, no later deletion would collect it');
+  assert.equal(fileRow(onlyHere)?.decide_why, 'trash', 'with the reason of this deletion');
+  assert.ok(fileRow(alsoThere)?.decide_after, 'so is the other kept file the collection did not reach');
 
   const d = await decide.decideFilesAgain(new Date(Date.now() + HOUR));
   assert.equal(d.searchFailed, false, JSON.stringify(d));
   assert.equal(fileRow(attached.id), undefined, 'the job removed the attached file: nothing names it');
+  assert.equal(fileRow(onlyHere), undefined, 'and the kept file that only the deleted page named');
   assert.ok(fileRow(alsoThere), 'a kept file that is still named stays');
+});
+
+test('kept files a collection did not reach are marked with the reason of its deletion; a 60-day mark never replaces another; without a reason nothing is written', async () => {
+  const u = await app.signUp('Cleo');
+  const w = await place(u, 'Reasons');
+  const page = await pageIn(u, w.section);
+  const a = await keptFile(u);
+  const b = await keptFile(u);
+  write(page, `${a} ${b}`);
+  const clear = () => db.prepare('UPDATE files SET decide_after = NULL, decide_why = NULL WHERE detached_at IS NOT NULL').run();
+  const late = () => {
+    const budget = scan.newBudget(60_000);
+    budget.deadline = Date.now() - 1;
+    return budget;
+  };
+  const why = (id: string) => fileRow(id)?.decide_why ?? null;
+  for (const route of ['read', 'filter'] as const) {
+    Object.assign(tuning, defaults, { route });
+    clear();
+    assert.deepEqual(runSync(db, purge.purgeCandidates([page], '', late())), [], `${route}: nothing was found in no time`);
+    assert.deepEqual([why(a), why(b)], [null, null], `${route}: no reason given, nothing written`);
+
+    db.prepare("UPDATE files SET decide_after = ?, decide_why = 'trash' WHERE id = ?").run('2020-01-01T00:00:00.000Z', a);
+    runSync(db, purge.purgeCandidates([page], '', late(), 'expiry'));
+    assert.deepEqual([why(a), why(b)], ['trash', 'expiry'], `${route}: the 60-day removal marks what is unmarked only`);
+    assert.equal(fileRow(a)?.decide_after, '2020-01-01T00:00:00.000Z', `${route}: and leaves the older mark's time`);
+
+    clear();
+    assert.deepEqual(runSync(db, purge.namedByWorkspaces([w.ws], late(), 'deletion')), [], `${route}: workspace collection, nothing found`);
+    assert.deepEqual([why(a), why(b)], ['deletion', 'deletion'], `${route}: a workspace deletion marks them as its own`);
+  }
+  // A collection that finishes marks nothing: what it found is the caller's to decide.
+  clear();
+  assert.deepEqual(sorted(runSync(db, purge.purgeCandidates([page], '', scan.newBudget(60_000), 'trash'))), sorted([a, b]));
+  assert.deepEqual([why(a), why(b)], [null, null], 'in time: no mark from the collection');
+  db.prepare('DELETE FROM files WHERE id IN (?, ?)').run(a, b);
 });
 
 test('a search that runs out of time reports it, and the job then waits longer: 1 h, 2 h, 4 h, 8 h, 16 h, at most 24 h', async () => {

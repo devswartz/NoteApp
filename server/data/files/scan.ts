@@ -94,16 +94,23 @@ export const spend = (b: Budget) => {
 /** The time is up (our own check), or Postgres ended a statement at its timeout (57014). */
 export const isTimeout = (e: unknown): boolean => e instanceof SearchTimeout || (e as { pgCode?: string } | null)?.pgCode === '57014';
 
+/** The smallest statement timeout tick sets (ms). */
+const STATEMENT_FLOOR_MS = 50;
+
 /**
  * Before each statement: throws when the time is up; on Postgres makes the time left the statement timeout (never
- * above the session's own), set again only when it has shrunk by a quarter of a second.
+ * above the session's own, never below a small floor), set again only when it has shrunk by a quarter of a second.
  */
 export function* tick(b: Budget): Q<void> {
   const left = b.deadline - Date.now();
   if (left <= 0) throw new SearchTimeout('file search took too long');
   const st = b.pg;
   if (!st) return;
-  const want = Math.max(1, Math.ceil(st.base > 0 ? Math.min(st.base, left) : left));
+  // Never below a small floor (nor above the session's own value): the statements that clean up after a timeout
+  // (rollback to the savepoint, release) run under this value too and must not be ended by it. The check above,
+  // between statements, stays the real deadline.
+  const ms = Math.max(STATEMENT_FLOOR_MS, Math.ceil(left));
+  const want = st.base > 0 ? Math.min(st.base, ms) : ms;
   if (st.set !== null && st.set - want <= 250) return;
   yield* value<string>("SELECT set_config('statement_timeout', @ms, true)", { ms: String(want) });
   st.set = want;

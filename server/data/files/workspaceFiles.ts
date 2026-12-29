@@ -68,7 +68,7 @@ export async function holdWorkspaceFiles(tx: Db, workspaceIds: string[]): Promis
   const have = new Set(files.map((f) => f.id));
   const budget = newBudget();
   // And those that only something else of the workspaces names: a task without a page, a template, a flow graph.
-  const named = [...new Set([...(await runAsync(tx, purgeCandidates(pageIds, '', budget))), ...(await runAsync(tx, namedByWorkspaces(workspaceIds, budget)))])].filter((id) => !have.has(id));
+  const named = [...new Set([...(await runAsync(tx, purgeCandidates(pageIds, '', budget, 'deletion'))), ...(await runAsync(tx, namedByWorkspaces(workspaceIds, budget, 'deletion')))])].filter((id) => !have.has(id));
   for (let i = 0; i < named.length; i += 200) {
     const part = named.slice(i, i + 200);
     files.push(...(await all<FileRef>(tx, `SELECT id, ext FROM files WHERE id IN (${marks(part.length)}) AND detached_at IS NOT NULL AND workspace_id IS NULL AND page_id IS NULL`, part)));
