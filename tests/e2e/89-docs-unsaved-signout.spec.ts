@@ -129,9 +129,10 @@ test('unconfirmed document edits: sign-out asks, reloads, and the next account g
   });
   await dialog.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
-  expect(await page.evaluate(() => Number(sessionStorage.getItem('e2e.closed') ?? 0))).toBeGreaterThan(0);
   await expect(page.getByLabel('Email')).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { __old?: number }).__old ?? null)).toBeNull(); // a fresh page
+  // The address changes a moment before the page is loaded afresh: ask again if the old page went away meanwhile.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __old?: number }).__old ?? null).catch(() => 'gone')).toBeNull(); // a fresh page
+  expect(await page.evaluate(() => Number(sessionStorage.getItem('e2e.closed') ?? 0))).toBeGreaterThan(0);
   expect(browserAsked).toHaveLength(1); // the browser did not ask again
 
   // The next account in the same tab: the old document is not there to reconnect.
