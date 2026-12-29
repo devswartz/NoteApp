@@ -5,6 +5,11 @@ Goal: the repository can go **private with GitHub Actions at $0**. No job may ru
 repository variable (`NV_RUNNER_*`, `NV_APPLE_CORE_*`, `NV_WIN_ARM64_SELF_HOSTED`) is read any more, and there is no hosted
 fallback. If a runner is offline, its jobs wait in the queue.
 
+**One exception since 2026-12-29** (`docs/ci/hosted-ios-simulators.md`): the iPad BDD job and the iPhone/iPad UI tests run on
+GitHub's standard hosted `macos-26` while the repository is public, because the Intel Mac cannot start an app in the iPad
+simulator. Repository variable `NV_IOS_SIM_RUNNER` switches them; when it is not set they move to our own Mac by themselves as
+soon as the repository is private, so the $0 goal holds.
+
 ## Runners and labels
 
 | Work | Labels | Machine |
