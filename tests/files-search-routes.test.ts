@@ -404,6 +404,47 @@ test('a search that runs out of time reports it, and the job then waits longer: 
   assert.equal(fileRow(f.id), undefined, 'decided in the end');
 });
 
+test('a deletion whose search for uses takes long says so in the log, with the time; a quick one does not', async () => {
+  const u = await app.signUp('Fenna');
+  const w = await place(u, 'Long hold');
+  const quick = await pageIn(u, w.section);
+  const slow = await pageIn(u, w.section, 'Slow');
+  const a = await uploadTo(u, w.ws, quick);
+  const b = await uploadTo(u, w.ws, slow);
+  write(quick, a.url);
+  write(slow, b.url);
+  for (const p of [quick, slow]) assert.equal((await app.call('DELETE', `/pages/${p}`, u.token)).status, 200);
+
+  // The limits are set here, so the test does not depend on how fast the machine is.
+  const before = scan.searchTuning.slowMs;
+  scan.scanHooks.slow = 0;
+  scan.searchTuning.slowMs = 600_000;
+  try {
+    assert.equal((await app.call('DELETE', `/trash/page/${quick}`, u.token)).status, 200);
+  } finally {
+    scan.searchTuning.slowMs = before;
+  }
+  assert.equal(scan.scanHooks.slow, 0, 'no warning below the limit');
+
+  scan.searchTuning.slowMs = 20;
+  let waited = false;
+  scan.scanHooks.before = () => {
+    if (waited) return;
+    waited = true;
+    const end = Date.now() + 40;
+    while (Date.now() < end);
+  };
+  try {
+    assert.equal((await app.call('DELETE', `/trash/page/${slow}`, u.token)).status, 200);
+  } finally {
+    scan.searchTuning.slowMs = before;
+    scan.scanHooks.before = null;
+  }
+  assert.ok(waited, 'the search ran');
+  assert.ok(scan.scanHooks.slow >= 1, 'the long hold was logged');
+  assert.equal(fileRow(b.id), undefined, 'and the file was decided as usual');
+});
+
 test('Postgres: a single statement that takes longer than the time left is ended by the database; the files are kept and the connection has its own timeout back', { skip: !PG && 'needs Postgres: statement_timeout (runs in the Postgres CI job)' }, async () => {
   const timeoutNow = () => String((db.prepare("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'").get() as { setting: string }).setting);
   const base = timeoutNow();

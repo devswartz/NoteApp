@@ -9,8 +9,7 @@
 // being slow: it is not a benchmark gate.
 import { costTest } from './helpers/cost.ts';
 
-// TEMPORARY for one measurement run in CI (which cannot set the variable): full size by default. Goes back to 300.
-const PAGES = Number(process.env.COST_PAGES) || 5000;
+const PAGES = Number(process.env.COST_PAGES) || 300;
 const fill = { pages: PAGES, emptyPages: Math.round(PAGES / 20), versions: PAGES * 3, tasks: Math.round(PAGES / 5), pageMean: 5000, versionMean: 8000 };
 
 costTest(

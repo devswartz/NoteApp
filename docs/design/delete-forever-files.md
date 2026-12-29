@@ -330,10 +330,25 @@ do not matter. The server writes one line at start, `trash: file deletion settin
 
 ## 7. Cost and locks
 
-The search is a **single pass**: every searched table is read once, in pages by key (20 rows at a time for tables with
-whole documents, 500 for short text), and each value is scanned once for all candidates together. Cost grows with the
-size of the content, not with the number of files. It stops early when every candidate has been found in use. A
-deletion without candidate files does no search at all.
+The search is a **single pass**: every searched table is read once, in key order, and it stops early when every
+candidate has been found in use. A deletion without candidate files does no search at all. How a table is read
+(`server/data/files/scan.ts`) depends on the database and on the number of ids looked for:
+
+- **Filter** (Postgres, up to 20 ids): the database itself looks for the ids, passed as one parameter, in every searched
+  column (`strpos` on text, on documents after `encode(…, 'escape')`, in which a run of hex characters stands for
+  itself), and only rows that contain one travel to the server. There the same check as before (`eachFileId`) confirms
+  the use, so a longer hex run that merely contains an id is not a use. A NULL column matches nothing. An id that was
+  found is left out of the following statements.
+- **Read** (SQLite, and Postgres with more ids): the rows travel and are checked in the server, as before. Whole
+  documents are read in two steps, keys and sizes first, then the documents in groups of at most 4 MB and 200 rows
+  (a larger document travels alone); short text 500 rows at a time.
+- Flow history is gzipped, which the database cannot search: it always travels and is unpacked in the server.
+
+The same reading serves the collection for a workspace deletion (§7 below). Both routes give the same answer
+(`tests/files-search-routes.test.ts` compares them with the search as it was, on mixed data); `PURGE_FILES_SEARCH`
+(§6) forces one. With one id the filter costs the database one pass over the content; each further id adds to it
+(measured: about a tenth of the first id's cost each), which is why the filter stops at 20 ids, where it is still
+cheaper than reading.
 
 Measured by the test "timing: Empty Trash with 50 files to decide, among 1,000 pages and 1,000 saved versions of
 20 KB each" (synthetic data, about 40 MB of documents):
@@ -375,26 +390,34 @@ still show one of them (a picture copied there), so all four now go through `ser
    line is `<deletion>: file search failed, files kept`. Every file kept here, for either reason, is looked at once
    more by the job (§5, "Decide again").
 
-**Cost of a large workspace.** The collection in step 1 reads every page of the workspace with its versions, comments
-and tasks, but only when at least one kept file exists anywhere; step 3 reads the rest of the database once. Both run
-inside the deletion's transaction, on the server's one connection, so their time is the time other requests wait.
-Measured by `tests/files-collection-cost.test.ts` (made-up data: three workspaces of 5,000 pages, each page a 2 KB
-document with three versions, 170 MB of documents in all; the test prints `COST` lines; run at full size with
-`COST_PAGES=5000`, the normal test run uses 300 pages and checks results only):
+**Cost of a large workspace.** The collection in step 1 looks through every page of the workspace with its versions,
+comments and tasks, but only when at least one kept file exists anywhere; step 3 searches the rest of the database
+once. Both run inside the deletion's transaction, on the server's one connection, so their time is the time other
+requests wait. Both share one time limit (`PURGE_FILES_SEARCH_MS`, §5); past it every file is kept and marked.
 
-| Step | SQLite (a development PC) | Postgres (a CI runner, one run) |
-|---|---|---|
-| Deleting a 5,000-page workspace with no kept file anywhere (no collection, no search) | about 1.0 s | 1.2 s |
-| The collection alone, 5,000 pages and 15,000 versions | about 0.5 s | 7.9 s |
-| One complete search of what is left (10,000 pages, 30,000 versions) | about 0.7 to 0.9 s | 12.1 s |
-| The whole deletion with collection and search | about 2.5 to 3.5 s | 24.6 s |
-| One run of the job, 20 files waiting, 5,000 pages left | about 0.3 to 0.5 s | 5.3 s |
+Measured on Postgres by `tests/files-team-cost.test.ts` and `tests/files-collection-cost.test.ts` (made-up data, one
+run on a CI runner that runs other test files at the same time; the tests print `COST` lines and check results only,
+never the clock). "Small team": about 1,200 pages, 1,700 saved versions and 1,200 tasks, 24 MB of documents of varied
+size, among them one page of 430 KB and one version of 4.6 MB, 300 flow history entries. "Growth": three workspaces of
+5,000 pages with three versions each, 430 MB of documents (`COST_PAGES=5000`; the normal run uses 300 pages). "Before"
+is the search as it was (`PURGE_FILES_SEARCH=old`).
 
-On Postgres the documents travel from the database to the server to be read, which is what makes the collection and
-the search slow there. The search has its time limit (`PURGE_FILES_SEARCH_MS`, 30 s; past it every file is kept and
-marked). **The collection has none**: with kept files in the database, deleting a very large workspace holds the one
-connection for roughly 1.6 s per 1,000 pages on these numbers, on top of the search. A limit is proposed, not built
-(section 8).
+| Time the connection is held | Small team, before | Small team, now | Growth, before | Growth, now |
+|---|---|---|---|---|
+| "Delete forever" of one page with one file | 0.62 s | 0.33 s | 12.3 s | 1.2 s |
+| One run of the job, 20 files waiting | 0.71 s | 0.51 s | 12.5 s | 3.0 s |
+| Deleting a workspace (a fifth, a third of the pages) that names 20 kept files | 1.19 s | 0.56 s | 17.6 s | 4.2 s |
+| The same deletion with no kept file anywhere (no collection, no search) | 0.18 s | 0.18 s | 0.93 s | 0.93 s |
+| Longest single statement of the search | | 0.17 s | | 1.5 s |
+
+About 0.3 s of each "now" number of the small team is the flow history, which is read and unpacked in the server. The
+4.6 MB version does not travel at all when the filter is used; when documents are read it travels alone, in about
+0.07 s. On SQLite nothing changes (the read route, in the server's own process): 0.6 to 0.75 s for each of the three
+operations at the small team's size on a development PC.
+
+On these numbers one hold passes one second at roughly three to four times the small team's amount of documents for
+the job and the workspace deletion, and at roughly fifteen times for "Delete forever". Section 8 describes how the job
+could work in short steps then; it is not built.
 
 **Files that remember their workspace** (`files.from_workspace_id`, migration 049). When a page is removed for good
 and its files stay stored (the daily job with its setting off, "Delete forever" with the kill switch off or after a
@@ -487,10 +510,25 @@ Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
 - a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then
   keeps its files, and the job cannot decide them either. The error line after 24 hours is the signal.
 
-Time on the one connection (§7, "Cost of a large workspace"): the collection has no time limit. **Proposed, not
-built:** a workspace deletion does not collect at all. When kept files exist it marks them for the job
-(`decide_why = 'deletion'`) and the job, which already searches the whole database under the search's time limit,
-decides them within about an hour. The deletion then costs what it costs without kept files; the price is that such a
-file goes up to an hour later instead of at once, and that every kept file is searched for once more after each
-workspace deletion. The smaller alternative: give the collection the search's time limit and, past it, keep and mark
-as for a failed search.
+Time on the one connection (§7, "Cost of a large workspace"). The search and the collection are bounded by the time
+limit, not by a size: on a database several times the size measured there, one search holds the connection for
+seconds. The sign is the warning `files: looking for uses of files held the database connection for long` (with
+`ms`), written when one deletion or job run spends more than a second looking. **Two changes are described here,
+neither is built:**
+
+- *A workspace deletion does not collect or search at all.* When kept files exist it marks them for the job
+  (`decide_why = 'deletion'`), and the job decides them within about an hour. The deletion then costs what it costs
+  without kept files; the price is that such a file goes up to an hour later instead of at once, and that every kept
+  file is searched for once more after each workspace deletion. "Delete forever" could do the same.
+- *The job works in short steps.* Today one run is one transaction: search, then delete. In steps, each step reads one
+  slice of one table (by key, with its own small time limit, about 0.2 s) in its own transaction and lets other
+  requests use the connection before the next. The rule "a file that is in use is never deleted" then needs more than
+  the pass, because between two steps a link can be put into a place the pass has already read. So the pass ends with
+  one short closing transaction that (1) reads the open rooms, (2) searches again, with the database's filter,
+  everything that changed since the pass began, (3) deletes only the files still not found, in that same transaction.
+  "Everything that changed" must be something the database can answer exactly: a change counter or time written in
+  the same transaction as the content, for every searched table. A table without one is read whole in the closing
+  transaction (the short-text tables are small enough), and if the changed part is too large for the closing step's
+  time limit, nothing is deleted and the pass starts again later. Which tables carry a reliable change mark has to be
+  checked before this is built; where one is missing, a migration adds it first. Files are kept in every case of doubt,
+  as today.

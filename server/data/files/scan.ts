@@ -30,8 +30,9 @@ export type BlobFilter = 'position' | 'copy' | 'escape';
  *    that is unpacked once per row; `escape` = the document as escaped text, once per row, then strpos per id.
  *  - docBytes / docRows: the most that one read of whole documents brings to the server (a single larger document
  *    travels alone). keyRows: keys and sizes per statement. textRows: rows per statement for tables of short text.
+ *  - slowMs: one deletion's collection and search together taking longer than this is logged (a warning).
  */
-export const searchTuning: { route: SearchRoute | null; filterMaxIds: number; blobFilter: BlobFilter; docBytes: number; docRows: number; filterDocRows: number; keyRows: number; textRows: number } = {
+export const searchTuning: { route: SearchRoute | null; filterMaxIds: number; blobFilter: BlobFilter; docBytes: number; docRows: number; filterDocRows: number; keyRows: number; textRows: number; slowMs: number } = {
   route: null,
   filterMaxIds: 20,
   blobFilter: 'escape',
@@ -40,6 +41,7 @@ export const searchTuning: { route: SearchRoute | null; filterMaxIds: number; bl
   filterDocRows: 20,
   keyRows: 500,
   textRows: 500,
+  slowMs: 1000,
 };
 
 let warnedRoute = '';
@@ -79,8 +81,11 @@ export interface Budget {
   deadline: number;
   /** Postgres, inside `limited`: the session's own statement timeout (ms, 0 = none) and the one set now. */
   pg: { base: number; set: number | null } | null;
+  /** Time spent inside `limited` so far (ms), and how deep `limited` is nested now. */
+  used: number;
+  depth: number;
 }
-export const newBudget = (ms: number = searchBudgetMs()): Budget => ({ deadline: Date.now() + ms, pg: null });
+export const newBudget = (ms: number = searchBudgetMs()): Budget => ({ deadline: Date.now() + ms, pg: null, used: 0, depth: 0 });
 /** Out of time from now on: what follows keeps the files. */
 export const spend = (b: Budget) => {
   b.deadline = 0;
@@ -109,6 +114,23 @@ export function* tick(b: Budget): Q<void> {
  * own timeout is put back when the body ends; when it throws, the rollback to the savepoint puts it back.
  */
 export function* limited<R>(b: Budget, body: () => Q<R>, dialect: Dialect = DB_DRIVER): Q<R> {
+  const outer = b.depth++ === 0;
+  const t = performance.now();
+  try {
+    return yield* limitedTx(b, body, dialect);
+  } finally {
+    b.depth--;
+    if (outer) {
+      b.used += performance.now() - t;
+      // The sign that the database has outgrown one search per deletion (docs/design/delete-forever-files.md, §8).
+      if (b.used >= searchTuning.slowMs) {
+        scanHooks.slow++;
+        log.warn('files: looking for uses of files held the database connection for long', { ms: Math.round(b.used), route: searchRoute() });
+      }
+    }
+  }
+}
+function* limitedTx<R>(b: Budget, body: () => Q<R>, dialect: Dialect): Q<R> {
   return yield* tx(function* () {
     if (dialect !== 'postgres') return yield* body();
     const base = Number(yield* value<string>("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'"));
@@ -199,9 +221,10 @@ export function placeSql(p: Place, filter: boolean, dialect: Dialect = DB_DRIVER
 /**
  * For tests and measurements: `where` adds a condition to every scan statement of a table (to make one slow),
  * `before` is called before each statement; the rest counts statements, rows and document bytes that travelled, and
- * keeps the largest single read of documents (bytes) and the longest single statement (ms).
+ * keeps the largest single read of documents (bytes) and the longest single statement (ms). `slow` counts the
+ * warnings for a long hold.
  */
-export const scanHooks: { where: ((table: string) => string | null) | null; before: ((table: string) => void) | null; statements: number; rows: number; bytes: number; largestRead: number; longestMs: number } = {
+export const scanHooks: { where: ((table: string) => string | null) | null; before: ((table: string) => void) | null; statements: number; rows: number; bytes: number; largestRead: number; longestMs: number; slow: number } = {
   where: null,
   before: null,
   statements: 0,
@@ -209,6 +232,7 @@ export const scanHooks: { where: ((table: string) => string | null) | null; befo
   bytes: 0,
   largestRead: 0,
   longestMs: 0,
+  slow: 0,
 };
 function* timed<T>(table: string, b: Budget, q: () => Q<T>): Q<T> {
   scanHooks.before?.(table);
