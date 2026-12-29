@@ -406,6 +406,17 @@ accepted limit as for `clear:`), and someone who came into the workspace after t
 account before the operator decides. The owner is gone and the org is closed, so nobody is left to let them in;
 people who still have an account are found by the last check.
 
+Two limits of `delete`, accepted (review of the routes, N1 and N2):
+
+- **A late writer whose account goes too.** Someone who writes in a kept `unknown` workspace after the erasure
+  stops `delete` while their account exists (`others_work`). Once that account is deleted as well, their page names
+  the stand-in, `alone:` is still on the task, and `delete` goes through. It needs somebody getting into a
+  workspace with no members whose org is closed: by the database or by a route that does not exist today.
+- **Work added between the checks and the transaction.** The full question (members, shares, work) is asked right
+  before the deleting transaction; inside it only members and shares are asked again. A member let in during that
+  window is found (`others_member`); work written in it by someone who is neither a member nor holds a share is
+  not. The window is milliseconds wide, the same limit as for `clear:`.
+
 The closed-org hold (`CLOSED_ORG_RETENTION_HOLD`) stops `delete` as it stops the retention job (`held`). It does not
 stop `not_theirs`.
 
