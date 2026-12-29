@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 import { startMockCore, type MockCore } from './fixtures/mockCore.ts';
+import { settled, storedPath } from './helpers/storage.ts';
 
 const PUBLIC = 'http://localhost:5173';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nv-core-erasure-'));
@@ -207,6 +208,64 @@ test('core order (org.closed + membership.removed, then account.deleted): the cl
   const row = db.prepare('SELECT * FROM core_account_deletions WHERE deletion_id = ?').get(d.id) as { org_ids: string | null };
   assert.equal(row.org_ids, null);
   assert.ok(!JSON.stringify(row).includes(sub) && !JSON.stringify(row).includes(PERSONAL));
+});
+
+/** Upload a file into a workspace, attached to a page; the row id, its link and where its object is stored. */
+async function uploadTo(u: TestUser, ws: string, pageId: string) {
+  const r = await fetch(`${app.origin}/api/workspaces/${ws}/files?pageId=${pageId}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${u.token}`, 'content-type': 'application/octet-stream', 'x-filename': 'note.txt' },
+    body: new Uint8Array(Buffer.from(`file ${crypto.randomUUID()}`)),
+  });
+  assert.equal(r.status, 200, 'upload');
+  const data = (await r.json()) as { id: string; url: string };
+  return { id: data.id, url: data.url, path: await storedPath(data.id) };
+}
+/** Put text (a file's link) on a page. */
+async function writeOn(pageId: string, text: string) {
+  const Y = await import('yjs');
+  (await import('../server/collab.ts')).editPageDoc(pageId, (doc) => {
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText(text)]);
+    doc.getXmlFragment('default').push([p]);
+  });
+}
+
+test('core order: a file of the closed personal workspace that a page in another workspace still shows is kept and stays openable; the rest go', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Petra');
+  const other = await app.signUp('Quinn');
+  const nb = (await app.call('POST', `/workspaces/${other.wsId}/notebooks`, other.token, { name: 'Theirs', visibility: 'shared' })).data.id as string;
+  const sec = (await app.call('POST', `/notebooks/${nb}/sections`, other.token, { name: 'Sec' })).data.id as string;
+  const theirPage = (await app.call('POST', `/sections/${sec}/pages`, other.token, { title: 'A page that stays' })).data.id as string;
+  const page = (db.prepare("SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks b ON b.id = s.notebook_id WHERE b.workspace_id = ? AND p.title = 'Diary'").get(u.wsId) as { id: string }).id;
+  const copied = await uploadTo(u, u.wsId, page);
+  const onlyThere = await uploadTo(u, u.wsId, page);
+  await writeOn(page, `mine ${copied.url} ${onlyThere.url}`);
+  await writeOn(theirPage, `copied here ${copied.url}`);
+  assert.equal((await app.fetchFile(copied.url, other)).status, 200, 'before: the other person sees the file through their page');
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0, 'the personal workspace is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', u.user.id), 0, 'the account is erased');
+  const kept = db.prepare('SELECT workspace_id, page_id, created_by, detached_at FROM files WHERE id = ?').get(copied.id) as
+    | { workspace_id: string | null; page_id: string | null; created_by: string; detached_at: string | null }
+    | undefined;
+  assert.ok(kept, 'the file a page elsewhere shows stays');
+  assert.equal(kept.workspace_id, null);
+  assert.equal(kept.page_id, null);
+  assert.ok(kept.detached_at, 'marked: it can go later, with the last page that uses it');
+  assert.equal(kept.created_by, (await import('../server/db.ts')).DELETED_USER_ID, 'it no longer belongs to the erased person');
+  assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', onlyThere.id), 0, 'a file only the erased workspace used is gone');
+  await settled();
+  assert.equal(fs.existsSync(copied.path), true, 'the kept file is still stored');
+  assert.equal(fs.existsSync(onlyThere.path), false, 'the other one is not');
+  assert.equal((await app.fetchFile(copied.url, other)).status, 200, 'the other person can still open it');
+  const body = confirmsFor(d.id)[0].body as { counts: Record<string, number> };
+  assert.equal(body.counts.files_deleted, 1, `only the file that went is counted: ${JSON.stringify(body.counts)}`);
 });
 
 test('core order without former_member_ids (redacted or poll): the personal workspace is still found through its creator', async () => {
@@ -464,4 +523,73 @@ test('core order with other people in a team workspace: their content stays whol
   assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE created_by = ?', tess.user.id), 0);
   assert.equal(n('SELECT COUNT(*) AS n FROM core_memberships WHERE sub = ?', sub), 0);
   assert.equal((await app.call('GET', '/me', tess.token)).status, 401);
+});
+
+// ───────── Review round 2 (independent reviewer): the order of the file search and the personal workspace's erasure ─────────
+test('REVIEW R1 core order: a file of the erased person that only a page of their own closed personal workspace still names goes with the erasure', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Rosa');
+  const pid = (title: string) =>
+    (db.prepare('SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks b ON b.id = s.notebook_id WHERE b.workspace_id = ? AND p.title = ?').get(u.wsId, title) as { id: string }).id;
+  const diary = pid('Diary');
+  const plans = pid('Plans');
+  // Uploaded on Diary, also shown on Plans (copy and paste). Diary is then deleted for good: the file is kept, because Plans uses it.
+  const f = await uploadTo(u, u.wsId, diary);
+  await writeOn(diary, `scan ${f.url}`);
+  await writeOn(plans, `same scan ${f.url}`);
+  assert.equal((await app.call('DELETE', `/pages/${diary}`, u.token)).status, 200, 'Diary to the Trash');
+  assert.equal((await app.call('DELETE', `/trash/page/${diary}`, u.token)).status, 200, 'Delete forever');
+  const before = db.prepare('SELECT workspace_id, page_id, created_by FROM files WHERE id = ?').get(f.id) as { workspace_id: string | null; page_id: string | null; created_by: string };
+  assert.deepEqual(before, { workspace_id: null, page_id: null, created_by: u.user.id }, 'kept, loose, still the person\'s own');
+
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', u.user.id), 0, 'the account is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0, 'the personal workspace is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM pages WHERE id = ?', plans), 0, 'the only page that named the file is erased');
+  await settled();
+  const left = db.prepare('SELECT workspace_id, page_id, created_by, detached_at, name FROM files WHERE id = ?').get(f.id);
+  assert.equal(left, undefined, `nothing names the file any more and nobody can open it, yet its row stays: ${JSON.stringify(left)}`);
+  assert.equal(fs.existsSync(f.path), false, 'and its content is still stored');
+});
+
+test('core order: a file kept earlier that only a page of the erased personal workspace names goes with it; one a page elsewhere also shows stays', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Rosa');
+  const other = await app.signUp('Sam');
+  const nb = (await app.call('POST', `/workspaces/${other.wsId}/notebooks`, other.token, { name: 'Theirs', visibility: 'shared' })).data.id as string;
+  const sec = (await app.call('POST', `/notebooks/${nb}/sections`, other.token, { name: 'Sec' })).data.id as string;
+  const theirPage = (await app.call('POST', `/sections/${sec}/pages`, other.token, { title: 'A page that stays' })).data.id as string;
+  const page = (db.prepare("SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks b ON b.id = s.notebook_id WHERE b.workspace_id = ? AND p.title = 'Diary'").get(u.wsId) as { id: string }).id;
+  // Files kept earlier (no page, no workspace, the mark), uploaded by the other person and marked directly; how files
+  // get the mark is covered in tests/account-deletion-files.test.ts.
+  const keptEarlier = async () => {
+    const r = await fetch(`${app.origin}/api/uploads`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${other.token}`, 'content-type': 'application/octet-stream', 'x-filename': 'note.txt' },
+      body: new Uint8Array(Buffer.from(`file ${crypto.randomUUID()}`)),
+    });
+    assert.equal(r.status, 200, 'upload');
+    const data = (await r.json()) as { id: string; url: string };
+    db.prepare('UPDATE files SET detached_at = ? WHERE id = ? AND workspace_id IS NULL AND page_id IS NULL').run(ts(), data.id);
+    return { id: data.id, url: data.url, path: await storedPath(data.id) };
+  };
+  const onlyThere = await keptEarlier();
+  const alsoElsewhere = await keptEarlier();
+  await writeOn(page, `${onlyThere.url} ${alsoElsewhere.url}`);
+  await writeOn(theirPage, `copied here ${alsoElsewhere.url}`);
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0, 'the personal workspace is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', onlyThere.id), 0, 'nothing that is left names it: gone');
+  assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ? AND detached_at IS NOT NULL', alsoElsewhere.id), 1, 'still shown elsewhere: stays');
+  await settled();
+  assert.equal(fs.existsSync(onlyThere.path), false);
+  assert.equal(fs.existsSync(alsoElsewhere.path), true);
+  assert.equal((await app.fetchFile(alsoElsewhere.url, other)).status, 200, 'and opens through the page that stays');
 });

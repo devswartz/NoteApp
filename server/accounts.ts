@@ -12,8 +12,10 @@ import { inTx } from './platform/db/index.ts';
 import { withAccountScope, type Db } from './data/db.ts';
 import * as repo from './data/accounts/repo.ts';
 import * as grantsRepo from './data/grants/repo.ts';
+import { holdWorkspaceFiles, settleHeldFiles } from './data/files/workspaceFiles.ts';
 import { rowToTask } from './data/tasks/repo.ts';
 import type { TaskRow } from './data/tasks/core.ts';
+import { log } from './log.ts';
 import { DB_DRIVER, FILES_DIR } from './config.ts';
 import { accessChanged, HttpError } from './access.ts';
 import { closeRoom, closeUserCollab } from './collab.ts';
@@ -21,7 +23,6 @@ import { closeUserEvents, publish } from './events.ts';
 import { coreWritesActive } from './identity/authority.ts';
 import type { AccountDeletionPreview } from '../shared/types.ts';
 import { sweepSoon } from './storage/files.ts';
-import { log } from './log.ts';
 
 export { DELETED_USER_ID };
 
@@ -189,8 +190,13 @@ export interface DeleteAccountOptions {
    * (coreErasurePlan).
    */
   coreErasure?: boolean;
-  /** Runs last inside the deletion's transaction (the erasure task marks itself erased in the same commit). */
-  inTransaction?: (tx: Db) => Promise<void>;
+  /**
+   * Runs inside the deletion's transaction, after the account is deleted and before its files are decided (the
+   * erasure task marks itself erased in the same commit). Whatever it deletes (the core erasure: personal workspaces
+   * the account had no membership in any more) is therefore gone when the search for remaining uses runs. It returns
+   * the pages it removed: their rooms, if still open, are not a use.
+   */
+  inTransaction?: (tx: Db) => Promise<void | { gonePages: string[] }>;
 }
 
 /** What eraseWorkspacesIn removed, and what to clean up after the commit (eraseWorkspacesAfterCommit). */
@@ -204,8 +210,10 @@ export interface WorkspaceErasure {
 /**
  * Delete whole workspaces and everything in them, inside the caller's transaction (core erasure of a personal org
  * whose account no longer has a membership in it: the core closed the org and ended the membership before
- * account.deleted arrived). Same steps as a doomed workspace in deleteAccount: files' rows, search index and activity
- * entries first, then the workspace (notebooks, sections, pages, tasks, templates and the org map row cascade).
+ * account.deleted arrived). Same steps as a doomed workspace in deleteAccount: search index and activity entries
+ * first, then the workspace (notebooks, sections, pages, tasks, templates and the org map row cascade), then its
+ * files: one that a page which stays (in any other workspace) still shows is kept, and all are kept when that can't
+ * be found out (server/data/files/workspaceFiles.ts).
  * Call eraseWorkspacesAfterCommit with the result once the transaction has committed.
  */
 export async function eraseWorkspacesIn(tx: Db, workspaceIds: string[]): Promise<WorkspaceErasure> {
@@ -215,16 +223,15 @@ export async function eraseWorkspacesIn(tx: Db, workspaceIds: string[]): Promise
   const nbIds = await repo.notebooksInWorkspaces(tx, workspaceIds);
   out.pageIds = await repo.pagesInNotebooks(tx, nbIds);
   const taskIds = await repo.tasksInWorkspaces(tx, workspaceIds);
-  const files = await repo.filesInWorkspaces(tx, workspaceIds);
-  for (const f of files) {
-    out.filePaths.push(path.join(FILES_DIR, f.id + f.ext));
-    await repo.deleteFile(tx, f.id);
-  }
+  const held = await holdWorkspaceFiles(tx, workspaceIds);
+  for (const f of held.templateFiles) await repo.deleteFile(tx, f.id);
   for (const id of out.pageIds) await repo.deletePageFts(tx, id);
   for (const id of nbIds) await repo.deleteNotebookActivity(tx, id);
   let n = 0;
   for (const id of workspaceIds) n += await repo.deleteWorkspace(tx, id);
-  out.counts = { workspaces_deleted: n, notebooks_deleted: nbIds.length, pages_deleted: out.pageIds.length, tasks_deleted: taskIds.length, files_deleted: files.length };
+  const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, out.pageIds, 'workspace erasure')).removed];
+  out.filePaths = gone.map((f) => path.join(FILES_DIR, f.id + f.ext));
+  out.counts = { workspaces_deleted: n, notebooks_deleted: nbIds.length, pages_deleted: out.pageIds.length, tasks_deleted: taskIds.length, files_deleted: gone.length };
   return out;
 }
 
@@ -329,22 +336,34 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     const doomedTasks = (await repo.tasksInWorkspaces(tx, doomed)).filter((id) => !taskIds.has(id));
     counts.tasks_deleted = taskIds.size + doomedTasks.length;
 
-    // 3. Files whose bytes must go: in workspaces that are deleted, on deleted pages, copies owned by private templates,
-    //    and the user's detached files (no workspace: only the uploader could see them).
+    // 3. Files whose bytes must go: copies owned by private templates and by the templates of workspaces that are
+    //    deleted. The uploads of those workspaces, files on deleted pages and the user's detached files (no workspace:
+    //    only the uploader sees their details) go too, unless something that stays still shows them (a page in
+    //    another workspace that a picture was copied to): decided in step 9, when everything else is gone. Until
+    //    then the uploads are taken out of their workspace, or their rows would go with it (workspaceFiles.ts).
     const privTemplates = await repo.privateTemplatesOf(tx, userId);
     const fileRows = new Map<string, string>();
     const collect = (rows: { id: string; ext: string }[]) => {
       for (const r of rows) fileRows.set(r.id, r.ext);
     };
-    if (doomed.length) collect(await repo.filesInWorkspaces(tx, doomed));
-    if (pageIds.length) collect(await repo.filesOnPages(tx, pageIds));
+    const held = await holdWorkspaceFiles(tx, doomed);
+    collect(held.templateFiles);
     if (privTemplates.length) collect(await repo.filesOfTemplates(tx, privTemplates));
-    collect(await repo.detachedFilesOf(tx, userId));
-    counts.files_deleted = fileRows.size;
-    for (const [id, ext] of fileRows) {
+    const maybeFiles = new Map<string, string>();
+    for (const r of [...held.files, ...(pageIds.length ? await repo.filesOnPages(tx, pageIds) : []), ...(await repo.detachedFilesOf(tx, userId))])
+      if (!fileRows.has(r.id)) maybeFiles.set(r.id, r.ext);
+    const removeFile = async (id: string, ext: string) => {
       filePaths.push(path.join(FILES_DIR, id + ext));
       await repo.deleteFile(tx, id);
-    }
+      counts.files_deleted++;
+    };
+    // A file without a page only: one that was attached to a page meanwhile stays (it is that page's now).
+    const removeLooseFile = async (id: string, ext: string) => {
+      if (!(await repo.deleteLooseFile(tx, id))) return;
+      filePaths.push(path.join(FILES_DIR, id + ext));
+      counts.files_deleted++;
+    };
+    for (const [id, ext] of fileRows) await removeFile(id, ext);
 
     // 4. Search index and activity entries about what goes (neither has a foreign key).
     for (const id of pageIds) await repo.deletePageFts(tx, id);
@@ -382,7 +401,30 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     for (const d of USER_FK_DECISIONS) await repo.repointUser(tx, d.table, d.column, DELETED_USER_ID, userId);
     await repo.deleteUser(tx, userId);
 
-    // 9. The notebooks that stay and the ones of other people the user could manage: the user's grants went with
+    // 9. What the caller removes in the same transaction (core erasure: the account's closed personal workspaces).
+    //    Before step 10, so that the search there sees the final state: a file that only a page of such a workspace
+    //    still named must go with the erasure, not be kept for a page that is deleted a moment later.
+    const alsoGone = (opts.inTransaction && (await opts.inTransaction(tx))) || { gonePages: [] };
+
+    // 10. The files left open in step 3. A page, task, comment or anything else that is left may still show one (a
+    //    picture copied to a shared page; a file "Delete forever" kept for another page): that one stays, now
+    //    "Deleted user"'s (step 8). The rest go. When the search can't be completed, all stay: wrongly keeping a
+    //    file is the lesser fault (docs/design/delete-forever-files.md).
+    if (maybeFiles.size) {
+      let used: Set<string> | null = null;
+      try {
+        used = await repo.filesStillUsed(tx, [...maybeFiles.keys()], [...pageIds, ...alsoGone.gonePages]);
+      } catch (e) {
+        log.warn('account deletion: file search failed, files kept', { candidates: maybeFiles.size, error: e instanceof Error ? e.name : 'unknown' });
+      }
+      const at = new Date().toISOString();
+      for (const [id, ext] of maybeFiles) {
+        if (used && !used.has(id)) await removeLooseFile(id, ext);
+        else await repo.keepFileDetached(tx, id, at);
+      }
+    }
+
+    // 11. The notebooks that stay and the ones of other people the user could manage: the user's grants went with
     //    them, so one of these may have nobody left who can manage it. The app's rule for that, the same as when
     //    someone leaves a workspace (grants.ensureManagers), makes the people with a personal Edit grant managers;
     //    with none, an owner or admin of the workspace can take the notebook over. Only these notebooks are looked
@@ -393,7 +435,6 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
       await grantsRepo.ensureManagers(tx, ws, ids);
       for (const id of ids) if (await grantsRepo.orphaned(tx, id, ws)) unmanaged.push(id);
     }
-    if (opts.inTransaction) await opts.inTransaction(tx);
   });
   for (let n = 1; ; n++) {
     try {

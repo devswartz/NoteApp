@@ -75,14 +75,14 @@ export function InvitePage() {
   // AUTH_MODE=oidc on the web (src/pages/loginView.ts): there is no password sign-up, so the invite starts the core's
   // sign-in (whose page offers "Create an account"), with the invite remembered, instead of /login?mode=register.
   const [coreOnly, setCoreOnly] = useState<{ name: string; inviteOnly: boolean } | null>(null);
+  // Also asked while signed in: "Switch account" needs to know where the next sign-in is.
   useEffect(() => {
-    if (user) return;
     get<AuthConfigView>('/auth/config')
       .then((c) => {
         if (loginKind(c, sameOriginApi()) === 'core') setCoreOnly({ name: c.oidc!.name, inviteOnly: coreSignupInviteOnly(c) });
       })
       .catch(() => {});
-  }, [user]);
+  }, []);
 
   useEffect(() => {
     captureInviteProof();
@@ -120,10 +120,11 @@ export function InvitePage() {
 
   // Most people arriving here have no account yet: open sign-up with the invited address filled in (they can still
   // switch to sign-in). Signing up with that address through the emailed link needs no confirmation email.
+  // Back to home afterwards: it finishes the remembered invite (App.tsx takePendingInvite).
+  const coreSignIn = () => coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email });
   const signInFirst = () => {
     rememberPendingInvite(token, info?.workspaceId ?? '', info?.page?.id);
-    // Back to home afterwards: it finishes the remembered invite (App.tsx takePendingInvite).
-    if (coreOnly) return window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email }));
+    if (coreOnly) return window.location.assign(coreSignIn());
     navigate(info ? `/login?mode=register&email=${encodeURIComponent(info.email)}` : '/login', { replace: true });
   };
 
@@ -178,7 +179,14 @@ export function InvitePage() {
                 <button
                   className="btn btn-primary btn-lg invite-cta"
                   onClick={() => {
-                    void signOut().then((out) => out && signInFirst());
+                    // Signing out loads the page afresh; where the core is the only way in, it goes straight there
+                    // instead (signOut's leaveTo), not through a reload of this page.
+                    const core = coreOnly ? coreSignIn() : undefined;
+                    void signOut({ leaveTo: core }).then((out) => {
+                      if (!out) return;
+                      if (core) rememberPendingInvite(token, info.workspaceId ?? '', info.page?.id);
+                      else signInFirst();
+                    });
                   }}
                 >
                   Switch account

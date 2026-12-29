@@ -308,10 +308,22 @@ export function* mayActOnTrashedTask(id: string, userId: string): Q<boolean> {
   }
 }
 
+/** What restore and "Delete forever" answer (404) for something that is not, or no longer, in the Trash. */
+export const NOT_IN_TRASH = 'That is not in the Trash';
+
 function* mustActOnTask(id: string, userId: string): Q<TaskTrashRoot> {
   const root = yield* taskTrashRoot(id);
-  if (!root || !(yield* mayActOnTrashedTask(id, userId))) throw new HttpError(404, 'That is not in the Trash');
+  if (!root || !(yield* mayActOnTrashedTask(id, userId))) throw new HttpError(404, NOT_IN_TRASH);
   return root;
+}
+
+/**
+ * First statement of a task batch's restore and of its purge: true only while the batch is still in the Trash. It
+ * writes nothing, but takes the root's row lock on Postgres, so of a restore and a purge at the same moment exactly
+ * one goes on (server/data/trash/core.ts claimEntry has the reasoning).
+ */
+function* claimTaskBatch(id: string): Q<boolean> {
+  return (yield* run('UPDATE tasks SET deleted_at = deleted_at WHERE id = ? AND trash_id = id AND deleted_at IS NOT NULL', [id])) > 0;
 }
 
 // ───────── Restore (= Undo) ─────────
@@ -368,14 +380,18 @@ function insertLine(doc: Y.Doc, anchor: TaskAnchor) {
  */
 export function* restoreTask(userId: string, id: string, opts: { placeLine?: boolean } = {}): Q<TaskRestored> {
   yield* mustActOnTask(id, userId);
-  const rows = yield* all<{ id: string; pageId: string | null; parentId: string | null; occ: string | null; anchor: string | null }>(
-    'SELECT id, page_id AS pageId, parent_id AS parentId, occurrence_of AS occ, trash_anchor AS anchor FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL',
-    [id],
-  );
-  const inBatch = new Set(rows.map((r) => r.id));
+  type Row = { id: string; pageId: string | null; parentId: string | null; occ: string | null; anchor: string | null };
+  let rows: Row[] = [];
   let movedTo = '';
   const lines: TaskAnchor[] = [];
   yield* tx(function* () {
+    // A purge may have taken the batch since it was checked above: then there is nothing to put back.
+    if (!(yield* claimTaskBatch(id))) throw new HttpError(404, NOT_IN_TRASH);
+    rows = yield* all<Row>(
+      'SELECT id, page_id AS pageId, parent_id AS parentId, occurrence_of AS occ, trash_anchor AS anchor FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL',
+      [id],
+    );
+    const inBatch = new Set(rows.map((r) => r.id));
     for (const r of rows) {
       // Its page is gone or in Trash: it comes back without a page (as private as the page was).
       if (r.pageId && !(yield* isLivePage(r.pageId))) {
@@ -418,9 +434,19 @@ export function* restoreTask(userId: string, id: string, opts: { placeLine?: boo
 
 // ───────── Delete forever ─────────
 
-/** Remove a trashed task batch for good: the task, its subtasks and its recurring history. */
-export function* purgeTask(id: string, userId: string | null): Q<void> {
+/**
+ * Remove a trashed task batch for good: the task, its subtasks and its recurring history. Only while it is still in
+ * the Trash at that moment: false, and nothing changed, when it was restored (or purged) in the meantime; with a
+ * `userId` that is a 404, as for anything that is not in the Trash.
+ */
+export function* purgeTask(id: string, userId: string | null): Q<boolean> {
   if (userId) yield* mustActOnTask(id, userId);
-  else if (!(yield* taskTrashRoot(id))) return;
-  (yield* run('DELETE FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL', [id]));
+  else if (!(yield* taskTrashRoot(id))) return false;
+  const purged = yield* tx(function* () {
+    if (!(yield* claimTaskBatch(id))) return false;
+    (yield* run('DELETE FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL', [id]));
+    return true;
+  });
+  if (!purged && userId) throw new HttpError(404, NOT_IN_TRASH);
+  return purged;
 }

@@ -181,6 +181,7 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
     const orgs: string[] = [];
     for (const o of await repo.personalOrgsOf(db, sub, userIds, known)) if (!(await repo.otherMemberIn(db, o.workspace_id, userIds))) orgs.push(o.org_id);
     const counts: Record<(typeof COUNT_KEYS)[number], number> = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])) as never;
+    let gonePages: string[] = [];
     const finish = async (tx: typeof db) => {
       // Personal-org workspaces deleteAccount did not reach (no membership left: the core closed the org and ended the
       // membership before account.deleted). Same transaction as the task's erased mark.
@@ -191,6 +192,7 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
       }
       const e = await eraseWorkspacesIn(tx, left);
       afterCommit.push(e);
+      gonePages = e.pageIds;
       counts.workspaces_deleted += e.counts.workspaces_deleted;
       counts.notebooks_deleted += e.counts.notebooks_deleted;
       counts.pages_deleted += e.counts.pages_deleted;
@@ -211,6 +213,7 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
           if (last) {
             counts.accounts_deleted++;
             await finish(tx);
+            return { gonePages };
           }
         },
       });

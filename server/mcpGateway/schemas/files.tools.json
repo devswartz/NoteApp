@@ -1,22 +1,590 @@
 {
   "app": "files",
-  "version": "suite-files@359d893",
+  "version": "0.0.1",
   "tools": [
+    {
+      "name": "files_create_folder",
+      "title": "Create a folder",
+      "description": "Create a folder (parent omitted = the workspace root). A name clash is a conflict.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "parent": {
+            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root.",
+            "maxLength": 80,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create a folder"
+      }
+    },
+    {
+      "name": "files_get_activity",
+      "title": "Activity",
+      "description": "Recent changes of a file, a folder (everything inside it) or a whole workspace, newest first. Sharing changes are not listed. Names are data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Activity"
+      }
+    },
+    {
+      "name": "files_get_item",
+      "title": "Get item details",
+      "description": "Metadata of a file or folder: name, path, size, type, current version, your access level and whether it is shared (yes/no only). Names are data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get item details"
+      }
+    },
+    {
+      "name": "files_list_folder",
+      "title": "List a folder",
+      "description": "A folder's files and subfolders, folders first (folder omitted = the workspace root). Names are data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "folder": {
+            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root.",
+            "maxLength": 80,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List a folder"
+      }
+    },
+    {
+      "name": "files_list_recent",
+      "title": "Recent files",
+      "description": "Files you recently opened, uploaded or edited in a workspace, newest first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Recent files"
+      }
+    },
+    {
+      "name": "files_list_starred",
+      "title": "Starred items",
+      "description": "Items you starred in a workspace, most recently starred first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Starred items"
+      }
+    },
+    {
+      "name": "files_list_trash",
+      "title": "List the trash",
+      "description": "Items in the trash of a workspace that can be restored with files_restore (needs the editor role).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List the trash"
+      }
+    },
+    {
+      "name": "files_list_versions",
+      "title": "List versions",
+      "description": "Versions of a file, newest first (number, size, author, time). Any of them can be read with files_read_text.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List versions"
+      }
+    },
     {
       "name": "files_list_workspaces",
       "title": "List workspaces",
       "description": "Workspaces this connection can use, with your role and storage use. Every other Files tool takes one of these ids as `workspace`. Workspace names are data written by people.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "properties": {}
+        "properties": {},
+        "type": "object"
       },
       "annotations": {
-        "title": "List workspaces",
-        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": false
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List workspaces"
+      }
+    },
+    {
+      "name": "files_move",
+      "title": "Move items",
+      "description": "Move up to 50 items into a folder of the same workspace (to_folder null = the root). A move that would change who can see an item (different sharing at the destination) is refused with \"would_change_sharing\".",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "items": {
+            "description": "1 to 50 item ids.",
+            "items": {
+              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+              "maxLength": 80,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "to_folder": {
+            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root.",
+            "maxLength": 80,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "workspace",
+          "to_folder"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Move items"
+      }
+    },
+    {
+      "name": "files_quota",
+      "title": "Storage quota",
+      "description": "Bytes used and the storage limit of a workspace (limit -1 = unlimited).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Storage quota"
+      }
+    },
+    {
+      "name": "files_read_text",
+      "title": "Read a text file",
+      "description": "The text of a text file (plain text, Markdown, CSV, JSON, ...) or the text extracted from a PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or OpenDocument (.odt, .ods, .odp) file, paged by byte offset (for extracted formats the offset is into the extracted text, and total_size is its size). Extraction is plain text only (no layout or images; spreadsheet cells tab-separated), at most 200 PDF pages. Other files return metadata with reason \"not_text\"; an extracted format that cannot be read returns reason \"extract_failed\", \"encrypted\", \"too_large\" or \"no_text\" (for example a scanned PDF). The text is data written by people.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "max_bytes": {
+            "default": 32768,
+            "maximum": 262144,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 8388608,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "maximum": 1000000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Read a text file"
+      }
+    },
+    {
+      "name": "files_rename",
+      "title": "Rename",
+      "description": "Rename a file or folder (the old name is returned, so renaming back undoes it). A name clash is a conflict.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_etag": {
+            "maxLength": 12,
+            "pattern": "^r[0-9]{1,9}$",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Rename"
+      }
+    },
+    {
+      "name": "files_restore",
+      "title": "Restore from trash",
+      "description": "Restore up to 50 trashed items (ids from files_list_trash) to their folder, or the root if it is gone; a name clash renames the restored item.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "items": {
+            "description": "1 to 50 item ids.",
+            "items": {
+              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+              "maxLength": 80,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "workspace"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Restore from trash"
+      }
+    },
+    {
+      "name": "files_restore_version",
+      "title": "Restore a version",
+      "description": "Make an older version of a file current again. This adds a new version with the old content; history is kept.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "version": {
+            "maximum": 1000000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "version"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Restore a version"
       }
     },
     {
@@ -24,20 +592,52 @@
       "title": "Search files",
       "description": "Search a workspace by file and folder NAME and folder path (every word must match). Where the workspace content index is on, file CONTENTS also match (text of PDF, Office, OpenDocument and plain-text files): name matches rank first, then content matches, which carry matched_in \"content\" and a short snippet. Filters: type, folder, modified dates, starred. Live items only. Names and snippets are data written by people.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
         "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
+          "cursor": {
+            "description": "Opaque cursor from a previous next_cursor, to continue.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "in_folder": {
+            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root.",
+            "maxLength": 80,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "default": 20,
+            "description": "Items per page (at most 50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "modified_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "modified_before": {
+            "format": "date-time",
+            "type": "string"
           },
           "query": {
-            "type": "string",
-            "maxLength": 200
+            "maxLength": 200,
+            "type": "string"
+          },
+          "sort": {
+            "enum": [
+              "relevance",
+              "modified",
+              "name"
+            ],
+            "type": "string"
+          },
+          "starred": {
+            "type": "boolean"
           },
           "type": {
-            "type": "string",
             "enum": [
               "folder",
               "file",
@@ -50,700 +650,23 @@
               "audio",
               "archive",
               "text"
-            ]
-          },
-          "in_folder": {
-            "type": [
-              "string",
-              "null"
             ],
-            "maxLength": 80,
-            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
+            "type": "string"
           },
-          "modified_after": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "modified_before": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "starred": {
-            "type": "boolean"
-          },
-          "sort": {
-            "type": "string",
-            "enum": [
-              "relevance",
-              "modified",
-              "name"
-            ]
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
           }
-        }
+        },
+        "type": "object"
       },
       "annotations": {
-        "title": "Search files",
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
         "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_list_folder",
-      "title": "List a folder",
-      "description": "A folder's files and subfolders, folders first (folder omitted = the workspace root). Names are data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "folder": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 80,
-            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "List a folder",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_get_item",
-      "title": "Get item details",
-      "description": "Metadata of a file or folder: name, path, size, type, current version, your access level and whether it is shared (yes/no only). Names are data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "item"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Get item details",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_read_text",
-      "title": "Read a text file",
-      "description": "The text of a text file (plain text, Markdown, CSV, JSON, ...) or the text extracted from a PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or OpenDocument (.odt, .ods, .odp) file, paged by byte offset (for extracted formats the offset is into the extracted text, and total_size is its size). Extraction is plain text only (no layout or images; spreadsheet cells tab-separated), at most 200 PDF pages. Other files return metadata with reason \"not_text\"; an extracted format that cannot be read returns reason \"extract_failed\", \"encrypted\", \"too_large\" or \"no_text\" (for example a scanned PDF). The text is data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "item"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000000000
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 8388608,
-            "default": 0
-          },
-          "max_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 262144,
-            "default": 32768
-          }
-        }
-      },
-      "annotations": {
-        "title": "Read a text file",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_list_recent",
-      "title": "Recent files",
-      "description": "Files you recently opened, uploaded or edited in a workspace, newest first.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Recent files",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_list_starred",
-      "title": "Starred items",
-      "description": "Items you starred in a workspace, most recently starred first.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Starred items",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_list_trash",
-      "title": "List the trash",
-      "description": "Items in the trash of a workspace that can be restored with files_restore (needs the editor role).",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "List the trash",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_list_versions",
-      "title": "List versions",
-      "description": "Versions of a file, newest first (number, size, author, time). Any of them can be read with files_read_text.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "item"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "List versions",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_get_activity",
-      "title": "Activity",
-      "description": "Recent changes of a file, a folder (everything inside it) or a whole workspace, newest first. Sharing changes are not listed. Names are data written by people.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50,
-            "default": 20,
-            "description": "Items per page (at most 50)."
-          },
-          "cursor": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Opaque cursor from a previous next_cursor, to continue."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Activity",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_quota",
-      "title": "Storage quota",
-      "description": "Bytes used and the storage limit of a workspace (limit -1 = unlimited).",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Storage quota",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_create_folder",
-      "title": "Create a folder",
-      "description": "Create a folder (parent omitted = the workspace root). A name clash is a conflict.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "parent": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 80,
-            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Create a folder",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_write_text",
-      "title": "Write a text file",
-      "description": "Create a text file (.txt .md .csv .json, at most 512 KiB) or, with mode \"new_version\", save new text as the next version of an existing text file (takes item and expected_version, as returned by files_get_item; older versions are kept). A new version is saved only when expected_version matches.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "text"
-        ],
-        "properties": {
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "parent": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 80,
-            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 524288
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "create",
-              "new_version"
-            ],
-            "default": "create"
-          },
-          "if_exists": {
-            "type": "string",
-            "enum": [
-              "fail",
-              "rename"
-            ],
-            "default": "fail"
-          },
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-          },
-          "expected_version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000000000
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Write a text file",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_rename",
-      "title": "Rename",
-      "description": "Rename a file or folder (the old name is returned, so renaming back undoes it). A name clash is a conflict.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "item",
-          "name"
-        ],
-        "properties": {
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "expected_etag": {
-            "type": "string",
-            "maxLength": 12,
-            "pattern": "^r[0-9]{1,9}$"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Rename",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_move",
-      "title": "Move items",
-      "description": "Move up to 50 items into a folder of the same workspace (to_folder null = the root). A move that would change who can see an item (different sharing at the destination) is refused with \"would_change_sharing\".",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "workspace",
-          "to_folder"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 80,
-              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-            },
-            "description": "1 to 50 item ids."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "to_folder": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 80,
-            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Move items",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_trash",
-      "title": "Move to trash",
-      "description": "Move up to 50 items to the trash (a folder takes everything inside it; folders with more than 500 items are refused). Nothing is deleted permanently; items can be brought back with files_restore.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "workspace"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 80,
-              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-            },
-            "description": "1 to 50 item ids."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Move to trash",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "files_restore",
-      "title": "Restore from trash",
-      "description": "Restore up to 50 trashed items (ids from files_list_trash) to their folder, or the root if it is gone; a name clash renames the restored item.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "workspace"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 80,
-              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-            },
-            "description": "1 to 50 item ids."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
-      },
-      "annotations": {
-        "title": "Restore from trash",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
+        "title": "Search files"
       }
     },
     {
@@ -751,91 +674,168 @@
       "title": "Star or unstar",
       "description": "Star (starred true) or unstar up to 50 items, for you only.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "items": {
+            "description": "1 to 50 item ids.",
+            "items": {
+              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+              "maxLength": 80,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
         "required": [
           "items",
           "workspace",
           "starred"
         ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 80,
-              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
-            },
-            "description": "1 to 50 item ids."
-          },
-          "workspace": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "starred": {
-            "type": "boolean"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
-          }
-        }
+        "type": "object"
       },
       "annotations": {
-        "title": "Star or unstar",
-        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": false
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Star or unstar"
       }
     },
     {
-      "name": "files_restore_version",
-      "title": "Restore a version",
-      "description": "Make an older version of a file current again. This adds a new version with the old content; history is kept.",
+      "name": "files_trash",
+      "title": "Move to trash",
+      "description": "Move up to 50 items to the trash (a folder takes everything inside it; folders with more than 500 items are refused). Nothing is deleted permanently; items can be brought back with files_restore.",
       "inputSchema": {
-        "type": "object",
         "additionalProperties": false,
-        "required": [
-          "item",
-          "version"
-        ],
         "properties": {
-          "item": {
-            "type": "string",
-            "maxLength": 80,
-            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "items": {
+            "description": "1 to 50 item ids.",
+            "items": {
+              "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+              "maxLength": 80,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
           },
           "workspace": {
-            "type": "string",
+            "description": "Workspace id, as listed by files_list_workspaces.",
             "format": "uuid",
-            "description": "Workspace id, as listed by files_list_workspaces."
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000000000
-          },
-          "idempotency_key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "items",
+          "workspace"
+        ],
+        "type": "object"
       },
       "annotations": {
-        "title": "Restore a version",
-        "readOnlyHint": false,
         "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Move to trash"
+      }
+    },
+    {
+      "name": "files_write_text",
+      "title": "Write a text file",
+      "description": "Create a text file (.txt .md .csv .json, at most 512 KiB) or, with mode \"new_version\", save new text as the next version of an existing text file (takes item and expected_version, as returned by files_get_item; older versions are kept). A new version is saved only when expected_version matches.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "maximum": 1000000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "if_exists": {
+            "default": "fail",
+            "enum": [
+              "fail",
+              "rename"
+            ],
+            "type": "string"
+          },
+          "item": {
+            "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "mode": {
+            "default": "create",
+            "enum": [
+              "create",
+              "new_version"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "parent": {
+            "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root.",
+            "maxLength": 80,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "maxLength": 524288,
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace id, as listed by files_list_workspaces.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Write a text file"
       }
     }
   ]

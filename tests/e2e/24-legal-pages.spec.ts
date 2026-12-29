@@ -55,7 +55,10 @@ test('a plain GET of /privacy, /terms and /support has the text in the HTML; oth
     expect(res.headers()['cache-control']).toBe('public, max-age=0');
     const html = await res.text();
     expect(html).toContain(`<title>${title} · Notivelo</title>`);
-    expect(html).toContain(`<div id="root"><div class="legal-page"><article class="legal-card">`);
+    // Inside Cloudflare's email opt-out comments, so its proxy leaves the contact address readable (server/legalPages.ts).
+    expect(html).toContain(`<div id="root"><!--email_off--><div class="legal-page"><article class="legal-card">`);
+    expect(html).toContain(`</article></div><!--/email_off--></div>`);
+    expect(html).not.toContain('/cdn-cgi/l/email-protection');
     expect(html).toContain(`<h1>${title}</h1>`);
     if (dated) expect(html).toContain('<p>Last updated: 28 December 2026</p>');
     expect(html).toContain('<a href="mailto:support@notiveloapp.com">support@notiveloapp.com</a>');
@@ -123,10 +126,17 @@ test('the app draws the same page over the text the server sent: no gap, nothing
     expect(watch, `${path}: the text never left the page and never showed twice`).toEqual({ missing: 0, doubled: 0 });
     // What the app drew is what the server sent.
     const same = await page.evaluate((html) => {
-      const sent = new DOMParser().parseFromString(html, 'text/html').querySelector('.legal-page')!.outerHTML;
+      // The server's page has the two email opt-out comments around it in #root. They are not part of the page: the
+      // app replaces everything in #root, so they are gone once it has drawn.
+      const sentRoot = new DOMParser().parseFromString(html, 'text/html').getElementById('root')!;
+      const kinds = [...sentRoot.childNodes].map((n) => (n.nodeType === Node.COMMENT_NODE ? `comment:${n.nodeValue}` : n.nodeName));
+      const sent = sentRoot.querySelector('.legal-page')!.outerHTML;
       const drawn = document.querySelector('.legal-page')!.outerHTML.replaceAll(' data-discover="true"', '');
-      return { same: sent === drawn, sent: sent.length, drawn: drawn.length };
+      const left = document.getElementById('root')!.innerHTML.includes('email_off');
+      return { same: sent === drawn, sent: sent.length, drawn: drawn.length, kinds, left };
     }, served);
+    expect(same.kinds, `${path}: what the server put in #root`).toEqual(['comment:email_off', 'DIV', 'comment:/email_off']);
+    expect(same.left, `${path}: the comments are gone once the app has drawn`).toBe(false);
     expect(same.same, `${path}: served ${same.sent} characters, drawn ${same.drawn}`).toBe(true);
   }
   // The link back still leads into the app (signed out: the sign-in page).

@@ -16,6 +16,7 @@ import { Button, Dialog, Input } from './ui.tsx';
 import { APP_NAME } from '../../shared/config.ts';
 import type { AccountDeletionPreview } from '../../shared/types.ts';
 import { t } from '../i18n/index.ts';
+import { sayAfterReload } from '../lib/freshPage.ts';
 
 const names = (list: { name: string }[]) => list.map((w) => `“${w.name}”`).join(', ');
 const DEFAULT_PROVIDER = 'Notivelo account';
@@ -102,7 +103,7 @@ export function DeleteAccountCard() {
     }
     await signOut({ discard: true });
     navigate('/login');
-    toast(t('account.delete.done', { app: APP_NAME }));
+    sayAfterReload(t('account.delete.done', { app: APP_NAME }), toast); // the page reloads after a sign-out
   };
 
   /** Full-page navigation to the core's "delete your account" page; the way back is a link on that page. */

@@ -10,6 +10,7 @@
 //   The {{…}} placeholders are filled as the page fills them: APP_NAME, LEGAL_CONTACT_EMAIL, LEGAL_OPERATOR_NAME.
 // - One renderer: shared/legalMarkdown.ts. It escapes all text and link targets and lets no HTML from the files or
 //   from the environment values through, and it adds no script or style, so the app's CSP applies unchanged.
+// - The text is wrapped in Cloudflare's <!--email_off--> comments, so its proxy leaves the contact address readable.
 // - Read and rendered once, when the server starts. A missing file (or a shell without the expected markers) is
 //   logged once and that address gets the plain shell, as before: the server never fails to start over this.
 import fs from 'node:fs';
@@ -20,6 +21,12 @@ import { LEGAL_DEFAULT_CONTACT_EMAIL, LEGAL_DEFAULT_OPERATOR_NAME, LEGAL_DOCS, e
 import { log } from './log.ts';
 
 const ROOT = '<div id="root"></div>';
+// Cloudflare's Email Address Obfuscation rewrites addresses in HTML it passes on to "[email protected]" plus a script
+// that puts them back: without JavaScript the contact address was unreadable. These comments are its documented
+// opt-out (developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation). They sit around the page
+// inside #root, not in it, so the markup is still exactly what the app draws; the app replaces all of #root.
+export const EMAIL_OFF = '<!--email_off-->';
+export const EMAIL_OFF_END = '<!--/email_off-->';
 const TITLE = /<title>[^<]*<\/title>/;
 
 /** The placeholder values, as GET /api/auth/config hands them to the page (server/routes/auth.ts). */
@@ -43,7 +50,7 @@ export function legalPageHtml(shell: string, doc: LegalDoc, source: string, valu
   // Function replacements: a "$" in the text must not be read as a replacement pattern.
   return shell
     .replace(TITLE, () => `<title>${escapeHtml(`${LEGAL_DOCS[doc].title} · ${values.APP_NAME ?? APP_NAME}`)}</title>`)
-    .replace(ROOT, () => `<div id="root">${legalBodyHtml(source, values)}</div>`);
+    .replace(ROOT, () => `<div id="root">${EMAIL_OFF}${legalBodyHtml(source, values)}${EMAIL_OFF_END}</div>`);
 }
 
 /** Builds the pages once. `dist` is the built web app, `legalDir` the folder with the Markdown files. */
