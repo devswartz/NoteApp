@@ -348,6 +348,10 @@ test('Daily expiry while an expired page is restored: that page is skipped whole
 
 // ── Over HTTP ──
 
+// This checks the answers only (one 200, one 404, and a page that matches the winner). It is NOT proof of the race fix:
+// the server handles the two requests one after the other on its one connection, so it passes without the claim too.
+// The proof is the tests above (a restore between the purge's read and its write) and, with two real sessions, those
+// in tests/trash-restore-race-pg.test.ts.
 test('Delete forever and Restore sent at the same moment: one answers 200, the other 404, and the page matches', async () => {
   const s = await space();
   for (let i = 0; i < 8; i++) {

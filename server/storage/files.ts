@@ -126,36 +126,57 @@ export function copyLegacyFile(from: { id: string; ext: string }, toId: string):
 /** A fresh files id (32 hex). */
 export const newFileId = () => crypto.randomBytes(16).toString('hex');
 
+/** For tests: runs between the check and the object delete, to force an interleaving or a crash. */
+export const sweepHooks: { beforeObjectDelete: ((sha256: string) => void | Promise<void>) | null } = { beforeObjectDelete: null };
+
 /**
  * Deletes the objects of blobs nobody references any more (refs ≤ 0, pin expired) and their rows. Returns how many
  * objects went. Also clears old presigned uploads from disk staging.
+ *
+ * Per blob, under its hash lock: (1) check again that it is still unused, (2) delete the object, (3) delete the row,
+ * still only if unused. The row is the record that an object may exist, so it goes LAST: a crash or a failed delete
+ * after (1) leaves the row, and the next sweep deletes the object again (deleting a missing object is not an error).
+ * Row first, as it was before, lost track of the object when the process died in between.
+ *
+ * Nothing can start using the blob between (1) and (3): uploads, imports and the storage migration take the same
+ * hash lock; a template copy (the one writer without it) refuses a blob whose refs are 0 (templates/core.ts copyFile).
  */
 export async function sweepBlobs(): Promise<number> {
   const { store, prefix } = fileStorage();
   let gone = 0;
+  const failed = new Set<string>(); // not retried within this sweep
   for (;;) {
     const now = new Date().toISOString();
     const rows = await withSystemScope('file storage sweep', (db) =>
       all<{ sha256: string }>(db, 'SELECT sha256 FROM file_blobs WHERE refs <= 0 AND (pinned_until IS NULL OR pinned_until < ?) ORDER BY sha256 LIMIT 200', [now]),
     );
-    if (!rows.length) break;
+    const todo = rows.filter((r) => !failed.has(r.sha256));
+    if (!todo.length) break;
     let progressed = false;
-    for (const { sha256 } of rows) {
+    for (const { sha256 } of todo) {
       await withHashLock(sha256, async () => {
-        const n = await withSystemScope('file storage sweep', (db) =>
-          run(db, 'DELETE FROM file_blobs WHERE sha256 = ? AND refs <= 0 AND (pinned_until IS NULL OR pinned_until < ?)', [sha256, new Date().toISOString()]),
-        );
-        if (!n) return;
-        progressed = true;
+        const unused = 'sha256 = ? AND refs <= 0 AND (pinned_until IS NULL OR pinned_until < ?)';
+        // (1) Still unused? As an UPDATE, so that on Postgres it waits for a transaction that is changing the row.
+        const claimed = await withSystemScope('file storage sweep', (db) => run(db, `UPDATE file_blobs SET pinned_until = NULL WHERE ${unused}`, [sha256, new Date().toISOString()]));
+        if (!claimed) return;
         try {
-          await store.delete(blobKey(sha256));
-          gone++;
+          await sweepHooks.beforeObjectDelete?.(sha256);
+          await store.delete(blobKey(sha256)); // (2)
         } catch (e) {
-          // Put the row back so the next sweep retries the delete.
-          await withSystemScope('file storage sweep', (db) =>
-            run(db, 'INSERT OR IGNORE INTO file_blobs (sha256, size, refs, created_at) VALUES (?, 0, 0, ?)', [sha256, new Date().toISOString()]),
-          );
+          // The row stays, so the next sweep retries the delete.
+          failed.add(sha256);
           log.warn('storage: object delete failed', { sha256, error: String(e) });
+          return;
+        }
+        // (3)
+        const n = await withSystemScope('file storage sweep', (db) => run(db, `DELETE FROM file_blobs WHERE ${unused}`, [sha256, new Date().toISOString()]));
+        if (n) {
+          progressed = true;
+          gone++;
+        } else {
+          // Must not happen (see above): a blob came into use while its object was being deleted.
+          log.error('storage: blob in use after its object was deleted', { sha256 });
+          failed.add(sha256);
         }
       });
     }

@@ -2,6 +2,8 @@
 // Rules and after-commit work (files, sockets, events) stay in server/accounts.ts. Same SQL and order as before.
 import { all, column, first, run } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
+import { runAsync } from '../../platform/db/dual.ts';
+import { filesStillUsed as searchFilesStillUsed } from '../files/purge.ts';
 
 const marks = (n: number) => Array(n).fill('?').join(',') || 'NULL';
 
@@ -116,11 +118,18 @@ export const deleteTask = (exec: Db, id: string) => run(exec, 'DELETE FROM tasks
 export const privateTemplatesOf = (exec: Db, userId: string) => column<string>(exec, "SELECT id FROM templates WHERE created_by = ? AND visibility = 'private'", [userId]);
 
 type FileRef = { id: string; ext: string };
-export const filesInWorkspaces = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE workspace_id IN (${marks(ids.length)})`, ids);
 export const filesOnPages = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE page_id IN (${marks(ids.length)})`, ids);
 export const filesOfTemplates = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE template_id IN (${marks(ids.length)})`, ids);
 export const detachedFilesOf = (exec: Db, userId: string) => all<FileRef>(exec, 'SELECT id, ext FROM files WHERE created_by = ? AND workspace_id IS NULL', [userId]);
 export const deleteFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files WHERE id = ?', [id]);
+/** Deletes a file that has no page (any more); returns 0, changing nothing, when a page holds it. */
+export const deleteLooseFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files WHERE id = ? AND page_id IS NULL', [id]);
+/**
+ * Which of these files anything that is left still names: the search of "Delete forever" (server/data/files/purge.ts),
+ * over every workspace and the open pages except `gonePages`. Throws when it can't be completed.
+ */
+export const filesStillUsed = (exec: Db, ids: string[], gonePages: string[]): Promise<Set<string>> => runAsync(exec, searchFilesStillUsed(ids, new Set(gonePages)));
+export { keepFileDetached } from '../files/workspaceFiles.ts';
 
 export const deletePageFts = (exec: Db, pageId: string) => run(exec, 'DELETE FROM pages_fts WHERE page_id = ?', [pageId]);
 export const deleteNotebookActivity = (exec: Db, notebookId: string) => run(exec, 'DELETE FROM activity WHERE notebook_id = ?', [notebookId]);

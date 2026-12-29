@@ -748,6 +748,23 @@ export function liveDocState(pageId: string): Uint8Array | null {
   return room ? Y.encodeStateAsUpdate(room.doc) : null;
 }
 
+/**
+ * The document of every page that is open right now, edits not saved yet included, except the pages in `except`
+ * (the Trash purge asks: is a file still used in a page somebody is editing? server/data/files/purge.ts). Also an
+ * update a room is holding back. A room stays in this list until its save has succeeded: saves are synchronous, and
+ * `persist` only drops a room after `persistNow` returned (a failed save keeps the room and retries).
+ */
+export function liveDocStates(except: ReadonlySet<string> = new Set()): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  for (const room of rooms.values()) {
+    if (except.has(room.pageId)) continue;
+    out.push(Y.encodeStateAsUpdate(room.doc));
+    out.push(Buffer.from(extractPage(room.doc).text, 'utf8')); // a URL typed as text is whole here, even when the update holds it in pieces
+    if (room.held) out.push(room.held);
+  }
+  return out;
+}
+
 /** A stored page row's doc as a Yjs update (an empty doc for a page never written in); null for no row. */
 export function storedDocState(row: { ydoc: Buffer | null } | undefined): Uint8Array | null {
   if (!row) return null;

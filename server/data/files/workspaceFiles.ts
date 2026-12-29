@@ -1,0 +1,92 @@
+// The files of a workspace that is deleted as a whole (with its owner's account, by its owner, or 30 days after its
+// org closed). A page that stays, in any other workspace, may still show one of them (a picture copied there): that
+// file must stay. Same rule and same search as "Delete forever" (server/data/files/purge.ts,
+// docs/design/delete-forever-files.md): wrongly keeping a file is fine, wrongly deleting one is not.
+//
+// Two steps around the workspace's DELETE, in the caller's transaction:
+//   1. holdWorkspaceFiles BEFORE: takes the files out of the workspace (files.workspace_id is ON DELETE CASCADE), so
+//      their rows outlive it.
+//   2. settleHeldFiles AFTER (when everything else the deletion removes is gone): one search over what is left. A file
+//      nothing names is deleted; one that is still named, and every file when the search can't be completed, stays
+//      without a workspace and with the `detached_at` mark (it goes with the last page that uses it: purgeCandidates).
+import { all, column, run } from '../../platform/db/index.ts';
+import { runAsync } from '../../platform/db/dual.ts';
+import type { Db } from '../db.ts';
+import { log } from '../../log.ts';
+import { filesStillUsed } from './purge.ts';
+
+export type FileRef = { id: string; ext: string };
+
+export interface HeldFiles {
+  /** Uploads of the workspaces (page attachments, pictures, page-less uploads): decided by settleHeldFiles. */
+  files: FileRef[];
+  /** Copies owned by the workspaces' templates: they go with their template (ON DELETE CASCADE), as before. */
+  templateFiles: FileRef[];
+  /** Every page of the workspaces: they go with it, so what they (or their open rooms) contain is no use of a file. */
+  pageIds: string[];
+}
+
+const marks = (n: number) => Array(n).fill('?').join(',');
+const NONE: HeldFiles = { files: [], templateFiles: [], pageIds: [] };
+
+/** Step 1, before the workspaces are deleted. */
+export async function holdWorkspaceFiles(tx: Db, workspaceIds: string[]): Promise<HeldFiles> {
+  if (!workspaceIds.length) return NONE;
+  const inWs = `workspace_id IN (${marks(workspaceIds.length)})`;
+  const templateFiles = await all<FileRef>(tx, `SELECT id, ext FROM files WHERE ${inWs} AND template_id IS NOT NULL`, workspaceIds);
+  const files = await all<FileRef>(tx, `SELECT id, ext FROM files WHERE ${inWs} AND template_id IS NULL`, workspaceIds);
+  const pageIds = await column<string>(
+    tx,
+    `SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.${inWs}`,
+    workspaceIds,
+  );
+  if (files.length) await run(tx, `UPDATE files SET workspace_id = NULL WHERE ${inWs} AND template_id IS NULL`, workspaceIds);
+  return { files, templateFiles, pageIds };
+}
+
+export interface SettledFiles {
+  /** Rows deleted: nothing that is left names them. */
+  removed: FileRef[];
+  /** Files that stay (still named somewhere, or the search failed). */
+  kept: number;
+  searchFailed: boolean;
+}
+
+/**
+ * Step 2, after the workspaces (and whatever else the caller deletes) are gone. `gonePages`: pages this deletion
+ * removed, whose open rooms must not count as a use. `what` names the deletion in the log line.
+ */
+export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: string[], what: string): Promise<SettledFiles> {
+  const out: SettledFiles = { removed: [], kept: 0, searchFailed: false };
+  if (!files.length) return out;
+  let used: Set<string> | null = null;
+  try {
+    used = await runAsync(tx, filesStillUsed(files.map((f) => f.id), new Set(gonePages)));
+  } catch (e) {
+    out.searchFailed = true;
+    log.warn(`${what}: file search failed, files kept`, { candidates: files.length, error: e instanceof Error ? e.name : 'unknown' });
+  }
+  const at = new Date().toISOString();
+  for (const f of files) {
+    if (used && !used.has(f.id)) {
+      // Only while it has no page: one attached to a page meanwhile is that page's now and stays.
+      if (await run(tx, 'DELETE FROM files WHERE id = ? AND page_id IS NULL', [f.id])) out.removed.push(f);
+    } else {
+      await keepFileDetached(tx, f.id, at);
+      out.kept++;
+    }
+  }
+  if (out.kept) log.info(`${what}: files kept`, { candidates: files.length, kept: out.kept, searchFailed: out.searchFailed });
+  return out;
+}
+
+/**
+ * A file that stays after its uploader, its page or its workspace went: no workspace (so its details are not listed
+ * to a whole workspace; its link keeps working where a page shows it) and the `detached_at` mark, which lets it go
+ * with the last page that uses it (purgeCandidates). The mark also means "kept for the pages that show it": such a
+ * file opens only through a page the person can open that shows it, never because they uploaded it (fileVisible), so
+ * being left without a page and a workspace does not hand it back to an uploader who had lost access. (Somebody who
+ * kept its link can still put it on a page of their own, as with every file.)
+ */
+export const keepFileDetached = (exec: Db, id: string, at: string) =>
+  run(exec, 'UPDATE files SET workspace_id = NULL, detached_at = COALESCE(detached_at, ?) WHERE id = ? AND page_id IS NULL', [at, id]);
