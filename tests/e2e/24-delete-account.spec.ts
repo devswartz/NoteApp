@@ -33,6 +33,8 @@ test('delete account: wrong password is refused, the right one deletes, signs ou
   await dialog.getByLabel('Password').fill(PASSWORD);
   await confirm.click();
   await expect(page).toHaveURL(/\/login/);
+  // Said on the fresh page the sign-out loads (src/lib/freshPage.ts sayAfterReload).
+  await expect(page.getByText(/^Your .+ account was deleted\.$/)).toBeVisible();
 
   // Gone for real: can't sign in; the other workspace outlived them; the one with only a plain member did not.
   expect((await request.post('/api/auth/login', { data: { email: owner.email, password: PASSWORD } })).status()).toBe(401);
