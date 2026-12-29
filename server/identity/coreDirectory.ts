@@ -107,8 +107,11 @@ export async function fetchOrg(orgId: string): Promise<CoreOrg | null> {
  * missing status as active). A closed org is answered 200 with status "closed" for an app that was ever installed in
  * it, in full or (once the core purged it) as a short form of id, kind, status and closed_at; closed_at may be missing
  * from the full form. `found: false` is a 404: the org is alive without this app, or unknown; never "closed".
+ * The status is trimmed and lower-cased ("Closed" is closed); one outside the statuses the core has (ORG_STATUSES) is
+ * no usable answer: `status` is null and the caller neither deletes on it nor stores it. `kind` is lower-cased too.
  * Throws CoreError on anything else (unreachable, 5xx, 401, 403, 429, a body that is not an org).
  */
+export const ORG_STATUSES = ['active', 'suspended', 'closing', 'closed'] as const;
 export type OrgRecheck = { found: false } | { found: true; status: string | null; closedAt: string | null; org: CoreOrg };
 export async function recheckOrg(orgId: string): Promise<OrgRecheck> {
   const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`);
@@ -117,7 +120,10 @@ export async function recheckOrg(orgId: string): Promise<OrgRecheck> {
   const body = r.body as Record<string, unknown>;
   const org = parseOrg(body);
   if (!org || org.id !== orgId) throw new CoreError('core /orgs answered with another org', r.status, null);
-  return { found: true, status: str(body.status), closedAt: org.closedAt ?? null, org };
+  const said = str(body.status)?.trim().toLowerCase() ?? null;
+  const status = said && (ORG_STATUSES as readonly string[]).includes(said) ? said : null;
+  const read: CoreOrg = { ...org, kind: org.kind.trim().toLowerCase(), status: status ?? org.status };
+  return { found: true, status, closedAt: org.closedAt ?? null, org: read };
 }
 
 /** GET /v1/orgs/{org}/members/{sub} (§3.5, the point lookup). Null on 404 (not a member, or the org isn't visible). */

@@ -19,7 +19,7 @@ import { all, column, first, run, tx, value, type Q } from '../../platform/db/du
 import { newBudget, type Budget } from '../files/scan.ts';
 import { NO_FILES, deleteUnreferenced, expiryDeletesFiles, logFilePurge, markToDecide, purgeCandidates, purgeDeletesFiles, type DecideWhy, type FilePurge } from '../files/purge.ts';
 import { sweepSoon } from '../../storage/files.ts';
-import { retentionHold } from '../../identity/retentionHold.ts';
+import { readRetentionHold, settleRetentionHold } from '../../identity/retentionHold.ts';
 import { log } from '../../log.ts';
 import type { TrashItem, TrashKind } from '../../../shared/types.ts';
 
@@ -612,13 +612,14 @@ export function* purgeExpired(at = new Date()): Q<number> {
     }
   }
   // The operator's hold on a closed org (server/identity/retentionHold.ts) covers its Trash too: nothing in the Trash
-  // of a held org's workspace expires. A value that can't be read holds the workspaces of every closed org.
-  const hold = retentionHold();
-  const heldIn = hold.malformed
-    ? yield* column<string>("SELECT workspace_id FROM org_workspaces WHERE org_status = 'closed'", [])
-    : hold.orgs.size
-      ? yield* column<string>(`SELECT workspace_id FROM org_workspaces WHERE org_id IN (${[...hold.orgs].map(() => '?').join(', ')})`, [...hold.orgs])
-      : [];
+  // of a held org's workspace expires. Ids are compared without regard to case. A value that can't be read, or that
+  // names an id matching no org, holds the workspaces of every closed org.
+  const named = readRetentionHold();
+  const rows = named.orgs.size
+    ? ((yield* all(`SELECT org_id, workspace_id FROM org_workspaces WHERE lower(org_id) IN (${[...named.orgs].map(() => '?').join(', ')})`, [...named.orgs])) as { org_id: string; workspace_id: string }[])
+    : [];
+  const hold = settleRetentionHold(named, rows.map((r) => r.org_id));
+  const heldIn = hold.malformed ? yield* column<string>("SELECT workspace_id FROM org_workspaces WHERE org_status = 'closed'", []) : rows.map((r) => r.workspace_id);
   if (heldIn.length) {
     const held = new Set(heldIn);
     const kept = expired.filter((r) => held.has(r.workspaceId)).length;

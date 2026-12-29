@@ -110,7 +110,7 @@ async function authorityState() {
     sweep: sweepStatus(),
     inbox: await inboxStatus(),
     accountDeletions: await deletionStatus(), // core account.deleted tasks per status (no subs)
-    closedOrgRetention: closedOrgRetentionStatus(), // the last run's counts (kept: hold, 404 at the core, personal orgs) and the hold
+    closedOrgRetention: await closedOrgRetentionStatus(), // the last run's counts (kept: hold, 404 at the core, personal orgs) and the hold
     mismatches: await withSystemScope('admin stats', async (db) => Object.fromEntries((await authorityRepo.openMismatchCounts(db)).map((r) => [r.kind, Number(r.n)]))),
   };
 }

@@ -277,7 +277,8 @@ everyone in `AUTH_MODE=oidc`): [account-deletion-reauth.md](account-deletion-rea
 ### Closed orgs (Q10; `server/identity/orgRetention.ts`, migration 040)
 
 `org.closed` (and an org read as `closed`) makes the workspace read-only at once (every role capped at viewer) and
-stores `org_workspaces.closed_at` (the event's or the read's `closed_at`, else the time first seen). An hourly job
+stores `org_workspaces.closed_at` (the event's or the read's `closed_at`, else the time first seen; a time in the
+future is stored as the time it was seen). An hourly job
 (core mode only) deletes a workspace whose org closed more than **30 days** ago through the same code as the old
 delete route (rows cascade; uploads and template files removed) and records a team org in `core_ignored_orgs`
 (`closed_content_deleted`) so it is never re-created. No schema change came with the rules below.
@@ -294,8 +295,15 @@ delete route (rows cascade; uploads and template files removed) and records a te
 - a 404 on a refresh and `app.uninstalled` no longer overwrite `closed` (they used to, and the row then left this
   job for good with its content kept and nobody told). Rows overwritten that way before this change cannot be told
   from really uninstalled orgs and are not repaired;
-- a row that is `closed` without a `closed_at` (from before these rules) gets a clock from the job: the core's
-  `closed_at` when its read gives one, else the time of that run. Never an earlier, guessed time.
+- a row that is `closed` without a `closed_at` (from before these rules) gets a clock from the job, after a read at
+  the core (`closed` or a 404 starts it; another status is applied instead; no usable answer: no clock in that run,
+  counted as `clockFailed`). The clock **always starts at the time of that run**, never at the core's older
+  `closed_at`: such a row was never due before, so its content gets 30 days from the moment the job first sees it.
+  At most 50 such rows per run, the ones tried longest ago first;
+- an older `closed_at` from the core never moves a running clock earlier, and a `closed_at` in the future (a fault
+  at the core) counts as the time of the run, on the event and on the re-read. On the re-read that moves the clock
+  to "now" each time the org comes due while the core keeps answering so: the content stays, and the alert
+  `closed_org_future_closed_at` says why.
 
 **Nothing is deleted on the stored row alone.** For each due org the job goes through this, in this order:
 
@@ -304,63 +312,91 @@ delete route (rows cascade; uploads and template files removed) and records a te
 
    | The core answers | What the job does |
    |---|---|
-   | 200, `closed` | goes on. A `closed_at` later than ours moves our clock later (never earlier); if the org is then no longer due, it waits |
-   | 200, another status | not deleted; the status is applied (the clock is cleared with it) |
+   | 200, `closed` | goes on. A `closed_at` later than ours moves our clock later (never earlier, never past the time of the run); if the org is then no longer due, it waits |
+   | 200, `active`, `suspended` or `closing` | not deleted; the status is applied (the clock is cleared with it). With a version **below** the stored one nothing is applied: the content is kept, counted as `keptStaleVersion`, and an alert is logged (`closed_org_stale_version`). An older answer must not reopen the row, and a row that stays closed with an answer nobody can apply needs a person |
+   | 200, a status outside those four | no usable answer: not deleted, nothing applied, asked again on the next run |
    | 404 | not deleted, and **never read as closed**: for the core, 404 means the org is alive but the app is not installed there, or the id is unknown. The row stays `closed`, so it is seen again on every run. See "Kept orgs" below |
-   | no answer, an error, 200 without a usable `status` or with another org's id | not deleted; the next hourly run asks again |
+   | no answer, an error, 200 without a `status` or with another org's id | not deleted; the next hourly run asks again |
 
+   The status is compared trimmed and in lower case (`Closed` is `closed`), and is stored that way.
    The core answers 200 `closed` for an org this app was ever installed in, also after its own purge (a short form:
    id, kind, status, closed_at); core v1.18.0 sends no `closed_at` in the full read of a closed org. Both are handled.
-3. A **personal** org also needs stored evidence that its owner's Notivelo account was deleted (`org.closed` alone
-   never deletes a personal workspace). Either:
+3. A **personal** org also needs stored evidence that its owner's account was deleted by an `account.deleted`
+   from the core (`org.closed` alone never deletes a personal workspace). The org counts as personal when **either**
+   the mapping row or the core's answer says so (a row written without a kind says `team`, the column's default).
+   The evidence is one of:
    - an `account.deleted` task that still names the account (`core_account_deletions.sub`: open, erased or failed)
-     for an owner of the org, or for the account that made the workspace; or
-   - the mapping was made by Notivelo itself for the owner (`mapped_by = 'personal_new'`), the workspace's creator
-     is the "Deleted user" stand-in, and no account that is still here is an owner of the org in the mirror. A
-     `users` row is only ever removed by an account deletion (`deleteAccountIn`: the person's own deletion, the
-     core's `account.deleted`, the clean-up of never-verified sign-ups), and only that code points
-     `workspaces.created_by` at the stand-in.
+     for an owner of the org (`org_role` owner in the mirror, any letter case), or for the account that made a
+     workspace Notivelo itself created for the org (`mapped_by = 'personal_new'`); or
+   - the mark the erasure itself left on the mapping: `org_workspaces.mapped_by = 'personal_erased'`. When the
+     `account.deleted` erasure keeps a personal workspace of the erased owner because someone else is in it, it
+     writes this in the same transaction that marks the task erased
+     ([core-account-erasure.md](core-account-erasure.md)). The mark names nobody and outlives the task's `sub` and
+     `org_ids` and the purge of the mirror, so the content an erased person left behind still goes 30 days after
+     the closing. It needs no owner row. A live account that is still tied to an owner of the org in the mirror
+     wins over the mark: kept, with the alert.
 
-   Anything else is not evidence: an unknown owner, an empty creator, a mapping Notivelo did not make itself
-   (`kept`, `auto`). The content is kept and reported (below). The erasure on `account.deleted` itself is unchanged
-   and does not wait for any of this ([core-account-erasure.md](core-account-erasure.md)).
+   Anything else is not evidence, and **an unknown owner means kept**: no owner row and no mark, a deleted creator
+   (the "Deleted user" stand-in), a mapping row of kind `team` for an org the core calls personal. In particular:
+   - an account deleted only in Notivelo, with no `account.deleted` from the core, never sets the mark (the person
+     may still sign in at the core and come back);
+   - a workspace that an erasure kept **before this change shipped** has no mark and is kept;
+   - `scripts/core-import/load-mapping.ts` (the one-time cutover import) rewrites `kind` and `mapped_by`: a re-run
+     would remove a mark, which again means kept.
+
+   Such content is kept and reported (below); a person decides. The mark is a value of an existing column
+   (`mapped_by` is plain text without a constraint, written only when a row is inserted, and read only here), so no
+   migration came with it. The erasure on `account.deleted` itself does not wait for any of this.
 4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due (and, for a
-   personal org, the evidence again). An org reopened, or closed anew, since step 2 is left alone. No transaction
-   is open during the read at the core.
+   personal org, the evidence again: evidence that went away since step 3 means nothing is deleted). An org
+   reopened, or closed anew, since step 2 is left alone. No transaction is open during the read at the core.
 
 What the re-read cannot do: an app cannot tell an org the core closed by mistake from one it closed rightly; the
 core answers `closed` for both. Protection against that case is the core's own fix, the 30 days, and the hold.
 
 **Kept orgs.** Orgs whose 30 days have passed and whose content stays are counted on every run and shown to an
 instance admin at `GET /admin/workspace-authority` → `closedOrgRetention.lastRun` (counts only, no ids):
-`keptHeld`, `keptNotVisible` (404), `keptPersonal` (no evidence), `keptCoreUnavailable`, with `notClosedAtCore`,
-`waiting`, `changedMeanwhile`, `clocksStarted`, `deleted`, `failed`. Each run that kept something logs one summary
-line. The first time per process an org is kept for a 404 or for missing evidence, an alert is logged with the org
-and workspace ids and no personal data (`core alert`, code `closed_org_not_visible` / `closed_personal_org_kept`).
-Such a workspace stays read-only until someone decides: nothing deletes it by itself.
+`keptHeld`, `keptNotVisible` (404), `keptPersonal` (no evidence), `keptStaleVersion`, `keptCoreUnavailable`, with
+`notClosedAtCore`, `waiting`, `changedMeanwhile`, `clocksStarted`, `clockFailed`, `deleted`, `failed`. Each run that
+kept something logs one summary line: at `warn` (`closed org retention: content kept past its 30 days, needs a
+look`) when something was kept for a 404, for missing personal evidence or for a stale version, else at `info`.
+When an org is kept for one of those three reasons (or its `closed_at` lies in the future), an alert is logged with
+the org and workspace ids and no personal data (`core alert`, code `closed_org_not_visible`,
+`closed_personal_org_kept`, `closed_org_stale_version`, `closed_org_future_closed_at`), and again **at most once a
+day** per org and code for as long as it lasts. The memory of what was already said is the process's: a restart
+says it again. Such a workspace stays read-only until someone decides: nothing deletes it by itself.
 
 **Operator hold** (`CLOSED_ORG_RETENTION_HOLD`, `server/identity/retentionHold.ts`). Stops the deletion of named
 orgs by hand, without a schema change.
 
 - *Set:* put the org ids (the core's org id, `org_workspaces.org_id`) in the server's environment, separated by
   commas or white space, e.g. `CLOSED_ORG_RETENTION_HOLD=<org id>,<org id>`, and restart the server. The value is
-  read on every run.
+  read on every run. Ids are compared without regard to letter case.
 - *What it stops:* the retention job skips a held org, and the daily 60-day Trash expiry skips the Trash of its
   workspace. It does not stop the erasure of an account on `account.deleted`, and it gives nobody access (the
   workspace stays read-only).
 - *Confirm it is active:* the log line `closed-org retention hold active` with `orgIds` (written when the value is
-  first read and whenever it changes), and `closedOrgRetention.hold` (`orgIds`, `malformed`) in
+  first read and whenever it changes), and `closedOrgRetention.hold` (`orgIds`, `malformed`, `unknownIds`) in
   `GET /admin/workspace-authority`; after a run with a held, due org, `lastRun.keptHeld` counts it.
 - *A value that cannot be read* (anything that is not a list of ids: quotes, `;`, `*`, …) holds **every** closed
   org and the Trash of every closed org, and logs the error `closed-org retention hold: value not readable, every
   closed org is held` (`hold.malformed: true`). Fix the value to get back to named orgs.
+- *An id that matches no org* (no `org_workspaces` row: a slip, a word such as `all`) is treated the same way:
+  **every** closed org and its Trash are held, the error `closed-org retention hold: an id matches no org, every
+  closed org is held` is logged with `unknownIds` (again once a day while it lasts), and the status page shows
+  `hold.malformed: true` with `hold.unknownIds`. A hold that silently protects nothing is worse than one that
+  protects too much.
+- *Side effect to know:* a held org can still be erased by `account.deleted` (the hold does not stop that). Its
+  mapping row goes with the workspace, so its id, still in the list, then matches no org and **holds everything**
+  until it is taken out of the list. The error line and the status page say which id.
 - *Remove:* take the id out of the variable (or unset it) and restart.
 - *After removal when the 30 days have already passed:* the hold does not move the clock. The next hourly run
   treats the org like any other due org: it is read again at the core and deleted if the answer is `closed` (and,
   for a personal org, the evidence is there). Its Trash entries older than 60 days go at the next daily expiry.
   There is no extra grace period: lift the hold only when the content may go.
 
-Tests: `tests/closed-org-retention.test.ts`.
+Tests: `tests/closed-org-retention.test.ts`; the reopening against the job's claim on two Postgres sessions:
+`tests/closed-org-retention-race-pg.test.ts`.
 
 Files of pages that left the Trash earlier. A page that is removed for good while its files stay stored (the daily
 60-day expiry; "Delete forever" with the file deletion switched off or after a failed search) takes the workspace link
