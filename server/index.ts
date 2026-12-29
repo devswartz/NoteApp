@@ -13,6 +13,7 @@ import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification
 import { startReminderScheduler } from './reminders/scheduler.ts';
 import { TRASH_DAYS } from './trash.ts';
 import { purgeExpired } from './data/trash/repo.ts';
+import { decideFilesAgain } from './data/files/decide.ts';
 import { logFileDeletionSettings } from './data/files/purge.ts';
 import { withSystemScope } from './data/db.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
@@ -103,6 +104,11 @@ setInterval(() => void housekeeping(), 6 * 3600_000).unref();
 // sweep unreferenced objects hourly.
 console.log(`file storage: ${fileStorage().provider} (${fileStorage().store.kind}, prefix ${fileStorage().prefix})`);
 startBlobSweeper();
+// Files whose "delete or keep" decision was lost (a failed search, or a stop right after their pages went) are
+// decided here: at start and hourly (server/data/files/purge.ts decideAgain).
+const decideFiles = () => decideFilesAgain().catch((e) => console.error('file decisions crashed', e));
+void decideFiles();
+setInterval(() => void decideFiles(), 3600_000).unref();
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();

@@ -38,8 +38,9 @@ export const templates = (exec: Db, workspaceId: string, userId: string) =>
 export const templateSections = (exec: Db, workspaceId: string) =>
   all<Row>(exec, 'SELECT ts.* FROM template_sections ts JOIN templates t ON t.id = ts.template_id WHERE t.workspace_id = ? ORDER BY ts.template_id, ts.section_id', [workspaceId]);
 // Without from_workspace_id (migration 049): it is only set on files that have left their workspace, and is no part of an export.
+// Nor are decide_after and decide_why (migration 050): a decision the server owes, nothing of the file's.
 export const files = async (exec: Db, workspaceId: string) =>
-  (await all<Row>(exec, 'SELECT * FROM files WHERE workspace_id = ? ORDER BY created_at, id', [workspaceId])).map(({ from_workspace_id: _from, ...row }) => row as Row);
+  (await all<Row>(exec, 'SELECT * FROM files WHERE workspace_id = ? ORDER BY created_at, id', [workspaceId])).map(({ from_workspace_id: _from, decide_after: _after, decide_why: _why, ...row }) => row as Row);
 
 // ── Workspace import (all inside one transaction, in server/export.ts) ──
 

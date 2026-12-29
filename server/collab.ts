@@ -765,6 +765,9 @@ export function liveDocStates(except: ReadonlySet<string> = new Set()): Uint8Arr
   return out;
 }
 
+/** The pages that have a room open right now (server/data/files/purge.ts decideAgain). */
+export const openPageIds = (): string[] => [...rooms.values()].map((room) => room.pageId);
+
 /** A stored page row's doc as a Yjs update (an empty doc for a page never written in); null for no row. */
 export function storedDocState(row: { ydoc: Buffer | null } | undefined): Uint8Array | null {
   if (!row) return null;

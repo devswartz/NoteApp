@@ -9,16 +9,20 @@
 //      - the files that came from the workspace and were left stored when their page was removed for good
 //        (files.from_workspace_id, migration 049): they have no workspace any more, and without this no deletion of
 //        the workspace would ever find them;
-//      - files kept earlier (the `detached_at` mark, no workspace any more) that the workspace's pages name. Such a
-//        file may have been kept only for one of these pages; nothing else would look at it again once they are gone.
+//      - files kept earlier (the `detached_at` mark, no workspace any more) that the workspace's pages, tasks,
+//        templates or flow graphs name. Such a file may have been kept only for one of these; nothing else would
+//        look at it again once they are gone.
 //   2. settleHeldFiles AFTER (when everything else the deletion removes is gone): one search over what is left. A file
 //      nothing names is deleted; one that is still named, and every file when the search can't be completed, stays
 //      without a workspace and with the `detached_at` mark (it goes with the last page that uses it: purgeCandidates).
+//      A file that stays is looked at once more by the hourly job (the `decide_after` mark, migration 050; decideAgain
+//      in purge.ts): that retries a search that failed, and it settles the case of two deletions at the same moment
+//      that each kept a file because the other's pages still named it.
 import { all, column, run } from '../../platform/db/index.ts';
 import { runAsync } from '../../platform/db/dual.ts';
 import type { Db } from '../db.ts';
 import { log } from '../../log.ts';
-import { filesStillUsed, purgeCandidates } from './purge.ts';
+import { filesStillUsed, namedByWorkspaces, purgeCandidates } from './purge.ts';
 
 export type FileRef = { id: string; ext: string };
 
@@ -59,7 +63,8 @@ export async function holdWorkspaceFiles(tx: Db, workspaceIds: string[]): Promis
   // Files kept earlier, whoever uploaded them, that these pages (their versions, comments, tasks) name: the same
   // candidates as when the pages are deleted from the Trash. Still shown elsewhere, they stay (settleHeldFiles).
   const have = new Set(files.map((f) => f.id));
-  const named = (await runAsync(tx, purgeCandidates(pageIds, ''))).filter((id) => !have.has(id));
+  // And those that only something else of the workspaces names: a task without a page, a template, a flow graph.
+  const named = [...new Set([...(await runAsync(tx, purgeCandidates(pageIds, ''))), ...(await runAsync(tx, namedByWorkspaces(workspaceIds)))])].filter((id) => !have.has(id));
   for (let i = 0; i < named.length; i += 200) {
     const part = named.slice(i, i + 200);
     files.push(...(await all<FileRef>(tx, `SELECT id, ext FROM files WHERE id IN (${marks(part.length)}) AND detached_at IS NOT NULL AND workspace_id IS NULL AND page_id IS NULL`, part)));
@@ -110,6 +115,14 @@ export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: strin
  * file opens only through a page the person can open that shows it, never because they uploaded it (fileVisible), so
  * being left without a page and a workspace does not hand it back to an uploader who had lost access. (Somebody who
  * kept its link can still put it on a page of their own, as with every file.)
+ * It also gets the `decide_after` mark: the hourly job looks at it once more (decideAgain), whether it was kept
+ * because something names it or because the search could not be completed.
  */
 export const keepFileDetached = (exec: Db, id: string, at: string) =>
-  run(exec, 'UPDATE files SET workspace_id = NULL, detached_at = COALESCE(detached_at, ?) WHERE id = ? AND page_id IS NULL', [at, id]);
+  run(
+    exec,
+    `UPDATE files SET workspace_id = NULL, detached_at = COALESCE(detached_at, ?), decide_after = COALESCE(decide_after, ?),
+        decide_why = CASE WHEN decide_after IS NULL OR decide_why = 'expiry' THEN 'deletion' ELSE decide_why END
+      WHERE id = ? AND page_id IS NULL`,
+    [at, at, id],
+  );
