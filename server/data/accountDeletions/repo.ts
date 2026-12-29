@@ -254,6 +254,86 @@ export const personalOrgsOfOthers = async (exec: Db, sub: string, orgIds: string
 };
 
 /**
+ * The local accounts of every sub with an account.deleted task that still names it (open, erased or failed; a
+ * confirmed or closed task has forgotten its sub). To the closed-org job these are the accounts on their way out:
+ * what they left in a personal workspace is not "someone else's" (othersInWorkspace below).
+ */
+export const accountsWithDeletionTask = (exec: Db) =>
+  column<string>(
+    exec,
+    `SELECT id FROM users WHERE id <> 'deleted-user' AND (
+       external_sub IN (SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL)
+       OR id IN (SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL)) ORDER BY id`,
+    [],
+  );
+
+export type OthersReason = 'member' | 'share' | 'work';
+
+/**
+ * Is anyone but `mine` in the workspace, or has a live share in it, or has work in it? Asked before a personal
+ * workspace is deleted for its erased owner: what other people have there is not the owner's to take with them, so
+ * the workspace is kept (docs/design/core-org-authority.md, "Closed orgs"). Returns the first reason found, null when
+ * nothing shows anyone else. Read only; one existence query per source, each for this one workspace.
+ *
+ *   member  workspace_members
+ *   share   page_shares, notebook_shares, notebook_grants to a user
+ *   work    notebooks made; pages made or last edited; page versions; tasks made or completed; comment threads and
+ *           comments; files (also those a page elsewhere still shows, from_workspace_id); Flow graphs, their nodes,
+ *           edges and revisions (not the authorless "base" revision written when a graph's history began)
+ *
+ * Not read: being assigned a task, the activity log, tags and templates, invitations not yet accepted, and what the
+ * suite apps (Docs, Sheets, Slides, Files) keep in their own databases.
+ *
+ * `gone` says what work left by an account that no longer exists counts as. Such work names the "Deleted user"
+ * stand-in, or nobody (page versions and Flow rows lose their author):
+ *   'ignored'  only accounts that still exist count. The closed-org job: once the erased owner's accounts are gone
+ *              their own work looks the same, and counting it would keep every such workspace for good.
+ *   'counts'   it is someone else's. For a caller that asks while the owner's accounts still exist.
+ * Trashed pages, notebooks and tasks count like any other: they are still stored.
+ */
+export async function othersInWorkspace(exec: Db, workspaceId: string, mine: string[], gone: 'ignored' | 'counts'): Promise<OthersReason | null> {
+  const ask = async (build: (w: () => string, other: (col: string, nullIsGone?: boolean) => string) => string) => {
+    const params: unknown[] = [];
+    const w = () => {
+      params.push(workspaceId);
+      return '?';
+    };
+    // `nullIsGone`: a column the deletion of its account empties (ON DELETE SET NULL), so NULL is a former author.
+    const other = (col: string, nullIsGone = false) => {
+      const notMine = mine.length ? `${col} NOT IN (${mine.map(() => '?').join(',')})` : `${col} IS NOT NULL`;
+      params.push(...mine);
+      if (gone === 'ignored') return `(${col} <> 'deleted-user' AND ${notMine})`;
+      return nullIsGone ? `(${col} IS NULL OR ${notMine})` : `(${notMine})`;
+    };
+    return !!(await first(exec, `SELECT 1 AS x FROM ${build(w, other)} LIMIT 1`, params));
+  };
+  const toWorkspace = 'JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id';
+
+  if (await ask((w, o) => `workspace_members WHERE workspace_id = ${w()} AND ${o('user_id')}`)) return 'member';
+
+  if (await ask((w, o) => `page_shares ps JOIN pages p ON p.id = ps.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('ps.user_id')}`)) return 'share';
+  if (await ask((w, o) => `notebook_shares ns JOIN notebooks n ON n.id = ns.notebook_id WHERE n.workspace_id = ${w()} AND ${o('ns.user_id')}`)) return 'share';
+  if (await ask((w, o) => `notebook_grants g JOIN notebooks n ON n.id = g.notebook_id WHERE n.workspace_id = ${w()} AND g.principal_kind = 'user' AND ${o('g.principal_id')}`))
+    return 'share';
+
+  const work: Parameters<typeof ask>[0][] = [
+    (w, o) => `notebooks WHERE workspace_id = ${w()} AND ${o('created_by')}`,
+    (w, o) => `pages p ${toWorkspace} WHERE n.workspace_id = ${w()} AND (${o('p.created_by')} OR ${o('p.updated_by')})`,
+    (w, o) => `page_versions v JOIN pages p ON p.id = v.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('v.author_id', true)}`,
+    (w, o) => `tasks WHERE workspace_id = ${w()} AND (${o('created_by')} OR ${o('completed_by')})`,
+    (w, o) => `comment_threads WHERE workspace_id = ${w()} AND ${o('created_by')}`,
+    (w, o) => `comments c JOIN comment_threads t ON t.id = c.thread_id WHERE t.workspace_id = ${w()} AND ${o('c.author_id')}`,
+    (w, o) => `files WHERE (workspace_id = ${w()} OR from_workspace_id = ${w()}) AND ${o('created_by')}`,
+    (w, o) => `flow_graphs WHERE workspace_id = ${w()} AND ${o('created_by', true)}`,
+    (w, o) => `flow_nodes x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
+    (w, o) => `flow_edges x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
+    (w, o) => `flow_revisions x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND x.kind <> 'base' AND ${o('x.user_id', true)}`,
+  ];
+  for (const q of work) if (await ask(q)) return 'work';
+  return null;
+}
+
+/**
  * The account.deleted erasure, in its transaction, after the owner's own workspaces are gone: a personal org of the
  * erased owner whose workspace stays (someone else is in it) is marked. The mark names nobody, is on the mapping row
  * (which no later step of the task touches) and is what personalOwnerDeleted reads once the task has forgotten its sub.

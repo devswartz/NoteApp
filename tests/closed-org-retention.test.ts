@@ -691,8 +691,10 @@ async function leftByErasure(name: string, mappedBy = 'personal_new', days = 40)
   return p;
 }
 const MARK = 'personal_erased';
+/** The guest leaves the workspace (they made nothing in it): from then on it is the erased owner's alone. */
+const leaves = (p: { org: string; guest: TestUser }) => db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(p.org, p.guest.user.id);
 
-test('personal org the erasure kept (a guest is in it): marked in the erasure, deleted 30 days after the closing, not before', async () => {
+test('personal org the erasure kept (a guest is in it): marked in the erasure, kept while the guest is in it, deleted when due once it is the owner\'s alone', async () => {
   const p = await leftByErasure('Owner erased', 'personal_new', 10);
   assert.equal(mapping(p.org)?.mapped_by, MARK, 'the erasure left its mark on the mapping: a fixed word, no id of the person');
   const r = db.prepare('SELECT * FROM org_workspaces WHERE org_id = ?').get(p.org) as Record<string, unknown>;
@@ -701,7 +703,20 @@ test('personal org the erasure kept (a guest is in it): marked in the erasure, d
   assert.deepEqual(await retention(Date.now() + 19 * DAY), [], '29 days: not yet');
   assert.ok(exists(p.org));
   assert.equal((await lastRun()).lastRun.keptPersonal, 0, 'not due is not "kept"');
-  assert.deepEqual(await retention(Date.now() + 21 * DAY), [p.org], 'after 30 days it goes, with the task long confirmed');
+  assert.equal((await lastRun()).lastRun.keptShared, 0, 'not due is not "kept"');
+  // Due, and the mark says its owner was erased: but the guest is still in it. Nothing deletes other people's work.
+  const run = await logged(() => retention(Date.now() + 21 * DAY));
+  assert.deepEqual(run.out, [], 'kept for the guest');
+  assert.ok(exists(p.org));
+  assert.match(run.lines, /closed_personal_org_shared/);
+  assert.ok(!run.lines.includes(p.guest.user.id) && !run.lines.includes(p.sub), 'the alert names no person');
+  assert.deepEqual({ shared: (await lastRun()).lastRun.keptShared, personal: (await lastRun()).lastRun.keptPersonal }, { shared: 1, personal: 0 });
+  assert.doesNotMatch((await logged(() => retention(Date.now() + 21 * DAY))).lines, /closed_personal_org_shared/, 'alerted at most once a day');
+  assert.equal((await lastRun()).lastRun.keptShared, 1, 'counted on every run');
+  await alertClockAt(Date.now() + 25 * 3600_000);
+  assert.match((await logged(() => retention(Date.now() + 21 * DAY))).lines, /closed_personal_org_shared/, 'repeated a day later');
+  leaves(p);
+  assert.deepEqual(await retention(Date.now() + 21 * DAY), [p.org], 'the owner\'s alone now: it goes, with the task long confirmed');
   assert.ok(!exists(p.org));
   assert.equal(n('SELECT COUNT(*) AS n FROM core_ignored_orgs WHERE org_id = ?', p.org), 0);
 });
@@ -709,6 +724,8 @@ test('personal org the erasure kept (a guest is in it): marked in the erasure, d
 test('personal org the erasure kept, mapping not made by Notivelo (imported): the mirror named the erased owner, marked and deleted when due', async () => {
   const p = await leftByErasure('Imported mapping', 'auto');
   assert.equal(mapping(p.org)?.mapped_by, MARK);
+  assert.deepEqual(await retention(), [], 'kept while the guest is in it');
+  leaves(p);
   assert.deepEqual(await retention(), [p.org]);
 });
 
@@ -735,6 +752,10 @@ test('the erasure rolled back (a failure in its last transaction) leaves no mark
   assert.ok(exists(p.org));
   // Erased, not confirmed yet (the task still names the sub): the same rule, 30 days from the closing.
   assert.deepEqual(await retention(Date.now() + 19 * DAY), []);
+  assert.deepEqual(await retention(Date.now() + 21 * DAY), [], 'due, but the guest is in it');
+  assert.equal((await lastRun()).lastRun.keptShared, 1);
+  leaves(p);
+  assert.deepEqual(await retention(Date.now() + 19 * DAY), [], 'still 30 days from the closing');
   assert.deepEqual(await retention(Date.now() + 21 * DAY), [p.org]);
   db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
 });
@@ -768,6 +789,7 @@ test('personal org with the mark while a live account is tied to an owner of the
   assert.ok(exists(p.org));
   assert.match(run.lines, /closed_personal_org_kept/);
   db.prepare('DELETE FROM core_memberships WHERE org_id = ?').run(p.org);
+  leaves(p);
   assert.deepEqual(await retention(), [p.org], 'without that owner the mark is the proof again');
 });
 
@@ -853,7 +875,171 @@ test('hold: it wins over the erasure\'s mark', async () => {
   assert.ok(exists(p.org));
   assert.equal((await lastRun()).lastRun.keptHeld, 1);
   delete process.env[HOLD];
+  leaves(p);
   assert.deepEqual(await retention(), [p.org]);
+});
+
+// ── Personal orgs: other people in the workspace of an erased owner ──
+
+const others = async (ws: string, mine: string[], gone: 'ignored' | 'counts') => {
+  const { withSystemScope } = await import('../server/data/db.ts');
+  const { othersInWorkspace } = await import('../server/data/accountDeletions/repo.ts');
+  return withSystemScope('test', (d) => othersInWorkspace(d, ws, mine, gone));
+};
+const sql = (q: string, ...args: unknown[]) => db.prepare(q).run(...args);
+/** A notebook, a section and a page, made by the workspace's owner. */
+async function ownPage(u: TestUser) {
+  return locally(async () => {
+    const nb = (await app.call('POST', `/workspaces/${u.wsId}/notebooks`, u.token, { name: 'Own notes', visibility: 'private' })).data.id as string;
+    const sec = (await app.call('POST', `/notebooks/${nb}/sections`, u.token, { name: 'Sec' })).data.id as string;
+    const page = (await app.call('POST', `/sections/${sec}/pages`, u.token, { title: 'Own page' })).data.id as string;
+    assert.ok(nb && sec && page);
+    return { nb, sec, page };
+  });
+}
+
+test('who else is in a workspace: every source is read; the owner\'s own content, seeded content and a second account of theirs are nobody else', async () => {
+  const p = await personalOrg('Others by source');
+  const { nb, page } = await ownPage(p.u);
+  const guest = await locally(() => app.signUp('Others by source guest'));
+  const W = p.org;
+  const O = p.u.user.id;
+  const G = guest.user.id;
+  const at = ts();
+  const id = () => crypto.randomUUID();
+  await (await import('../server/data/db.ts')).withSystemScope('test', async (d) => (await import('../server/data/accounts/repo.ts')).ensureTombstone(d, 'deleted-user'));
+  for (const gone of ['ignored', 'counts'] as const) assert.equal(await others(W, [O], gone), null, `the owner alone, with the welcome content and their own page (${gone})`);
+
+  const task = id(), thread = id(), graph = id(), n1 = id(), n2 = id();
+  sql('INSERT INTO tasks (id, workspace_id, title, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', task, W, 'Own task', O, at, at);
+  sql('INSERT INTO comment_threads (id, workspace_id, page_id, created_by, created_at) VALUES (?, ?, ?, ?, ?)', thread, W, page, O, at);
+  sql('INSERT INTO flow_graphs (id, workspace_id, name, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', graph, W, 'Own graph', O, at, at);
+  for (const node of [n1, n2]) sql("INSERT INTO flow_nodes (id, graph_id, name, type, updated_by, created_at, updated_at) VALUES (?, ?, 'N', 'service', ?, ?, ?)", node, graph, O, at, at);
+  sql("INSERT INTO flow_revisions (graph_id, created_at, user_id, kind, snapshot) VALUES (?, ?, NULL, 'base', ?)", graph, at, Buffer.from('x'));
+  for (const gone of ['ignored', 'counts'] as const) assert.equal(await others(W, [O], gone), null, `more of the owner's own, and a graph's authorless first revision (${gone})`);
+
+  const x = id();
+  // [what, the reason expected, do it as `who`, undo]
+  const cases: [string, 'member' | 'share' | 'work', (who: string | null) => unknown, () => unknown][] = [
+    ['a member', 'member', (who) => sql("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", W, who, at), () => sql('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id <> ?', W, O)],
+    ['a page share', 'share', (who) => sql('INSERT INTO page_shares (page_id, user_id, can_edit, created_by, created_at) VALUES (?, ?, 0, ?, ?)', page, who, O, at), () => sql('DELETE FROM page_shares WHERE page_id = ?', page)],
+    ['a notebook share (the older table)', 'share', (who) => sql('INSERT INTO notebook_shares (notebook_id, user_id, created_by, created_at) VALUES (?, ?, ?, ?)', nb, who, O, at), () => sql('DELETE FROM notebook_shares WHERE notebook_id = ?', nb)],
+    ['a notebook grant', 'share', (who) => sql("INSERT INTO notebook_grants (notebook_id, principal_kind, principal_id, role, created_by, created_at) VALUES (?, 'user', ?, 'view', ?, ?)", nb, who, O, at), () => sql("DELETE FROM notebook_grants WHERE notebook_id = ? AND principal_id <> ?", nb, O)],
+    ['a notebook made', 'work', (who) => sql('UPDATE notebooks SET created_by = ? WHERE id = ?', who, nb), () => sql('UPDATE notebooks SET created_by = ? WHERE id = ?', O, nb)],
+    ['a page made', 'work', (who) => sql('UPDATE pages SET created_by = ? WHERE id = ?', who, page), () => sql('UPDATE pages SET created_by = ? WHERE id = ?', O, page)],
+    ['a page last edited', 'work', (who) => sql('UPDATE pages SET updated_by = ? WHERE id = ?', who, page), () => sql('UPDATE pages SET updated_by = NULL WHERE id = ?', page)],
+    ['a page in the Trash', 'work', (who) => sql('UPDATE pages SET created_by = ?, deleted_at = ?, deleted_by = ?, trash_id = id WHERE id = ?', who, at, O, page), () => sql('UPDATE pages SET created_by = ?, deleted_at = NULL, deleted_by = NULL, trash_id = NULL WHERE id = ?', O, page)],
+    ['a page version', 'work', (who) => sql('INSERT INTO page_versions (id, page_id, ydoc, author_id, page_updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', x, page, Buffer.from('x'), who, at, at), () => sql('DELETE FROM page_versions WHERE id = ?', x)],
+    ['a task made', 'work', (who) => sql('UPDATE tasks SET created_by = ? WHERE id = ?', who, task), () => sql('UPDATE tasks SET created_by = ? WHERE id = ?', O, task)],
+    ['a task completed', 'work', (who) => sql('UPDATE tasks SET completed_by = ? WHERE id = ?', who, task), () => sql('UPDATE tasks SET completed_by = NULL WHERE id = ?', task)],
+    ['a comment thread', 'work', (who) => sql('UPDATE comment_threads SET created_by = ? WHERE id = ?', who, thread), () => sql('UPDATE comment_threads SET created_by = ? WHERE id = ?', O, thread)],
+    ['a comment', 'work', (who) => sql("INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, ?, 'Hello', ?)", x, thread, who, at), () => sql('DELETE FROM comments WHERE id = ?', x)],
+    ['a file', 'work', (who) => sql("INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, 'a.txt', '.txt', 'text/plain', 1, ?, ?)", x, W, page, who, at), () => sql('DELETE FROM files WHERE id = ?', x)],
+    ['a file a page elsewhere still shows', 'work', (who) => sql("INSERT INTO files (id, workspace_id, from_workspace_id, name, ext, mime, size, created_by, created_at) VALUES (?, NULL, ?, 'a.txt', '.txt', 'text/plain', 1, ?, ?)", x, W, who, at), () => sql('DELETE FROM files WHERE id = ?', x)],
+    ['a Flow graph', 'work', (who) => sql('UPDATE flow_graphs SET created_by = ? WHERE id = ?', who, graph), () => sql('UPDATE flow_graphs SET created_by = ? WHERE id = ?', O, graph)],
+    ['a Flow node', 'work', (who) => sql('UPDATE flow_nodes SET updated_by = ? WHERE id = ?', who, n1), () => sql('UPDATE flow_nodes SET updated_by = ? WHERE id = ?', O, n1)],
+    ['a Flow edge', 'work', (who) => sql("INSERT INTO flow_edges (id, graph_id, source_id, target_id, type, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'reads', ?, ?, ?)", x, graph, n1, n2, who, at, at), () => sql('DELETE FROM flow_edges WHERE id = ?', x)],
+    ['a Flow revision', 'work', (who) => sql("INSERT INTO flow_revisions (graph_id, created_at, user_id, kind, snapshot) VALUES (?, ?, ?, 'edit', ?)", graph, at, who, Buffer.from('x')), () => sql("DELETE FROM flow_revisions WHERE graph_id = ? AND kind = 'edit'", graph)],
+  ];
+  /** Columns that are emptied when their account is deleted: the others name the "Deleted user" stand-in. */
+  const emptied = new Set(['a page version', 'a Flow graph', 'a Flow node', 'a Flow edge', 'a Flow revision']);
+  for (const [what, reason, does, undo] of cases) {
+    does(G);
+    assert.equal(await others(W, [O], 'ignored'), reason, `${what}: someone else's`);
+    assert.equal(await others(W, [O], 'counts'), reason, `${what}: someone else's (counts)`);
+    assert.equal(await others(W, [O, G], 'ignored'), null, `${what}: of a second account of the same person`);
+    assert.equal(await others(W, [O, G], 'counts'), null, `${what}: of a second account of the same person (counts)`);
+    undo();
+    assert.equal(await others(W, [O], 'counts'), null, `${what}: undone`);
+    // The same left by an account that is gone: the stand-in, or no author at all.
+    if (reason !== 'work') continue;
+    does(emptied.has(what) ? null : 'deleted-user');
+    assert.equal(await others(W, [O], 'ignored'), null, `${what}, its account gone: not counted by the closed-org job`);
+    assert.equal(await others(W, [O], 'counts'), 'work', `${what}, its account gone: someone else's to a caller that says so`);
+    undo();
+  }
+  // Another workspace's content is never read.
+  const far = await ownPage(guest);
+  assert.ok(far.page);
+  assert.equal(await others(W, [O], 'counts'), null);
+  assert.equal(await others(guest.wsId, [O], 'ignored'), 'member');
+  sql('DELETE FROM flow_graphs WHERE id = ?', graph);
+});
+
+test('personal org of an erased owner, a former member\'s work is in it: kept while that account exists, deleted once it is gone too', async () => {
+  const p = await personalOrg('Work left behind');
+  const { page } = await ownPage(p.u);
+  const guest = await locally(() => app.signUp('Work left behind guest'));
+  sql('UPDATE pages SET updated_by = ? WHERE id = ?', guest.user.id, page); // was in the workspace once, edited the owner's page, left
+  process.env.CORE_ACCOUNT_ERASURE = 'off'; // the owner's task is recorded and held
+  const id = await sendDeletion(p.sub, [p.org]);
+  await until(() => taskStatus(id) === 'open');
+  await closesPersonal(p);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', p.org), 0, 'nobody is a member');
+  const run = await logged(() => retention());
+  assert.deepEqual(run.out, []);
+  assert.match(run.lines, /closed_personal_org_shared/);
+  assert.equal((await lastRun()).lastRun.keptShared, 1);
+  // Once that account is deleted too, its edit is the "Deleted user" stand-in's, like the owner's own work will be.
+  const { deleteAccount } = await import('../server/accounts.ts');
+  await locally(async () => assert.ok(await deleteAccount(guest.user.id)));
+  assert.equal((db.prepare('SELECT updated_by FROM pages WHERE id = ?').get(page) as { updated_by: string }).updated_by, 'deleted-user');
+  assert.deepEqual(await retention(), [p.org]);
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
+});
+
+test('personal org with the owner\'s task on record, a live page share to someone outside it: kept; without the share it goes', async () => {
+  const p = await personalOrg('Shared page');
+  const { page } = await ownPage(p.u);
+  const reader = await locally(() => app.signUp('Shared page reader'));
+  sql('INSERT INTO page_shares (page_id, user_id, can_edit, created_by, created_at) VALUES (?, ?, 0, ?, ?)', page, reader.user.id, p.u.user.id, ts());
+  process.env.CORE_ACCOUNT_ERASURE = 'off'; // the task is recorded and held
+  const id = await sendDeletion(p.sub, [p.org]);
+  await until(() => taskStatus(id) === 'open');
+  await closesPersonal(p);
+  const run = await logged(() => retention());
+  assert.deepEqual(run.out, [], 'the reader still has the page');
+  assert.match(run.lines, /closed_personal_org_shared/);
+  assert.equal((await lastRun()).lastRun.keptShared, 1);
+  assert.equal(pageThere(page), true);
+  sql('DELETE FROM page_shares WHERE page_id = ?', page);
+  assert.deepEqual(await retention(), [p.org]);
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
+});
+
+test('personal org: the other member has an account.deleted of their own on record: not "someone else", deleted', async () => {
+  const p = await withGuest('Both erased');
+  const guestSub = crypto.randomUUID();
+  sql('UPDATE users SET external_sub = ? WHERE id = ?', guestSub, p.guest.user.id);
+  process.env.CORE_ACCOUNT_ERASURE = 'off'; // both tasks recorded and held: both accounts are still here
+  const ids = [await sendDeletion(p.sub, [p.org]), await sendDeletion(guestSub, [])];
+  await until(() => ids.every((i) => taskStatus(i) === 'open'));
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', p.org), 1, 'the guest is still a member');
+  assert.deepEqual(await retention(), [p.org]);
+  for (const i of ids) db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(i);
+});
+
+test('personal org: someone is let in between the check and the deletion: nothing is deleted, kept as shared', async () => {
+  const p = await withGuest('Let in meanwhile');
+  leaves(p);
+  process.env.CORE_ACCOUNT_ERASURE = 'off';
+  const id = await sendDeletion(p.sub, [p.org]);
+  await until(() => taskStatus(id) === 'open');
+  (await retentionModule()).retentionHooks.beforeDelete = () => {
+    sql("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", p.org, p.guest.user.id, ts());
+  };
+  assert.deepEqual(await retention(), []);
+  assert.ok(exists(p.org));
+  assert.deepEqual({ shared: (await lastRun()).lastRun.keptShared, changed: (await lastRun()).lastRun.changedMeanwhile }, { shared: 1, changed: 0 });
+  db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
+});
+
+test('a closed TEAM org is not part of this: deleted when due, whoever is in it', async () => {
+  const { ws } = await closedTeam('Team with people');
+  const other = await locally(() => app.signUp('Team with people member'));
+  sql("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", ws, other.user.id, ts());
+  assert.deepEqual(await retention(), [ws]);
+  assert.equal((await lastRun()).lastRun.keptShared, 0);
 });
 
 // ── The operator's hold ──
