@@ -158,7 +158,7 @@ test('673-1 kept: a leftover shown only by a version, a page in the Trash, a tas
   assert.notEqual((await app.fetchFile(byTask.url, up)).status, 200);
 });
 
-test('673-2 account deletion: the sole workspace takes a leftover a former member uploaded (who could still open it); a search failure keeps it', async () => {
+test('673-2 account deletion: a sole workspace that holds a former member\'s leftover stays, with its files; a workspace deleted for good takes leftovers, a search failure keeps them', async () => {
   const boss = await app.signUp('R673 Leaves');
   const up = await app.signUp('R673 Former');
   const s = await space(boss, 'Sole');
@@ -168,10 +168,13 @@ test('673-2 account deletion: the sole workspace takes a leftover a former membe
   assert.equal((await app.call('DELETE', `/workspaces/${s.ws}/members/${up.user.id}`, boss.token)).status, 200, 'member removed');
   clearCache();
   assert.equal((await app.fetchFile(theirs.url, up)).status, 200, 'the former member still opens their leftover');
+  // What another person has in the workspace is not the leaving account's to take along: the workspace stays,
+  // without members, and so does what other people have in it (server/accounts.ts keepWhatOthersUse).
   assert.equal(await deleteAccount(boss.user.id), true);
-  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(s.ws), undefined, 'the sole workspace went with the account');
-  await gone(own, 'own leftover');
-  await gone(theirs, 'the former member\'s leftover goes with the workspace');
+  assert.ok(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(s.ws), 'the sole workspace stays: a former member has a file in it');
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?').get(s.ws) as { n: number }).n, 0);
+  await gone(own, 'the account\'s own leftover goes with the account, as in any workspace that stays');
+  await kept(theirs, 'the former member\'s leftover stays');
 
   const boss2 = await app.signUp('R673 Leaves Too');
   const s2 = await space(boss2, 'Sole 2');

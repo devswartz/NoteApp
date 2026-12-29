@@ -109,12 +109,14 @@ export async function fetchOrg(orgId: string): Promise<CoreOrg | null> {
  * from the full form. `found: false` is a 404: the org is alive without this app, or unknown; never "closed".
  * The status is trimmed and lower-cased ("Closed" is closed); one outside the statuses the core has (ORG_STATUSES) is
  * no usable answer: `status` is null and the caller neither deletes on it nor stores it. `kind` is lower-cased too.
+ * `kind` on the answer itself is what the core said, "personal" or "team", and null when it said none or something
+ * else (`org.kind` reads a missing kind as team, as fetchOrg does): the account erasure takes null as unknown.
  * Throws CoreError on anything else (unreachable, 5xx, 401, 403, 429, a body that is not an org).
  */
 export const ORG_STATUSES = ['active', 'suspended', 'closing', 'closed'] as const;
-export type OrgRecheck = { found: false } | { found: true; status: string | null; closedAt: string | null; org: CoreOrg };
-export async function recheckOrg(orgId: string): Promise<OrgRecheck> {
-  const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`);
+export type OrgRecheck = { found: false } | { found: true; status: string | null; kind: 'personal' | 'team' | null; closedAt: string | null; org: CoreOrg };
+export async function recheckOrg(orgId: string, opts: { key?: boolean } = {}): Promise<OrgRecheck> {
+  const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`, { key: opts.key });
   if (r.status === 404) return { found: false };
   if (r.status !== 200 || !r.body || typeof r.body !== 'object') throw new CoreError(`core /orgs returned ${r.status}`, r.status, r.body);
   const body = r.body as Record<string, unknown>;
@@ -123,7 +125,8 @@ export async function recheckOrg(orgId: string): Promise<OrgRecheck> {
   const said = str(body.status)?.trim().toLowerCase() ?? null;
   const status = said && (ORG_STATUSES as readonly string[]).includes(said) ? said : null;
   const read: CoreOrg = { ...org, kind: org.kind.trim().toLowerCase(), status: status ?? org.status };
-  return { found: true, status, closedAt: org.closedAt ?? null, org: read };
+  const k = str(body.kind)?.trim().toLowerCase();
+  return { found: true, status, kind: k === 'personal' || k === 'team' ? k : null, closedAt: org.closedAt ?? null, org: read };
 }
 
 /** GET /v1/orgs/{org}/members/{sub} (§3.5, the point lookup). Null on 404 (not a member, or the org isn't visible). */
@@ -178,7 +181,11 @@ export async function fetchDeltaPage(token: string, cursor: string | null, limit
     const org = str(c.org);
     const sub = str(c.sub);
     if (!org || !sub) return [];
-    return [{ org, sub, status: str(c.status) ?? 'active', org_role: str(c.org_role) ?? 'guest', membership_version: num(c.membership_version), reason: str(c.reason), display_name: str(c.display_name) }];
+    const status = str(c.status) ?? 'active';
+    // No role on a live entry: the least one. On an ended entry (those ended by an account erasure carry none):
+    // unknown, never guest; orgSync endedRole decides what the mirror records.
+    const role = str(c.org_role) ?? (status === 'active' || status === 'suspended' ? 'guest' : 'unknown');
+    return [{ org, sub, status, org_role: role, membership_version: num(c.membership_version), reason: str(c.reason), display_name: str(c.display_name) }];
   });
   const orgs = (Array.isArray(b.orgs) ? (b.orgs as Record<string, unknown>[]) : []).flatMap((o) => {
     const id = str(o.id);

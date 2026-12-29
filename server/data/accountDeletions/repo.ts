@@ -56,8 +56,54 @@ function storedIds(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
   }
 }
 
-/** The task's stored org ids to look at (without the "owned:" entries). */
-export const orgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): string[] => storedIds(row).filter((x) => !x.startsWith(OWNED));
+// Further entries in the same JSON array (no new column; a server from before them reads each as an org id that matches
+// nothing, and keeps it when it adds ids):
+//   key:<org>                 the org id was a key of the core's former_member_ids map and has a mapping row here
+//   pid:<org>                 the event's personal_org_id (provisional name, core 1.19.0)
+//   owned:<org>               the org was shown to be the sub's own before anything was erased (ownedOrgIdsOf)
+//   clear:<org> | clear:ws:<workspace>            nobody else was in the workspace, had work or a share in it, asked
+//                             before any of the sub's accounts was deleted (afterwards their own work looks like a
+//                             former member's)
+//   kept:shared:<org> | kept:shared:ws:<workspace>  the workspace is kept because someone else is in it, or has work
+//                             or a share in it. `ws:` is a workspace with no org mapping
+//   kept:unknown:<org>        the workspace is kept because nothing shows whose it is, or the core could not say
+//   begun:1                   one of the sub's accounts is already deleted (a sub with several accounts whose erasure
+//                             stopped part-way): its work now names the "Deleted user" stand-in
+// While a task holds a kept: entry it is never confirmed (server/identity/accountErasure.ts).
+const KEY = 'key:';
+const PID = 'pid:';
+const CLEAR = 'clear:';
+const KEPT = 'kept:';
+const BEGUN = 'begun:';
+const TAGS = [OWNED, KEY, PID, CLEAR, KEPT, BEGUN];
+const tagged = (x: string) => TAGS.some((t) => x.startsWith(t));
+
+/** The task's stored org ids to look at (without the tagged entries). */
+export const orgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): string[] => storedIds(row).filter((x) => !tagged(x));
+
+export type KeptReason = 'shared' | 'unknown';
+/** `target` is an org id, or "ws:<workspace id>" for a workspace with no org mapping. */
+export interface KeptEntry {
+  reason: KeptReason;
+  target: string;
+}
+
+/** What the task says beyond its org ids. */
+export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys: string[]; pid: string | null; clear: string[]; kept: KeptEntry[]; begun: boolean } {
+  const ids = storedIds(row);
+  const of = (t: string) => ids.filter((x) => x.startsWith(t)).map((x) => x.slice(t.length));
+  const kept: KeptEntry[] = [];
+  for (const x of of(KEPT)) {
+    const i = x.indexOf(':');
+    const reason = x.slice(0, i);
+    if (i > 0 && (reason === 'shared' || reason === 'unknown') && x.length > i + 1) kept.push({ reason, target: x.slice(i + 1) });
+  }
+  return { keys: of(KEY), pid: of(PID)[0] ?? null, clear: of(CLEAR), kept, begun: of(BEGUN).length > 0 };
+}
+
+export const keptEntry = (k: KeptEntry) => `${KEPT}${k.reason}:${k.target}`;
+export const clearEntry = (target: string) => CLEAR + target;
+export const BEGUN_ENTRY = `${BEGUN}1`;
 
 /**
  * The personal orgs recorded on the task as the sub's own. Stored in the same JSON array as "owned:<org id>", so no
@@ -74,7 +120,45 @@ export const ownedOrgIdsOf = (row: Pick<DeletionRow, 'org_ids'> | undefined): st
  * while the task is open: once erased, nothing more is erased. Returns the stored list.
  */
 export async function addOrgIds(exec: Db, id: string, orgIds: string[]): Promise<string[]> {
-  return (await addStored(exec, id, orgIds.filter((x) => !x.startsWith(OWNED)))).filter((x) => !x.startsWith(OWNED));
+  return (await addStored(exec, id, orgIds.filter((x) => !tagged(x)))).filter((x) => !tagged(x));
+}
+
+/**
+ * The keys of the core's former_member_ids map, and the event's personal_org_id, on an open task. Of the keys only
+ * those with a mapping row here are kept (the core has no cap on their number; ours are bounded by our own data), each
+ * as an org id to look at and as "key:<org>": evidence that the sub was in that org. Only ever added: the core wipes
+ * the map to {} once the task is completed, and a later {} must not take away what an earlier, full map said. A key
+ * whose mapping row appears only later is not stored by this call; the erasure reads the core's list again before it
+ * decides anything on a missing key (accountErasure.ts).
+ */
+export async function addMapKeys(exec: Db, id: string, keys: string[], personalOrgId: string | null = null): Promise<void> {
+  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
+  if (!row || row.status !== 'open') return;
+  const have = new Set(storedIds(row));
+  const fresh = [...new Set(keys)].filter((k) => !tagged(k) && !have.has(KEY + k));
+  const mapped: string[] = [];
+  for (let i = 0; i < fresh.length; i += 400) {
+    const part = fresh.slice(i, i + 400);
+    mapped.push(...(await column<string>(exec, `SELECT org_id FROM org_workspaces WHERE org_id IN (${part.map(() => '?').join(',')})`, part)));
+  }
+  const entries = mapped.flatMap((k) => [k, KEY + k]);
+  // The first personal_org_id stays: a second, different one would be a contradiction, not a correction.
+  if (personalOrgId && !tagged(personalOrgId) && !taskFacts(row).pid) entries.push(PID + personalOrgId);
+  if (entries.length) await addStored(exec, id, entries);
+}
+
+/** Add tagged entries (clear:, kept:) to an open task. */
+export const addEntries = (exec: Db, id: string, entries: string[]) => addStored(exec, id, entries);
+
+/**
+ * Take entries off a task and put others on, whatever its status (not once it is confirmed or closed: then the list is
+ * gone). The erasure turning a "clear" into a "kept", and the review of kept workspaces dropping an entry.
+ */
+export async function swapEntries(exec: Db, id: string, drop: string[], add: string[]): Promise<void> {
+  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
+  if (!row || row.status === 'confirmed' || row.status === 'closed') return;
+  const next = [...new Set([...storedIds(row).filter((x) => !drop.includes(x)), ...add])].sort();
+  await run(exec, 'UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = ?', [JSON.stringify(next), id, row.status]);
 }
 
 /**
@@ -124,14 +208,48 @@ export const dueDeletions = (exec: Db, nowIso: string, limit: number) =>
     [nowIso, limit],
   );
 
-/** The erasure committed: same transaction as the erasure itself, so a crash never leaves "erased but open". */
-export const markErased = (exec: Db, id: string, result: 'erased' | 'no_data', counts: Record<string, number> | null, ts: string) =>
+/**
+ * The retry time of an erased task that holds a kept: entry: never due. The confirm step refuses such a task whatever
+ * this time says; the far-future time is for a server from before that rule (a rollback), whose confirm step picks up
+ * every erased task that is due and would confirm this one. It protects only as long as nobody resets the time by hand.
+ */
+export const KEPT_UNTIL = '9999-12-31T00:00:00.000Z';
+
+/**
+ * The erasure committed: same transaction as the erasure itself, so a crash never leaves "erased but open". `kept`:
+ * the task holds a kept: entry and is not to be confirmed (KEPT_UNTIL).
+ */
+export const markErased = (exec: Db, id: string, result: 'erased' | 'no_data', counts: Record<string, number> | null, ts: string, kept = false) =>
   run(
     exec,
-    `UPDATE core_account_deletions SET status = 'erased', result = ?, counts = ?, erased_at = ?, attempts = 0, next_attempt_at = NULL, last_error = NULL
+    `UPDATE core_account_deletions SET status = 'erased', result = ?, counts = ?, erased_at = ?, attempts = 0, next_attempt_at = ?, last_error = NULL
      WHERE deletion_id = ? AND status = 'open'`,
-    [result, counts ? JSON.stringify(counts) : null, ts, id],
+    [result, counts ? JSON.stringify(counts) : null, ts, kept ? KEPT_UNTIL : null, id],
   );
+
+/** Erased tasks that hold a kept: entry (unconfirmed; reviewed on every run of the erasure worker). Oldest first. */
+export const keptDeletions = (exec: Db) =>
+  all<DeletionRow>(exec, `SELECT * FROM core_account_deletions WHERE status = 'erased' AND org_ids LIKE '%"kept:%' ORDER BY received_at, deletion_id`, []);
+
+/** A kept task after its review: the retry time (KEPT_UNTIL, or NULL once no entry is left: it confirms), the note and the alert count. */
+export const setKeptState = (exec: Db, id: string, next: string | null, note: string | null, attempts: number) =>
+  run(exec, "UPDATE core_account_deletions SET next_attempt_at = ?, last_error = ?, attempts = ? WHERE deletion_id = ? AND status = 'erased'", [next, note, attempts, id]);
+
+/**
+ * Does a task that is not confirmed hold a kept: entry for the org? Then the closed-org retention job leaves the org's
+ * workspace alone: it was kept at the erasure for a reason the job cannot see any more (work that names the "Deleted
+ * user" stand-in), and stays until the entry goes.
+ */
+export async function orgKeptByTask(exec: Db, orgId: string): Promise<boolean> {
+  const rows = await all<Pick<DeletionRow, 'org_ids'>>(exec, `SELECT org_ids FROM core_account_deletions WHERE status IN ('open', 'erased', 'failed') AND org_ids LIKE '%"kept:%'`, []);
+  return rows.some((r) => taskFacts(r).kept.some((k) => k.target === orgId));
+}
+
+/** Does the row (a workspace, or an org's mapping of any kind) still exist? A kept entry whose target is gone is dropped. */
+export const keptTargetExists = async (exec: Db, target: string) =>
+  target.startsWith('ws:')
+    ? !!(await first(exec, 'SELECT 1 AS x FROM workspaces WHERE id = ?', [target.slice(3)]))
+    : !!(await first(exec, 'SELECT 1 AS x FROM org_workspaces WHERE org_id = ?', [target]));
 
 /** Final counts of an erased task (before its confirm). */
 export const setDeletionCounts = (exec: Db, id: string, counts: Record<string, number>) =>
@@ -205,22 +323,52 @@ export async function personalOwnerDeleted(exec: Db, orgId: string, workspaceId:
   return 'erased';
 }
 
-/**
- * The personal orgs among `orgIds` that the sub OWNS (personalOrgsOf also returns personal orgs it is only a member
- * of): the mirror names the sub as owner, or the workspace is one Notivelo made for the org (or already carries the
- * mark) and one of the sub's accounts created it. Read before the accounts are deleted.
- */
-export const personalOrgsOwnedBy = async (exec: Db, sub: string, userIds: string[], orgIds: string[]) => {
+/** What stored rows say about whose personal org this is (the erasure's rule, accountErasure.ts). */
+export interface OwnershipEvidence {
+  org_id: string;
+  workspace_id: string;
+  org_status: string | null;
+  /** The mirror names the sub as owner (an ended membership keeps its role; any letter case). */
+  mirrorOwner: boolean;
+  /** The mirror names another sub as owner. */
+  otherOwner: boolean;
+  /** The workspace was created by an account that still exists and is not one of the sub's. */
+  otherCreator: boolean;
+}
+
+/** The evidence for each personal org among `orgIds`. The sub's accounts are read from the users table, as in personalOrgsOfOthers. */
+export async function ownershipEvidence(exec: Db, sub: string, orgIds: string[]): Promise<OwnershipEvidence[]> {
   if (!orgIds.length) return [];
+  const rows = await all<{ org_id: string; workspace_id: string; org_status: string | null; a: number; b: number; c: number }>(
+    exec,
+    `SELECT o.org_id, o.workspace_id, o.org_status,
+       CASE WHEN EXISTS (SELECT 1 FROM core_memberships m WHERE m.org_id = o.org_id AND m.sub = ? AND lower(m.org_role) = 'owner') THEN 1 ELSE 0 END AS a,
+       CASE WHEN EXISTS (SELECT 1 FROM core_memberships m WHERE m.org_id = o.org_id AND m.sub <> ? AND lower(m.org_role) = 'owner') THEN 1 ELSE 0 END AS b,
+       CASE WHEN EXISTS (SELECT 1 FROM users x WHERE x.id = w.created_by AND x.id <> 'deleted-user' AND x.id <> ?
+                           AND (x.external_sub IS NULL OR x.external_sub <> ?)) THEN 1 ELSE 0 END AS c
+     FROM org_workspaces o JOIN workspaces w ON w.id = o.workspace_id
+     WHERE o.kind = 'personal' AND o.org_id IN (${orgIds.map(() => '?').join(',')}) ORDER BY o.org_id`,
+    [sub, sub, sub, sub, ...orgIds],
+  );
+  return rows.map((r) => ({ org_id: r.org_id, workspace_id: r.workspace_id, org_status: r.org_status, mirrorOwner: Number(r.a) === 1, otherOwner: Number(r.b) === 1, otherCreator: Number(r.c) === 1 }));
+}
+
+/**
+ * Workspaces with no org mapping that one of these accounts owns and nobody else is a member of: the ones the local
+ * rules delete with the last of the accounts (data/accounts/repo.ts planOwned), asked for all of the sub's accounts
+ * together, before any of them is deleted.
+ */
+export const unmappedOwnedAlone = (exec: Db, userIds: string[]) => {
+  if (!userIds.length) return Promise.resolve([] as string[]);
   const u = userIds.map(() => '?').join(',');
   return column<string>(
     exec,
-    `SELECT o.org_id FROM org_workspaces o
-     WHERE o.kind = 'personal' AND o.org_id IN (${orgIds.map(() => '?').join(',')}) AND (
-       o.org_id IN (SELECT org_id FROM core_memberships WHERE sub = ? AND lower(org_role) = 'owner')
-       ${userIds.length ? `OR (o.mapped_by IN ('personal_new', '${ERASED_MARK}') AND o.workspace_id IN (SELECT id FROM workspaces WHERE created_by IN (${u})))` : ''}
-     ) ORDER BY o.org_id`,
-    [...orgIds, sub, ...userIds],
+    `SELECT DISTINCT m.workspace_id FROM workspace_members m
+     WHERE m.user_id IN (${u}) AND m.role = 'owner'
+       AND NOT EXISTS (SELECT 1 FROM org_workspaces o WHERE o.workspace_id = m.workspace_id)
+       AND NOT EXISTS (SELECT 1 FROM workspace_members x WHERE x.workspace_id = m.workspace_id AND x.user_id NOT IN (${u}))
+     ORDER BY m.workspace_id`,
+    [...userIds, ...userIds],
   );
 };
 
@@ -294,8 +442,12 @@ export type Mine = string[] | 'withDeletionTask';
  *              their own work looks the same, and counting it would keep every such workspace for good.
  *   'counts'   it is someone else's. For a caller that asks while the owner's accounts still exist.
  * Trashed pages, notebooks and tasks count like any other: they are still stored.
+ *
+ * `only: 'access'` asks for members and shares alone (four index reads). For the look inside a deleting transaction,
+ * and only when the whole question was asked in the same attempt right before that transaction: it sees who can write
+ * now, not what someone wrote and left behind.
  */
-export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Mine, gone: 'ignored' | 'counts'): Promise<OthersReason | null> {
+export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Mine, gone: 'ignored' | 'counts', only?: 'access'): Promise<OthersReason | null> {
   const ask = async (build: (w: () => string, other: (col: string, nullIsGone?: boolean) => string) => string) => {
     const params: unknown[] = [];
     const w = () => {
@@ -322,6 +474,7 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Min
   if (await ask((w, o) => `notebook_shares ns JOIN notebooks n ON n.id = ns.notebook_id WHERE n.workspace_id = ${w()} AND ${o('ns.user_id')}`)) return 'share';
   if (await ask((w, o) => `notebook_grants g JOIN notebooks n ON n.id = g.notebook_id WHERE n.workspace_id = ${w()} AND g.principal_kind = 'user' AND ${o('g.principal_id')}`))
     return 'share';
+  if (only === 'access') return null;
 
   const work: Parameters<typeof ask>[0][] = [
     (w, o) => `tasks WHERE workspace_id = ${w()} AND (${o('created_by')} OR ${o('completed_by')})`,
@@ -335,7 +488,8 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Min
     (w, o) => `pages p ${toWorkspace} WHERE n.workspace_id = ${w()} AND (${o('p.created_by')} OR ${o('p.updated_by')})`,
     (w, o) => `page_versions v JOIN pages p ON p.id = v.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('v.author_id', true)}`,
     // Whose editor wrote into a page: names a former member who is neither the page's maker nor its last editor.
-    (w, o) => `page_clients WHERE workspace_id = ${w()} AND ${o('user_id')}`,
+    // Through the page's notebook: the row's own workspace_id is not updated when a notebook moves to another workspace.
+    (w, o) => `page_clients pc JOIN pages p ON p.id = pc.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('pc.user_id')}`,
     (w, o) => `flow_nodes x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
     (w, o) => `flow_edges x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
     (w, o) => `flow_revisions x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND x.kind <> 'base' AND ${o('x.user_id', true)}`,
@@ -380,7 +534,7 @@ export const personalOrgsOf = (exec: Db, sub: string, userIds: string[], orgIds:
 
 /** The org map row of a personal org (still there: its workspace was not deleted yet). */
 export const personalWorkspaceOf = (exec: Db, orgId: string) =>
-  first<{ org_id: string; workspace_id: string }>(exec, "SELECT org_id, workspace_id FROM org_workspaces WHERE org_id = ? AND kind = 'personal'", [orgId]);
+  first<{ org_id: string; workspace_id: string; org_status: string | null }>(exec, "SELECT org_id, workspace_id, org_status FROM org_workspaces WHERE org_id = ? AND kind = 'personal'", [orgId]);
 
 /** Another account still uses the workspace (then it is not the erased user's alone and is never deleted here). */
 export const otherMemberIn = async (exec: Db, workspaceId: string, userIds: string[]) =>

@@ -60,6 +60,11 @@ export async function endMembership(exec: Db, sub: string, org: string, ts: stri
   return n > 0;
 }
 
+/** The role of an ended membership, as the core stated it or as it follows from the org's kind (orgSync endedRole). */
+export async function setMembershipRole(exec: Db, sub: string, org: string, role: string): Promise<void> {
+  await run(exec, "UPDATE core_memberships SET org_role = ? WHERE sub = ? AND org_id = ? AND status = 'ended'", [role, sub, org]);
+}
+
 /** A repeat of a known state: only mark it as seen now (a full read ends rows it did not list). */
 export async function touchMembership(exec: Db, sub: string, org: string, ts: string): Promise<void> {
   await run(exec, 'UPDATE core_memberships SET synced_at = ? WHERE sub = ? AND org_id = ?', [ts, sub, org]);

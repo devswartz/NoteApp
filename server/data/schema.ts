@@ -252,12 +252,23 @@ export interface CoreAccountDeletionsTable {
   erase_by: Iso | null;
   source: string;
   attempts: number;
+  /**
+   * When to try again. '9999-12-31T00:00:00.000Z' is a sentinel (accountDeletions/repo.ts KEPT_UNTIL): the task is erased,
+   * keeps a workspace (a kept: entry in org_ids) and must not be confirmed. Never reset it by hand: this server would put
+   * it back, but a server from before the sentinel would confirm the task.
+   */
   next_attempt_at: Iso | null;
   last_error: string | null;
   received_at: Iso;
   erased_at: Iso | null;
   confirmed_at: Iso | null;
-  /** Migration 045: JSON array of org ids (former_member_ids keys, personal orgs found); cleared with `sub`. */
+  /**
+   * Migration 045: JSON array, cleared with `sub`. Plain entries are org ids (the personal orgs found). Tagged entries
+   * (an older server reads them as org ids that match nothing): key:<org> a key of the core's former_member_ids,
+   * pid:<org> the event's personal_org_id, owned:<org> the sub's own, clear:<org> | clear:ws:<workspace> nobody else was
+   * found in it, kept:shared:<org> | kept:shared:ws:<workspace> | kept:unknown:<org> kept and not confirmed, begun:1 one
+   * of the sub's accounts is already deleted (docs/design/core-account-erasure.md).
+   */
   org_ids: string | null;
 }
 
