@@ -395,6 +395,7 @@ const placeOf = (table: string): Place => ({
   text: REFERENCE_COLUMNS[table].text ?? [],
   blob: REFERENCE_COLUMNS[table].blob ?? [],
   packed: table === 'flow_revisions' ? ['snapshot'] : [],
+  intKey: table === 'flow_revisions',
   docs: DOC_TABLES.has(table),
 });
 

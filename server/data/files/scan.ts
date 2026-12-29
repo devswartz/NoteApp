@@ -130,6 +130,8 @@ export interface Place {
   table: string;
   /** Paging key: one or two columns. */
   key: string[];
+  /** The first key column is a whole number (Postgres bigint), not text. */
+  intKey?: boolean;
   text: string[];
   blob: string[];
   /** Columns that must always travel (gzipped content the database can't search): no filter for this table. */
@@ -141,8 +143,8 @@ export interface Place {
 }
 
 /** `col IN (the JSON array in @param)`: one statement text for any number of values. */
-export const inList = (col: string, param: string, dialect: Dialect = DB_DRIVER) =>
-  dialect === 'postgres' ? `${col} IN (SELECT k.v COLLATE "C" FROM json_array_elements_text(CAST(@${param} AS json)) AS k(v))` : `${col} IN (SELECT value FROM json_each(@${param}))`;
+export const inList = (col: string, param: string, dialect: Dialect = DB_DRIVER, int = false) =>
+  dialect === 'postgres' ? `${col} IN (SELECT ${int ? 'CAST(k.v AS bigint)' : 'k.v COLLATE "C"'} FROM json_array_elements_text(CAST(@${param} AS json)) AS k(v))` : `${col} IN (SELECT value FROM json_each(@${param}))`;
 
 const keyset = (key: string[]) => (key.length === 1 ? `t.${key[0]} > @k0` : `(t.${key[0]} > @k0 OR (t.${key[0]} = @k0 AND t.${key[1]} > @k1))`);
 
@@ -190,7 +192,7 @@ export function placeSql(p: Place, filter: boolean, dialect: Dialect = DB_DRIVER
   return {
     rows: (first) => select([...p.key, ...cols].map((c) => `t.${c}`).join(', '), first, t.textRows),
     keys: (first) => select(`${p.key.map((k) => `t.${k}`).join(', ')}, ${size} AS n`, first, t.keyRows),
-    fetch: `SELECT ${[...p.key, ...cols].map((c) => `t.${c}`).join(', ')} FROM ${p.table} t WHERE ${inList(`t.${p.key[0]}`, 'keys', dialect)}${order}`,
+    fetch: `SELECT ${[...p.key, ...cols].map((c) => `t.${c}`).join(', ')} FROM ${p.table} t WHERE ${inList(`t.${p.key[0]}`, 'keys', dialect, !!p.intKey)}${order}`,
   };
 }
 
