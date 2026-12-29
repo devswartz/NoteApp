@@ -820,6 +820,99 @@ test('a waiting task: no attempt is counted, one alert (core_deletion_waiting), 
   assert.equal(kept, 1);
 });
 
+/** A held task whose org the core answers for with `answer` (null: the mock's own answer, closed). Runs the worker `runs` times. */
+async function waitsOn(name: string, answer: { status: number; body: unknown } | ((org: string) => { status: number; body: unknown }), runs = 3) {
+  const p = await personalOrg(name);
+  await closedInOrder(p);
+  core.directory.state.orgReads.set(p.org, typeof answer === 'function' ? answer(p.org) : answer);
+  const d = await held(p.sub, [p.org]);
+  delete process.env.CORE_ACCOUNT_ERASURE;
+  const e = await erasure();
+  let lines = '';
+  for (let i = 0; i < runs; i++) {
+    setTask(d.id, 'next_attempt_at = ?', past());
+    lines += (await logged(() => e.runDeletions())).lines;
+  }
+  return { p, d, e, lines, t: task(d.id)! };
+}
+const openAnswer = (org: string) => ({ status: 200, body: { id: org, kind: 'personal', name: 'x', status: 'active', version: 1 } });
+const alertLine = (lines: string, code: string, id: string) => lines.split('\n').filter((l) => l.includes(`"${code}"`) && l.includes(id));
+
+test('a waiting task says why: "not closed" with the status, or no usable answer with what came instead; a 403 raises core_deletion_scope_missing once', async () => {
+  const open = await waitsOn('Why: open', openAnswer);
+  assert.match(open.t.last_error ?? '', /^waiting: waiting for the core to report 1 personal org\(s\) closed: 1 not closed at the core \(status active\)$/);
+  const said = alertLine(open.lines, 'core_deletion_waiting', open.d.id);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /not closed at the core \(status active\)/);
+  assert.equal(count(open.lines, 'core_deletion_scope_missing'), 0);
+
+  const down = await waitsOn('Why: 503', { status: 503, body: { status: 503 } });
+  assert.match(down.t.last_error ?? '', /1 without a usable answer \(503\)$/);
+  assert.match(alertLine(down.lines, 'core_deletion_waiting', down.d.id)[0]!, /without a usable answer \(503\)/);
+  assert.equal(count(down.lines, 'core_deletion_scope_missing'), 0);
+
+  const other = await waitsOn('Why: another org', () => openAnswer(crypto.randomUUID()));
+  assert.match(other.t.last_error ?? '', /1 without a usable answer \(unusable\)$/);
+
+  const forbidden = await waitsOn('Why: 403', { status: 403, body: { type: 'about:blank', title: 'insufficient_scope', status: 403 } }, 5);
+  assert.match(forbidden.t.last_error ?? '', /1 without a usable answer \(403\)$/);
+  assert.equal(alertLine(forbidden.lines, 'core_deletion_waiting', forbidden.d.id).length, 1);
+  assert.equal(alertLine(forbidden.lines, 'core_deletion_scope_missing', forbidden.d.id).length, 1, 'once per waiting task, not on every look');
+  for (const w of [open, down, other, forbidden]) {
+    assert.deepEqual([w.t.status, w.t.attempts ?? 0], ['open', 0]);
+    assert.ok(exists(w.p.org) && userThere(w.p.u.user.id), 'nothing deleted while waiting');
+  }
+  // The 403 begins later in the wait: said then.
+  core.directory.state.orgReads.set(open.p.org, { status: 403, body: { status: 403 } });
+  setTask(open.d.id, 'next_attempt_at = ?', past());
+  const later = (await logged(() => open.e.runDeletions())).lines;
+  assert.equal(alertLine(later, 'core_deletion_scope_missing', open.d.id).length, 1);
+  assert.equal(alertLine(later, 'core_deletion_waiting', open.d.id).length, 0);
+});
+
+test('a waiting task past erase_by raises core_deletion_overdue on every look', async () => {
+  const w = await waitsOn('Overdue while waiting', openAnswer, 1);
+  assert.equal(alertLine(w.lines, 'core_deletion_overdue', w.d.id).length, 0, 'not before erase_by');
+  let overdue = 0;
+  for (let i = 0; i < 3; i++) {
+    setTask(w.d.id, 'erase_by = ?, next_attempt_at = ?', past(), past());
+    overdue += alertLine((await logged(() => w.e.runDeletions())).lines, 'core_deletion_overdue', w.d.id).length;
+  }
+  assert.equal(overdue, 3);
+  assert.deepEqual([task(w.d.id)!.status, task(w.d.id)!.attempts ?? 0], ['open', 0]);
+  assert.ok(exists(w.p.org));
+});
+
+test('a real failure during the erase counts as a failed attempt; the wait that follows it does not alert core_deletion_waiting again', async () => {
+  const w = await waitsOn('Fails in the wait', openAnswer, 2);
+  assert.equal(alertLine(w.lines, 'core_deletion_waiting', w.d.id).length, 1);
+  let lines = '';
+  const look = async () => {
+    setTask(w.d.id, 'next_attempt_at = ?', past());
+    lines += (await logged(() => w.e.runDeletions())).lines;
+  };
+  for (let round = 1; round <= 4; round++) {
+    // The core says closed, and the erase itself fails: a failed attempt.
+    core.directory.state.orgReads.delete(w.p.org);
+    w.e.erasureHooks.beforeErase = () => {
+      throw new Error('disk full');
+    };
+    await look();
+    const t = task(w.d.id)!;
+    assert.deepEqual([t.status, t.attempts], ['open', round]);
+    assert.match(t.last_error ?? '', /^erase: disk full/);
+    // Open again at the core: waiting, the count stays.
+    delete w.e.erasureHooks.beforeErase;
+    core.directory.state.orgReads.set(w.p.org, openAnswer(w.p.org));
+    await look();
+    assert.deepEqual([task(w.d.id)!.status, task(w.d.id)!.attempts], ['open', round]);
+    assert.match(task(w.d.id)!.last_error ?? '', /^waiting: /);
+  }
+  assert.equal(alertLine(lines, 'core_deletion_waiting', w.d.id).length, 0, 'said once, before the failures');
+  assert.equal(alertLine(lines, 'core_deletion_retrying', w.d.id).length, 1, 'the fourth failed attempt');
+  assert.ok(exists(w.p.org) && userThere(w.p.u.user.id));
+});
+
 // ── Between the decision and the deleting transaction ──
 
 /** `fn` runs once, between the erasure's decision and its deleting transaction. */
@@ -1022,6 +1115,435 @@ test('the clean-up of unverified accounts deletes through the same check: the wo
   }
 });
 
+// ── The operator's list and decision (admin routes) ──
+
+const KEPT_ROUTE = '/admin/account-deletions/kept';
+interface KeptRow {
+  deletionId: string;
+  target: string;
+  reason: string;
+  orgId: string | null;
+  workspaceId: string | null;
+  since: string | null;
+  eraseBy: string | null;
+  shownOwned: boolean;
+  aloneAtErasure: boolean;
+  others: string | null;
+  decisions: string[];
+}
+const keptRows = async () => (await app.call('GET', KEPT_ROUTE, admin.token)).data as { kept: KeptRow[]; ownerless: { workspaceId: string; others: string | null }[] };
+const decide = (deletionId: string, target: string, decision: string, token = admin.token) => app.call('POST', KEPT_ROUTE, token, { deletionId, target, decision });
+const gone = async (userId: string) => assert.equal(await (await import('../server/accounts.ts')).deleteAccount(userId), true);
+/** An owner erased while a former member's work is in the personal workspace: kept:shared, not confirmed. */
+async function keptShared(name: string) {
+  const p = await personalOrg(name);
+  const g = await joinsWritesLeaves(p.org, p.page, `${name}: former member`);
+  await closedInOrder(p);
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:shared:${p.org}`]);
+  return { p, g, id };
+}
+const NOT_FOUND = { status: 404, body: { type: 'about:blank', title: 'not_found', status: 404 } };
+/**
+ * An owner erased while the core answered 404 for the personal org (closed here, the owner in the mirror): kept as
+ * unknown, shown to be the person's own. `former`: someone was let in, edited the page and left before that.
+ */
+async function keptUnknown(name: string, former = false) {
+  const p = await personalOrg(name);
+  const g = former ? await joinsWritesLeaves(p.org, p.page, `${name}: former member`) : null;
+  await closedInOrder(p);
+  core.directory.state.orgReads.set(p.org, NOT_FOUND);
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  return { p, g, id };
+}
+const refusedWith = async (id: string, target: string, code: string) => {
+  const r = await decide(id, target, 'delete');
+  assert.deepEqual([r.status, r.data.code], [409, code]);
+};
+
+test('kept workspaces: the list and the decision are for instance admins, the list names ids and no sub, and every call is logged with who made it', async () => {
+  const { p, id } = await keptShared('Listed');
+  const someone = await outsider('Listed: not an admin');
+  assert.equal((await app.call('GET', KEPT_ROUTE, someone.token)).status, 403);
+  assert.equal((await decide(id, p.org, 'not_theirs', someone.token)).status, 403);
+  assert.equal((await app.call('GET', KEPT_ROUTE)).status, 401);
+  assert.deepEqual(keptOf(id), [`kept:shared:${p.org}`], 'nothing decided');
+
+  const run = await logged(() => app.call('GET', KEPT_ROUTE, admin.token));
+  assert.equal(run.out.status, 200);
+  const row = (run.out.data.kept as KeptRow[]).find((k) => k.deletionId === id);
+  assert.ok(row?.since && row.eraseBy, 'since when, and the core\'s deadline');
+  assert.deepEqual({ ...row, since: null, eraseBy: null }, { deletionId: id, target: p.org, reason: 'shared', orgId: p.org, workspaceId: p.org, since: null, eraseBy: null, shownOwned: true, aloneAtErasure: false, others: 'work', decisions: [] });
+  assert.ok(!JSON.stringify(run.out.data).includes(p.sub), 'no sub in the answer');
+  const line = run.lines.split('\n').find((l) => l.includes('kept workspaces of account deletions listed'));
+  assert.ok(line?.includes(admin.user.id) && !line.includes(p.sub), 'logged with who asked, without a sub');
+
+  assert.equal((await decide(id, p.org, 'erase')).status, 400);
+  assert.equal((await app.call('POST', KEPT_ROUTE, admin.token, { target: p.org, decision: 'delete' })).status, 400);
+  const none = await decide(id, 'no-such-org', 'delete');
+  assert.deepEqual([none.status, none.data.code], [404, 'not_kept']);
+  const noTask = await decide('no-such-task', p.org, 'not_theirs');
+  assert.deepEqual([noTask.status, noTask.data.code], [404, 'not_kept']);
+  assert.ok(exists(p.org) && pageThere(p.page));
+});
+
+test('delete on a workspace kept as "shared": refused outright (shared_undecided), also once the other people\'s accounts are gone, with no read at the core; a "ws:" workspace the same', async () => {
+  const p = await personalOrg('Shared: no delete');
+  const g = await joinsWritesLeaves(p.org, p.page, 'Shared: no delete, former member');
+  const w2 = (await locally(() => app.call('POST', '/workspaces', p.u.token, { name: 'Second, not mapped' }))).data.id as string;
+  const other = await outsider('Shared: no delete, other');
+  db.prepare('INSERT INTO tasks (id, workspace_id, title, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(crypto.randomUUID(), w2, 'Theirs', other.user.id, ts(), ts());
+  await closedInOrder(p);
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:shared:${p.org}`, `kept:shared:ws:${w2}`]);
+  const rows = (await keptRows()).kept.filter((k) => k.deletionId === id);
+  assert.deepEqual(rows.map((k) => [k.target, k.orgId, k.workspaceId, k.shownOwned, k.aloneAtErasure, k.others]).sort(), [[p.org, p.org, p.org, true, false, 'work'], [`ws:${w2}`, null, w2, true, false, 'work']].sort());
+  assert.deepEqual(rows.map((k) => k.decisions), [[], []], 'no decision is open for either');
+  assert.ok(!(await keptRows()).ownerless.some((o) => o.workspaceId === w2), 'named by a task: not listed a second time');
+  assert.ok(!entries(id).some((e) => e.startsWith('alone:')), 'nothing says the person was alone in either');
+
+  const reads = core.directory.state.orgReadCount.get(p.org) ?? 0;
+  const said = await logged(() => refusedWith(id, p.org, 'shared_undecided'));
+  const line = said.lines.split('\n').find((l) => l.includes('decision refused') && l.includes(id));
+  assert.ok(line?.includes(admin.user.id) && line.includes('shared_undecided') && !line.includes(p.sub), 'a refusal is logged, with who asked and without a sub');
+  await refusedWith(id, `ws:${w2}`, 'shared_undecided');
+
+  // The other people delete their accounts: their work names the stand-in now, like the erased owner's own, and nobody
+  // who still exists is in either workspace. What they wrote is still there, so the answer is the same.
+  await gone(g.user.id);
+  await gone(other.user.id);
+  assert.deepEqual((await keptRows()).kept.filter((k) => k.deletionId === id).map((k) => k.others), [null, null]);
+  await refusedWith(id, p.org, 'shared_undecided');
+  await refusedWith(id, `ws:${w2}`, 'shared_undecided');
+  assert.equal(core.directory.state.orgReadCount.get(p.org) ?? 0, reads, 'the core is not asked');
+  assert.ok(exists(p.org) && pageThere(p.page) && exists(w2), 'nothing deleted');
+  assert.deepEqual(keptOf(id), kept);
+  assert.equal(confirmsFor(id).length, 0);
+});
+
+test('delete on an "unknown" workspace the person was alone in: refused while the hold holds it, while the core does not say closed and personal, and while someone who still exists is in it or has work in it; then it deletes, counts and confirms', async () => {
+  const { p, id } = await keptUnknown('Decided: delete');
+  const q = await personalOrg('Decided: delete, another org');
+  assert.ok(entries(id).includes(`alone:${p.org}`), 'the erasure wrote down that nobody else was in it');
+  const row = (await keptRows()).kept.find((k) => k.deletionId === id);
+  assert.deepEqual([row?.reason, row?.shownOwned, row?.aloneAtErasure, row?.others, row?.decisions], ['unknown', true, true, null, ['delete']]);
+  const refused = async (code: string) => {
+    await refusedWith(id, p.org, code);
+    assert.ok(exists(p.org) && pageThere(p.page), `${code}: nothing deleted`);
+    assert.deepEqual(keptOf(id), [`kept:unknown:${p.org}`]);
+    assert.ok(entries(id).includes(`alone:${p.org}`));
+  };
+
+  // The closed-org retention hold, read as the job reads it. Before the core is asked.
+  const reads = core.directory.state.orgReadCount.get(p.org) ?? 0;
+  for (const value of [p.org, `${q.org}, ${p.org.toUpperCase()}`, '*', 'not an id', crypto.randomUUID()]) {
+    process.env[HOLD] = value;
+    await refused('held');
+  }
+  assert.equal(core.directory.state.orgReadCount.get(p.org) ?? 0, reads, 'held: the core is not asked');
+  process.env[HOLD] = q.org; // a hold on another org that exists does not hold this one
+  await refused('core_not_found');
+  delete process.env[HOLD];
+
+  core.directory.state.orgReads.clear();
+  core.directory.state.failOrgReads = 503;
+  await refused('core_unreachable');
+  core.directory.state.failOrgReads = 0;
+  core.directory.state.orgReads.set(p.org, { status: 403, body: { type: 'about:blank', title: 'insufficient_scope', status: 403 } });
+  await refused('core_unreachable');
+  core.directory.state.orgReads.clear();
+  core.directory.upsertOrg({ id: p.org, status: 'active' });
+  await refused('core_not_closed');
+  core.directory.upsertOrg({ id: p.org, status: 'closed', kind: 'team' });
+  await refused('core_not_personal');
+  core.directory.upsertOrg({ id: p.org, kind: 'personal' });
+
+  // Someone who still exists has work in it now.
+  const late = await outsider('Decided: delete, late');
+  const theirs = crypto.randomUUID();
+  db.prepare('INSERT INTO tasks (id, workspace_id, title, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(theirs, p.org, 'Theirs', late.user.id, ts(), ts());
+  await refused('others_work');
+  db.prepare('DELETE FROM tasks WHERE id = ?').run(theirs);
+  // Someone is let in between the question and the deleting transaction.
+  const hooks = (await erasure()).erasureHooks;
+  hooks.beforeKeptDelete = () => void db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(p.org, late.user.id, ts());
+  await refused('others_member');
+  delete hooks.beforeKeptDelete;
+  db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(p.org);
+
+  const before = JSON.parse(task(id)?.counts ?? '{}') as Record<string, number>;
+  const done = await logged(() => decide(id, p.org, 'delete'));
+  assert.equal(done.out.status, 200);
+  assert.deepEqual([done.out.data.decision, done.out.data.reason, done.out.data.left], ['delete', 'unknown', 0]);
+  assert.equal(done.out.data.counts.workspaces_deleted, 1);
+  assert.ok(done.out.data.counts.pages_deleted >= 1);
+  assert.ok(!exists(p.org) && !pageThere(p.page), 'the workspace and what is in it are gone');
+  assert.equal(n('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?', p.org), 0);
+  const ok = done.lines.split('\n').find((l) => l.includes('kept workspace of an account deletion decided') && l.includes(id));
+  assert.ok(ok?.includes(admin.user.id) && !ok.includes(p.sub));
+  await until(() => task(id)?.status === 'confirmed');
+  const body = confirmsFor(id)[0].body as { result: string; counts: Record<string, number>; retained: unknown[] };
+  assert.equal(body.result, 'erased');
+  assert.equal(body.counts.workspaces_deleted, (before.workspaces_deleted ?? 0) + 1, 'the confirm counts the workspace');
+  assert.equal(body.counts.accounts_deleted, before.accounts_deleted);
+  assert.deepEqual(body.retained, []);
+});
+
+test('delete on an "unknown" workspace that held a former member\'s work at the erasure, or whose task does not say: refused (others_not_ruled_out), also once that account is gone', async () => {
+  const { p, g, id } = await keptUnknown('Unknown, not alone', true);
+  assert.ok(!entries(id).some((e) => e.startsWith('alone:')), 'someone else\'s work was in it: not written down as alone');
+  const row = (await keptRows()).kept.find((k) => k.deletionId === id);
+  assert.deepEqual([row?.reason, row?.shownOwned, row?.aloneAtErasure, row?.others, row?.decisions], ['unknown', true, false, 'work', []]);
+  core.directory.state.orgReads.clear();
+  const reads = core.directory.state.orgReadCount.get(p.org) ?? 0;
+  await refusedWith(id, p.org, 'others_not_ruled_out');
+  await gone(g!.user.id);
+  assert.equal((await keptRows()).kept.find((k) => k.deletionId === id)?.others, null, 'nobody who still exists');
+  await refusedWith(id, p.org, 'others_not_ruled_out');
+  assert.equal(core.directory.state.orgReadCount.get(p.org) ?? 0, reads, 'the core is not asked');
+  assert.ok(exists(p.org) && pageThere(p.page));
+
+  // A task kept before the erasure wrote "alone:" down (an older server): the same answer, whatever is in it now.
+  const old = await keptUnknown('Unknown, older task');
+  core.directory.state.orgReads.clear();
+  db.prepare('UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ?').run(JSON.stringify(entries(old.id).filter((e) => !e.startsWith('alone:'))), old.id);
+  await refusedWith(old.id, old.p.org, 'others_not_ruled_out');
+  assert.ok(exists(old.p.org) && pageThere(old.p.page));
+  const out = await decide(old.id, old.p.org, 'not_theirs');
+  assert.deepEqual([out.status, out.data.code], [409, 'shown_owned'], 'and the task shows the org as the person\'s own: no decision is open');
+  assert.deepEqual(keptOf(old.id), [`kept:unknown:${old.p.org}`]);
+});
+
+test('"alone" from an earlier attempt is asked again: the attempt fails, a guest joins, writes and leaves, and the next attempt takes it back', async () => {
+  const p = await personalOrg('Stale alone');
+  await closedInOrder(p);
+  core.directory.state.orgReads.set(p.org, NOT_FOUND);
+  const d = await held(p.sub, [p.org]);
+  const e = await erasure();
+  e.erasureHooks.afterMark = () => {
+    throw new Error('test: interrupted in the last transaction');
+  };
+  await assert.rejects(e.eraseTask(task(d.id) as never), /interrupted/);
+  delete e.erasureHooks.afterMark;
+  assert.ok(entries(d.id).includes(`alone:${p.org}`), 'the first attempt found nobody else and wrote that down');
+  assert.ok(userThere(p.u.user.id), 'and deleted nothing: its transaction failed');
+  const g = await joinsWritesLeaves(p.org, p.page, 'Stale alone: guest');
+  await eraseNow(d.id);
+  assert.equal(task(d.id)?.status, 'erased');
+  assert.deepEqual(keptOf(d.id), [`kept:unknown:${p.org}`]);
+  assert.ok(!entries(d.id).some((x) => x.startsWith('alone:')), 'no longer alone');
+  assert.ok(!userThere(p.u.user.id) && userThere(g.user.id));
+  core.directory.state.orgReads.clear();
+  await gone(g.user.id);
+  await refusedWith(d.id, p.org, 'others_not_ruled_out');
+  assert.ok(exists(p.org) && pageThere(p.page), 'kept, with what the guest wrote');
+});
+
+test('an "unknown" workspace that was never shown to be the person\'s own: delete is refused; not_theirs drops the entry, the workspace stays and the task confirms', async () => {
+  const p = await personalOrg('Unknown, not shown', 'personal_new', false);
+  await closedUnmirrored(p);
+  const { id, kept } = await accountDeletedKept(p.sub, []);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  const row = (await keptRows()).kept.find((k) => k.deletionId === id);
+  assert.deepEqual([row?.reason, row?.shownOwned, row?.aloneAtErasure, row?.others, row?.decisions], ['unknown', false, true, null, ['not_theirs']]); // nobody else was in it, but nothing showed it was this person's
+  const reads = core.directory.state.orgReadCount.get(p.org) ?? 0;
+  const r = await decide(id, p.org, 'delete');
+  assert.deepEqual([r.status, r.data.code], [409, 'not_shown_owned']);
+  assert.equal(core.directory.state.orgReadCount.get(p.org) ?? 0, reads, 'the core is not even asked');
+  assert.ok(exists(p.org) && pageThere(p.page));
+
+  const out = await decide(id, p.org, 'not_theirs');
+  assert.deepEqual([out.status, out.data.decision, out.data.reason, out.data.left], [200, 'not_theirs', 'unknown', 0]);
+  await until(() => task(id)?.status === 'confirmed');
+  assert.ok(exists(p.org) && pageThere(p.page), 'the workspace stays');
+  assert.equal((await keptRows()).kept.filter((k) => k.deletionId === id).length, 0);
+});
+
+test('an "unknown" workspace that was the person\'s own (the core answered 404 then): once the core says closed and personal, delete goes through; a task that held nothing else confirms as erased', async () => {
+  const p = await personalOrg('Unknown, shown');
+  await closedInOrder(p);
+  core.directory.state.orgReads.set(p.org, NOT_FOUND);
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  assert.equal((await keptRows()).kept.find((k) => k.deletionId === id)?.shownOwned, true);
+  const still = await decide(id, p.org, 'delete');
+  assert.deepEqual([still.status, still.data.code], [409, 'core_not_found']);
+  core.directory.state.orgReads.clear();
+  // As for a person this server held nothing else for.
+  db.prepare("UPDATE core_account_deletions SET result = 'no_data', counts = NULL WHERE deletion_id = ?").run(id);
+  const out = await decide(id, p.org, 'delete');
+  assert.deepEqual([out.status, out.data.left], [200, 0]);
+  assert.ok(!exists(p.org));
+  await until(() => task(id)?.status === 'confirmed');
+  const body = confirmsFor(id)[0].body as { result: string; counts: Record<string, number> };
+  assert.equal(body.result, 'erased');
+  assert.equal(body.counts.workspaces_deleted, 1);
+});
+
+test('not_theirs on a workspace the task shows as the person\'s own ("shared", "ws:", an owned "unknown"): refused (shown_owned); the entry and the erased-owner mark stay, the task is not confirmed, and the closed-org job never deletes it', async () => {
+  const { p, g, id } = await keptShared('Not theirs: refused');
+  assert.equal(mappedBy(p.org), 'personal_erased');
+  const said = await logged(() => decide(id, p.org, 'not_theirs'));
+  assert.deepEqual([said.out.status, said.out.data.code], [409, 'shown_owned']);
+  const line = said.lines.split('\n').find((l) => l.includes('decision refused') && l.includes(id));
+  assert.ok(line?.includes(admin.user.id) && line.includes('shown_owned') && !line.includes(p.sub), 'the refusal is logged, with who asked and without a sub');
+  process.env[HOLD] = '*'; // the hold changes nothing about it
+  const underHold = await decide(id, p.org, 'not_theirs');
+  delete process.env[HOLD];
+  assert.deepEqual([underHold.status, underHold.data.code], [409, 'shown_owned']);
+  assert.equal(mappedBy(p.org), 'personal_erased', 'the mark stays');
+  assert.deepEqual(keptOf(id), [`kept:shared:${p.org}`]);
+  // The former member deletes their account too: the answer is the same, for both decisions.
+  await gone(g.user.id);
+  assert.deepEqual((await keptRows()).kept.find((k) => k.deletionId === id)?.decisions, []);
+  const later = await decide(id, p.org, 'not_theirs');
+  assert.deepEqual([later.status, later.data.code], [409, 'shown_owned']);
+  await refusedWith(id, p.org, 'shared_undecided');
+  await (await erasure()).runDeletions();
+  assert.equal(task(id)?.status, 'erased');
+  assert.equal(confirmsFor(id).length, 0, 'never confirmed as erased with nothing retained while the pages are here');
+  const { runClosedOrgRetention } = await import('../server/identity/orgRetention.ts');
+  assert.deepEqual(await runClosedOrgRetention(Date.now() + 400 * 86_400_000), []);
+  assert.ok(exists(p.org) && pageThere(p.page));
+
+  // An "unknown" entry the task shows as owned: the person was alone in it, or not.
+  for (const former of [false, true]) {
+    const u = await keptUnknown(`Not theirs: owned unknown ${former}`, former);
+    core.directory.state.orgReads.clear();
+    assert.deepEqual((await keptRows()).kept.find((k) => k.deletionId === u.id)?.decisions, former ? [] : ['delete']);
+    const r = await decide(u.id, u.p.org, 'not_theirs');
+    assert.deepEqual([r.status, r.data.code], [409, 'shown_owned']);
+    assert.deepEqual(keptOf(u.id), [`kept:unknown:${u.p.org}`]);
+    assert.equal(confirmsFor(u.id).length, 0);
+    assert.ok(exists(u.p.org) && pageThere(u.p.page));
+  }
+});
+
+test('a workspace with no org ("ws:") a task keeps: no decision is open, it stays on the kept list and the task unconfirmed', async () => {
+  const p = await personalOrg('Ws kept');
+  const w2 = (await locally(() => app.call('POST', '/workspaces', p.u.token, { name: 'Second, not mapped' }))).data.id as string;
+  const other = await outsider('Ws kept: other');
+  db.prepare('INSERT INTO tasks (id, workspace_id, title, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(crypto.randomUUID(), w2, 'Theirs', other.user.id, ts(), ts());
+  await closedInOrder(p);
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:shared:ws:${w2}`]);
+  assert.ok(!exists(p.org), 'the personal workspace nobody else was in went');
+  assert.deepEqual((await keptRows()).kept.find((k) => k.deletionId === id)?.decisions, []);
+  const r = await decide(id, `ws:${w2}`, 'not_theirs');
+  assert.deepEqual([r.status, r.data.code], [409, 'shown_owned']);
+  await refusedWith(id, `ws:${w2}`, 'shared_undecided');
+  await (await erasure()).runDeletions();
+  assert.deepEqual(keptOf(id), kept);
+  assert.equal(task(id)?.next_attempt_at, KEPT_UNTIL);
+  assert.equal(confirmsFor(id).length, 0);
+  assert.ok(exists(w2));
+  assert.ok(!(await keptRows()).ownerless.some((o) => o.workspaceId === w2), 'named by a task: on the kept list, not the ownerless one');
+});
+
+test('the log of a refused decision has the typed target and deletion id only when they named an entry or have the form of an id; anything else is "invalid"', async () => {
+  const { p, id } = await keptShared('Logged target');
+  const refusal = async (deletionId: string, target: string) => {
+    const run = await logged(() => decide(deletionId, target, 'delete'));
+    const line = run.lines.split('\n').find((l) => l.includes('decision refused')) ?? '';
+    return { status: run.out.status, code: run.out.data.code as string, line, all: run.lines, answer: JSON.stringify(run.out.data) };
+  };
+  const email = 'someone.private@example.org';
+  for (const typed of [email, 'Jane Q. Person', `ws:${email}`, 'x'.repeat(250), 'no-such-org', `${p.org} or 1=1`]) {
+    const r = await refusal(id, typed);
+    assert.deepEqual([r.status, r.code], [404, 'not_kept']);
+    assert.ok(r.line.includes('"target":"invalid"') && r.line.includes(id), `logged as invalid: ${typed.slice(0, 20)}`);
+    assert.ok(!r.all.includes(typed) && !r.answer.includes(typed), 'the typed text is in no log line and not in the answer');
+  }
+  {
+    const r = await refusal(email, p.org);
+    assert.deepEqual([r.status, r.code], [404, 'not_kept']);
+    assert.ok(r.line.includes('"deletionId":"invalid"') && !r.all.includes(email), 'the same for the deletion id');
+    const real = await refusal(id, 'no-such-org');
+    assert.ok(real.line.includes(`"deletionId":"${id}"`), 'the id of a task that exists is logged, also when the target named nothing');
+  }
+  // The form of an id, matching nothing: logged as typed.
+  const unknown = crypto.randomUUID();
+  for (const typed of [unknown, `ws:${unknown}`]) {
+    const r = await refusal(unknown, typed);
+    assert.equal(r.code, 'not_kept');
+    assert.ok(r.line.includes(`"target":"${typed}"`) && r.line.includes(`"deletionId":"${unknown}"`));
+  }
+  // An entry the task holds: logged as typed, whatever its form.
+  const all = entries(id);
+  setTask(id, 'org_ids = ?', JSON.stringify([...all, 'kept:shared:ws:legacy_ws_1']));
+  const known = await refusal(id, 'ws:legacy_ws_1');
+  assert.equal(known.code, 'shared_undecided');
+  assert.ok(known.line.includes('"target":"ws:legacy_ws_1"'));
+  setTask(id, 'org_ids = ?', JSON.stringify(all));
+});
+
+test('the hold is set between the checks of a delete and its transaction: read again there, refused (held), nothing deleted', async () => {
+  const e = await erasure();
+  const { p, id } = await keptUnknown('Hold in between');
+  core.directory.state.orgReads.clear();
+  for (const value of ['*', p.org]) {
+    e.erasureHooks.beforeKeptDelete = () => void (process.env[HOLD] = value);
+    try {
+      const r = await decide(id, p.org, 'delete');
+      assert.deepEqual([r.status, r.data.code], [409, 'held'], value === '*' ? 'everything held' : 'this org held');
+    } finally {
+      delete e.erasureHooks.beforeKeptDelete;
+      delete process.env[HOLD];
+    }
+    assert.ok(exists(p.org) && pageThere(p.page), 'nothing deleted');
+    assert.deepEqual(keptOf(id), [`kept:unknown:${p.org}`]);
+    assert.equal(confirmsFor(id).length, 0);
+  }
+  const out = await decide(id, p.org, 'delete');
+  assert.deepEqual([out.status, out.data.left], [200, 0], 'with the hold lifted it goes through');
+  assert.ok(!exists(p.org));
+});
+
+/** One person with two accounts here, each with a personal org nothing shows to be theirs: one task, two "unknown" entries. */
+async function twoNeverOwned(name: string) {
+  const a = await personalOrg(`${name} A`, 'personal_new', false);
+  const b = await personalOrg(`${name} B`, 'personal_new', false);
+  const sub = oneSub(a, b);
+  await closedUnmirrored(a);
+  await closedUnmirrored(b);
+  const { id, kept } = await accountDeletedKept(sub, []);
+  assert.deepEqual(kept, [`kept:unknown:${a.org}`, `kept:unknown:${b.org}`].sort());
+  return { a, b, id };
+}
+
+test('two kept workspaces on one task: deciding one leaves the task unconfirmed, the last one confirms it', async () => {
+  const { a, b, id } = await twoNeverOwned('Two kept');
+  assert.deepEqual((await keptRows()).kept.filter((k) => k.deletionId === id).map((k) => k.decisions), [['not_theirs'], ['not_theirs']]);
+  const out = await decide(id, a.org, 'not_theirs');
+  assert.deepEqual([out.status, out.data.reason, out.data.left], [200, 'unknown', 1]);
+  await (await erasure()).runDeletions();
+  assert.equal(task(id)?.status, 'erased');
+  assert.equal(task(id)?.next_attempt_at, KEPT_UNTIL);
+  assert.equal(confirmsFor(id).length, 0, 'one workspace is still kept');
+  assert.deepEqual(keptOf(id), [`kept:unknown:${b.org}`]);
+  const last = await decide(id, b.org, 'not_theirs');
+  assert.deepEqual([last.status, last.data.left], [200, 0]);
+  await until(() => task(id)?.status === 'confirmed');
+  assert.ok(exists(a.org) && pageThere(a.page) && exists(b.org) && pageThere(b.page));
+  const again = await decide(id, a.org, 'delete');
+  assert.deepEqual([again.status, again.data.code], [404, 'not_kept'], 'a confirmed task holds nothing to decide');
+});
+
+test('a workspace a deletion made here kept for other people\'s work (nobody in it, no org, no task) is on the list as ownerless; it has no task to decide on', async () => {
+  const { u, g } = await localWithOthersWork('Ownerless listed');
+  await gone(u.user.id);
+  assert.ok(exists(u.wsId) && members(u.wsId) === 0);
+  const list = await keptRows();
+  assert.deepEqual(list.ownerless.find((o) => o.workspaceId === u.wsId), { workspaceId: u.wsId, others: 'work' });
+  assert.ok(!list.kept.some((k) => k.workspaceId === u.wsId));
+  await gone(g.user.id);
+  assert.equal((await keptRows()).ownerless.find((o) => o.workspaceId === u.wsId)?.others, null);
+  const r = await decide('none', `ws:${u.wsId}`, 'delete');
+  assert.deepEqual([r.status, r.data.code], [404, 'not_kept']);
+  assert.ok(exists(u.wsId));
+});
+
 test('local deletion: what changes between the full check and the transaction is seen (a share given, a workspace that became the account\'s own)', async () => {
   const { deleteAccount, accountDeletionHooks } = await import('../server/accounts.ts');
   // A share given after the full check: the transaction's own look at members and shares keeps the workspace.
@@ -1049,4 +1571,248 @@ test('local deletion: what changes between the full check and the transaction is
   assert.equal(await deleteAccount(v.user.id), true);
   assert.equal(ran, 2, 'planned again');
   assert.ok(!userThere(v.user.id) && !exists(v.wsId) && exists(h.wsId) && userThere(h.user.id));
+});
+
+// ── The operator's last decision against the worker's review ──
+
+/** An "unknown" kept workspace nothing showed to be the person's own: `not_theirs` is the decision left for it. */
+async function keptNeverOwned(name: string) {
+  const p = await personalOrg(name, 'personal_new', false);
+  await closedUnmirrored(p);
+  const { id, kept } = await accountDeletedKept(p.sub, []);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  return { p, id };
+}
+/** An "unknown" kept workspace the person was alone in, with the core saying closed and personal by now: `delete` goes through. */
+async function keptDeletable(name: string) {
+  const k = await keptUnknown(name);
+  core.directory.state.orgReads.clear();
+  return k;
+}
+const LAST: Array<{ decision: 'delete' | 'not_theirs'; make: (name: string) => Promise<{ p: Personal; id: string }> }> = [
+  { decision: 'delete', make: keptDeletable },
+  { decision: 'not_theirs', make: keptNeverOwned },
+];
+const dayOld = () => `kept: alerted ${new Date(Date.now() - 2 * 86_400_000).toISOString()}`;
+
+for (const { decision, make } of LAST) {
+  test(`the review read a kept task, the operator decides its last entry (${decision}), the review writes: the far-future time does not land, and the task confirms`, async () => {
+    const e = await erasure();
+    const { p, id } = await make(`Late write, ${decision}`);
+    setTask(id, 'last_error = ?', dayOld()); // the daily alert is due: the review means to write
+    let decided: unknown;
+    e.erasureHooks.beforeKeptWrite = async (deletionId) => {
+      if (deletionId !== id || decided) return;
+      core.lifecycle.failConfirm.push(503); // the confirm the decision kicks off does not get through yet
+      decided = await e.decideKept(id, p.org, decision);
+      assert.deepEqual(keptOf(id), []);
+    };
+    try {
+      await e.runDeletions();
+    } finally {
+      delete e.erasureHooks.beforeKeptWrite;
+    }
+    assert.equal((decided as { left: number }).left, 0, 'the decision was taken inside the review');
+    assert.notEqual(task(id)?.next_attempt_at, KEPT_UNTIL, 'the review did not make the task "never due" again');
+    assert.ok(!String(task(id)?.last_error ?? '').startsWith('kept: alerted'), 'nor wrote its alert note on it');
+    setTask(id, 'next_attempt_at = NULL');
+    await e.runDeletions();
+    await until(() => task(id)?.status === 'confirmed');
+    assert.equal(confirmsFor(id).filter((c) => c.status < 300).length, 1);
+    assert.equal(exists(p.org), decision === 'not_theirs');
+  });
+
+  test(`the write of the far-future time asks for a kept entry in its own statement (repo.keepUnconfirmed), after a last ${decision}`, async () => {
+    const e = await erasure();
+    const repo = await import('../server/data/accountDeletions/repo.ts');
+    const { withSystemScope } = await import('../server/data/db.ts');
+    const { p, id } = await make(`Conditional write, ${decision}`);
+    assert.equal(await withSystemScope('test', (h) => repo.keepUnconfirmed(h, id, 'kept: alerted x', 3)), 1, 'with the entry there it writes');
+    assert.equal(task(id)?.next_attempt_at, KEPT_UNTIL);
+    core.lifecycle.failConfirm.push(503); // the task stays erased for the moment the late write arrives
+    assert.equal((await e.decideKept(id, p.org, decision)).left, 0);
+    assert.equal(await withSystemScope('test', (h) => repo.keepUnconfirmed(h, id, 'kept: alerted y', 4)), 0, 'no entry: nothing written');
+    assert.notEqual(task(id)?.next_attempt_at, KEPT_UNTIL);
+    await until(() => confirmsFor(id).length === 1); // the refused confirm
+    await e.runDeletions();
+    setTask(id, 'next_attempt_at = NULL');
+    await e.runDeletions();
+    await until(() => task(id)?.status === 'confirmed');
+  });
+
+  test(`a task left erased with no kept entry and the far-future time, after a last ${decision}: the worker takes it as due and confirms it`, async () => {
+    const e = await erasure();
+    const { p, id } = await make(`Stuck row, ${decision}`);
+    core.lifecycle.failConfirm.push(503);
+    assert.equal((await e.decideKept(id, p.org, decision)).left, 0);
+    await until(() => confirmsFor(id).length === 1); // the refused confirm
+    await e.runDeletions();
+    // What a late write from a server without the condition leaves: erased, nothing kept, never due, on no list.
+    setTask(id, 'next_attempt_at = ?, last_error = ?, attempts = 1', KEPT_UNTIL, `kept: alerted ${ts()}`);
+    assert.equal(task(id)?.status, 'erased');
+    assert.ok(!(await keptRows()).kept.some((k) => k.deletionId === id));
+    await e.runDeletions();
+    await until(() => task(id)?.status === 'confirmed');
+    assert.equal(confirmsFor(id).filter((c) => c.status < 300).length, 1);
+    assert.equal(exists(p.org), decision === 'not_theirs');
+  });
+}
+
+test('a task with a kept entry and the far-future time is not due, and one with the far-future time and an open status neither', async () => {
+  const repo = await import('../server/data/accountDeletions/repo.ts');
+  const { withSystemScope } = await import('../server/data/db.ts');
+  const { id } = await keptShared('Not due');
+  const due = async () => (await withSystemScope('test', (h) => repo.dueDeletions(h, ts(), 1000))).map((r) => r.deletion_id);
+  assert.ok(!(await due()).includes(id));
+  const all = entries(id);
+  setTask(id, 'org_ids = ?', JSON.stringify(all.filter((x) => !x.startsWith('kept:'))));
+  assert.ok((await due()).includes(id), 'no entry: due');
+  setTask(id, "status = 'failed'");
+  assert.ok(!(await due()).includes(id), 'only an erased task');
+  setTask(id, "status = 'erased', org_ids = ?", JSON.stringify(all));
+  assert.ok(!(await due()).includes(id));
+});
+
+// ── Every state but the one in which `delete` is open (review of PR 3, P3) ──
+
+test('delete on a kept workspace: every other answer of the core, target, task status, stored fact, mapping, hold value and living person is refused with its code, and nothing is deleted', async () => {
+  const { p, id } = await keptDeletable('Every other state');
+  const all = entries(id);
+  assert.ok(all.includes(`owned:${p.org}`) && all.includes(`alone:${p.org}`));
+  const still = (why: string) => {
+    assert.ok(exists(p.org) && pageThere(p.page), `${why}: nothing deleted`);
+    assert.deepEqual(keptOf(id), [`kept:unknown:${p.org}`], `${why}: the entry stays`);
+    assert.equal(confirmsFor(id).length, 0, `${why}: not confirmed`);
+  };
+  const refused = async (why: string, status: number, code: string, target = p.org, deletionId = id) => {
+    const r = await decide(deletionId, target, 'delete');
+    assert.deepEqual([r.status, r.data.code], [status, code], why);
+    still(why);
+  };
+  // The core's answers.
+  core.directory.upsertOrg({ id: p.org, status: 'active' });
+  await refused('the core: active', 409, 'core_not_closed');
+  core.directory.upsertOrg({ id: p.org, status: 'closed', kind: 'personal' });
+  core.directory.state.orgReads.set(p.org, NOT_FOUND);
+  await refused('the core: 404', 409, 'core_not_found');
+  core.directory.state.orgReads.set(p.org, { status: 200, body: { id: p.org, status: 'closed' } });
+  await refused('the core: closed, no kind', 409, 'core_not_personal');
+  core.directory.state.orgReads.set(p.org, { status: 200, body: { id: crypto.randomUUID(), status: 'closed', kind: 'personal' } });
+  await refused('the core: 200 for another org id', 409, 'core_unreachable');
+  core.directory.state.orgReads.set(p.org, { status: 200, body: { id: p.org, status: 'suspended', kind: 'personal' } });
+  await refused('the core: suspended', 409, 'core_not_closed');
+  core.directory.state.orgReads.clear();
+
+  // The target said another way, or through another task.
+  await refused('ws:<org>', 404, 'not_kept', `ws:${p.org}`);
+  await refused('capitals', 404, 'not_kept', p.org.toUpperCase());
+  await refused('with the entry prefix', 404, 'not_kept', `kept:unknown:${p.org}`);
+  const other = await keptShared('Every other state: another task');
+  await refused("another task's id", 404, 'not_kept', p.org, other.id);
+
+  // The task's status: only an erased, unconfirmed task holds a decision, for both kinds.
+  for (const status of ['open', 'failed', 'closed']) {
+    setTask(id, 'status = ?', status);
+    for (const decision of ['delete', 'not_theirs'] as const) {
+      const r = await decide(id, p.org, decision);
+      assert.deepEqual([r.status, r.data.code], [404, 'not_kept'], `${status}, ${decision}`);
+    }
+    setTask(id, 'status = ?', 'erased');
+    still(`task ${status}`);
+  }
+
+  // The stored facts.
+  setTask(id, 'org_ids = ?', JSON.stringify(all.filter((e) => e !== `alone:${p.org}`)));
+  await refused('no alone:', 409, 'others_not_ruled_out');
+  setTask(id, 'org_ids = ?', JSON.stringify(all.filter((e) => e !== `owned:${p.org}`)));
+  await refused('no owned:', 409, 'not_shown_owned');
+  setTask(id, 'org_ids = ?', JSON.stringify([...all, `kept:shared:${p.org}`]));
+  for (const [decision, code] of [['delete', 'shared_undecided'], ['not_theirs', 'shown_owned']] as const) {
+    const r = await decide(id, p.org, decision);
+    assert.deepEqual([r.status, r.data.code], [409, code], 'unknown and shared on one target');
+    assert.ok(exists(p.org) && pageThere(p.page));
+  }
+  setTask(id, 'org_ids = ?', JSON.stringify(all));
+
+  // The mapping here.
+  db.prepare("UPDATE org_workspaces SET kind = 'team' WHERE org_id = ?").run(p.org);
+  await refused('the mapping says team', 409, 'not_personal_here');
+  db.prepare("UPDATE org_workspaces SET kind = 'personal' WHERE org_id = ?").run(p.org);
+
+  // The hold, read as the job reads it.
+  try {
+    const values = { everything: '*', 'the org with spaces': ` ${p.org} `, 'the org in capitals': p.org.toUpperCase(), unreadable: 'garbage,,', 'an id that matches no org': crypto.randomUUID() };
+    for (const [what, v] of Object.entries(values)) {
+      process.env[HOLD] = v;
+      await refused(`hold: ${what}`, 409, 'held');
+    }
+  } finally {
+    delete process.env[HOLD];
+  }
+
+  // People who still exist: a viewer, and work on a page in the Trash.
+  const late = await outsider('Every other state: late');
+  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'viewer', ?)").run(p.org, late.user.id, ts());
+  await refused('a living viewer', 409, 'others_member');
+  db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(p.org);
+  const before = db.prepare('SELECT updated_by, deleted_at FROM pages WHERE id = ?').get(p.page) as { updated_by: string | null; deleted_at: string | null };
+  db.prepare('UPDATE pages SET updated_by = ?, deleted_at = ? WHERE id = ?').run(late.user.id, ts(), p.page);
+  await refused('living work on a page in the Trash', 409, 'others_work');
+  db.prepare('UPDATE pages SET updated_by = ?, deleted_at = ? WHERE id = ?').run(before.updated_by, before.deleted_at, p.page);
+
+  // And with all of it put back, the same call deletes.
+  const r = await decide(id, p.org, 'delete');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(!exists(p.org) && !pageThere(p.page));
+});
+
+test('delete on a kept workspace: what changes between its checks and its transaction stops it there: a member let in, the mapping, the task losing alone:, the task no longer erased', async () => {
+  const { p, id } = await keptDeletable('Between the checks');
+  const all = entries(id);
+  const late = await outsider('Between the checks: late');
+  const hooks = (await erasure()).erasureHooks;
+  const between = async (why: string, change: () => void, undo: () => void, status: number, code: string) => {
+    hooks.beforeKeptDelete = change;
+    let r: Awaited<ReturnType<typeof decide>>;
+    try {
+      r = await decide(id, p.org, 'delete');
+    } finally {
+      delete hooks.beforeKeptDelete;
+    }
+    assert.ok(exists(p.org) && pageThere(p.page), `${why}: nothing deleted`);
+    assert.deepEqual([r.status, r.data.code], [status, code], why);
+    undo();
+    assert.deepEqual(keptOf(id), [`kept:unknown:${p.org}`], `${why}: the entry stays`);
+    assert.equal(confirmsFor(id).length, 0, `${why}: not confirmed`);
+  };
+  await between(
+    'a living member let in',
+    () => void db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(p.org, late.user.id, ts()),
+    () => void db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(p.org),
+    409,
+    'others_member',
+  );
+  await between(
+    'the mapping says team',
+    () => void db.prepare("UPDATE org_workspaces SET kind = 'team' WHERE org_id = ?").run(p.org),
+    () => void db.prepare("UPDATE org_workspaces SET kind = 'personal' WHERE org_id = ?").run(p.org),
+    409,
+    'changed',
+  );
+  await between(
+    'the task lost alone:',
+    () => void setTask(id, 'org_ids = ?', JSON.stringify(all.filter((e) => e !== `alone:${p.org}`))),
+    () => void setTask(id, 'org_ids = ?', JSON.stringify(all)),
+    409,
+    'changed',
+  );
+  await between(
+    'the entry became a shared one',
+    () => void setTask(id, 'org_ids = ?', JSON.stringify(all.map((e) => (e === `kept:unknown:${p.org}` ? `kept:shared:${p.org}` : e)))),
+    () => void setTask(id, 'org_ids = ?', JSON.stringify(all)),
+    409,
+    'changed',
+  );
+  for (const status of ['failed', 'open', 'closed'])
+    await between(`the task is ${status}`, () => void setTask(id, 'status = ?', status), () => void setTask(id, 'status = ?', 'erased'), 404, 'not_kept');
 });

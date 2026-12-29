@@ -67,6 +67,9 @@ function storedIds(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
 //   kept:shared:<org> | kept:shared:ws:<workspace>  the workspace is kept because someone else is in it, or has work
 //                             or a share in it. `ws:` is a workspace with no org mapping
 //   kept:unknown:<org>        the workspace is kept because nothing shows whose it is, or the core could not say
+//   alone:<org>               beside a kept:unknown:<org>: when the erasure kept it, nobody else was in the workspace,
+//                             had work or a share in it (asked like clear:, before any of the sub's accounts was
+//                             deleted). Without it that cannot be ruled out, and an operator cannot have it deleted
 //   begun:1                   one of the sub's accounts is already deleted (a sub with several accounts whose erasure
 //                             stopped part-way): its work now names the "Deleted user" stand-in
 // While a task holds a kept: entry it is never confirmed (server/identity/accountErasure.ts).
@@ -75,7 +78,8 @@ const PID = 'pid:';
 const CLEAR = 'clear:';
 const KEPT = 'kept:';
 const BEGUN = 'begun:';
-const TAGS = [OWNED, KEY, PID, CLEAR, KEPT, BEGUN];
+const ALONE = 'alone:';
+const TAGS = [OWNED, KEY, PID, CLEAR, KEPT, BEGUN, ALONE];
 const tagged = (x: string) => TAGS.some((t) => x.startsWith(t));
 
 /** The task's stored org ids to look at (without the tagged entries). */
@@ -89,7 +93,7 @@ export interface KeptEntry {
 }
 
 /** What the task says beyond its org ids. */
-export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys: string[]; pid: string | null; clear: string[]; kept: KeptEntry[]; begun: boolean } {
+export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys: string[]; pid: string | null; clear: string[]; kept: KeptEntry[]; begun: boolean; alone: string[] } {
   const ids = storedIds(row);
   const of = (t: string) => ids.filter((x) => x.startsWith(t)).map((x) => x.slice(t.length));
   const kept: KeptEntry[] = [];
@@ -98,11 +102,12 @@ export function taskFacts(row: Pick<DeletionRow, 'org_ids'> | undefined): { keys
     const reason = x.slice(0, i);
     if (i > 0 && (reason === 'shared' || reason === 'unknown') && x.length > i + 1) kept.push({ reason, target: x.slice(i + 1) });
   }
-  return { keys: of(KEY), pid: of(PID)[0] ?? null, clear: of(CLEAR), kept, begun: of(BEGUN).length > 0 };
+  return { keys: of(KEY), pid: of(PID)[0] ?? null, clear: of(CLEAR), kept, begun: of(BEGUN).length > 0, alone: of(ALONE) };
 }
 
 export const keptEntry = (k: KeptEntry) => `${KEPT}${k.reason}:${k.target}`;
 export const clearEntry = (target: string) => CLEAR + target;
+export const aloneEntry = (org: string) => ALONE + org;
 export const BEGUN_ENTRY = `${BEGUN}1`;
 
 /**
@@ -155,11 +160,31 @@ export const addEntries = (exec: Db, id: string, entries: string[]) => addStored
  * gone). The erasure turning a "clear" into a "kept", and the review of kept workspaces dropping an entry.
  */
 export async function swapEntries(exec: Db, id: string, drop: string[], add: string[]): Promise<void> {
-  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
-  if (!row || row.status === 'confirmed' || row.status === 'closed') return;
-  const next = [...new Set([...storedIds(row).filter((x) => !drop.includes(x)), ...add])].sort();
-  await run(exec, 'UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = ?', [JSON.stringify(next), id, row.status]);
+  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, ...swapReadSql(id));
+  const write = row && swapWriteSql(id, row, drop, add);
+  if (write) await run(exec, ...write);
 }
+/** swapEntries' read as statement and parameters (also run as written by tests/kept-decision-race-pg.test.ts). */
+export const swapReadSql = (id: string): [string, unknown[]] => ['SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]];
+/** swapEntries' write for the row its read found; null when the task's list is gone (confirmed or closed). */
+export const swapWriteSql = (id: string, row: Pick<DeletionRow, 'org_ids' | 'status'>, drop: string[], add: string[]): [string, unknown[]] | null => {
+  if (row.status === 'confirmed' || row.status === 'closed') return null;
+  const next = [...new Set([...storedIds(row).filter((x) => !drop.includes(x)), ...add])].sort();
+  return ['UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = ?', [JSON.stringify(next), id, row.status]];
+};
+
+/**
+ * Postgres: lock a task's row until the transaction ends. The entries (org_ids) and the counts of a task are changed
+ * by reading the row, working out the new value and writing it back, and an operator can decide on two kept
+ * workspaces of one task at the same time (two requests, two replicas), as can the review of kept tasks. Without the
+ * lock the second writer would work from the row as it was before the first one's commit, and its write would put the
+ * first one's entry back (a workspace decided or deleted, listed as kept again) or lose its counts. With it the second
+ * waits and then reads the row as it is. (SQLite has one writer at a time, and takes no FOR UPDATE.) Called first in
+ * the transaction, before anything is read from the task: identity/accountErasure.ts lockTask.
+ */
+export const lockDeletion = (exec: Db, id: string) => first<{ deletion_id: string }>(exec, ...lockDeletionSql(id));
+/** lockDeletion as statement and parameters (also run as written by tests/kept-decision-race-pg.test.ts). */
+export const lockDeletionSql = (id: string): [string, unknown[]] => ['SELECT deletion_id FROM core_account_deletions WHERE deletion_id = ? FOR UPDATE', [id]];
 
 /**
  * Record personal orgs as the sub's own on an open task, before its accounts are deleted. personalOrgsOwnedBy reads
@@ -199,13 +224,22 @@ export async function reopenForConfirm(exec: Db, id: string, sub: string, ts: st
   return n > 0;
 }
 
-/** Tasks to work on now: open (erase) and erased (confirm) whose retry time has come. Oldest first. */
+/**
+ * Tasks to work on now: open (erase) and erased (confirm) whose retry time has come. Oldest first.
+ *
+ * Also an erased task that carries the far-future time of a kept task (KEPT_UNTIL) but holds no kept: entry: nothing
+ * keeps it any more, so it is due for its confirm. No write is meant to leave a task like that (keepUnconfirmed asks
+ * for the entry in its own statement), but one left so would otherwise be picked up by nothing: never due, and on no
+ * list of kept workspaces.
+ */
 export const dueDeletions = (exec: Db, nowIso: string, limit: number) =>
   all<DeletionRow>(
     exec,
-    `SELECT * FROM core_account_deletions WHERE status IN ('open', 'erased') AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+    `SELECT * FROM core_account_deletions
+     WHERE (status IN ('open', 'erased') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
+        OR (status = 'erased' AND next_attempt_at = ? AND (org_ids IS NULL OR org_ids NOT LIKE '%"kept:%'))
      ORDER BY received_at, deletion_id LIMIT ?`,
-    [nowIso, limit],
+    [nowIso, KEPT_UNTIL, limit],
   );
 
 /**
@@ -231,9 +265,23 @@ export const markErased = (exec: Db, id: string, result: 'erased' | 'no_data', c
 export const keptDeletions = (exec: Db) =>
   all<DeletionRow>(exec, `SELECT * FROM core_account_deletions WHERE status = 'erased' AND org_ids LIKE '%"kept:%' ORDER BY received_at, deletion_id`, []);
 
-/** A kept task after its review: the retry time (KEPT_UNTIL, or NULL once no entry is left: it confirms), the note and the alert count. */
-export const setKeptState = (exec: Db, id: string, next: string | null, note: string | null, attempts: number) =>
-  run(exec, "UPDATE core_account_deletions SET next_attempt_at = ?, last_error = ?, attempts = ? WHERE deletion_id = ? AND status = 'erased'", [next, note, attempts, id]);
+/** An erased task with no kept: entry left: due for its confirm now (the far-future time, the note and the alert count go). */
+export const freeToConfirm = (exec: Db, id: string) =>
+  run(exec, "UPDATE core_account_deletions SET next_attempt_at = NULL, last_error = NULL, attempts = 0 WHERE deletion_id = ? AND status = 'erased'", [id]);
+
+/**
+ * A kept task after its review: never due (KEPT_UNTIL), with the note and the alert count. Only while the task still
+ * holds a kept: entry, asked in this statement: the review read the task earlier, and an operator may have decided
+ * on its last entry since (the task is then due for its confirm, and this write must not make it "never due" again).
+ * Returns the rows changed.
+ */
+export const keepUnconfirmed = (exec: Db, id: string, note: string | null, attempts: number) =>
+  run(exec, `UPDATE core_account_deletions SET next_attempt_at = ?, last_error = ?, attempts = ? WHERE deletion_id = ? AND status = 'erased' AND org_ids LIKE '%"kept:%'`, [
+    KEPT_UNTIL,
+    note,
+    attempts,
+    id,
+  ]);
 
 /**
  * Does a task that is not confirmed hold a kept: entry for the org? Then the closed-org retention job leaves the org's
@@ -254,6 +302,38 @@ export const keptTargetExists = async (exec: Db, target: string) =>
 /** Final counts of an erased task (before its confirm). */
 export const setDeletionCounts = (exec: Db, id: string, counts: Record<string, number>) =>
   run(exec, "UPDATE core_account_deletions SET counts = ? WHERE deletion_id = ? AND status = 'erased' AND result = 'erased'", [JSON.stringify(counts), id]);
+
+/**
+ * An operator deleted a workspace the erased task had kept: its numbers are added to the task's counts, and a task
+ * that held nothing else (`no_data`) now confirms as `erased`.
+ */
+export async function addToDeletionCounts(exec: Db, id: string, add: Record<string, number>): Promise<void> {
+  const row = await first<Pick<DeletionRow, 'counts'>>(exec, "SELECT counts FROM core_account_deletions WHERE deletion_id = ? AND status = 'erased'", [id]);
+  if (!row) return;
+  let counts: Record<string, number> = {};
+  try {
+    const parsed = row.counts ? (JSON.parse(row.counts) as Record<string, unknown>) : {};
+    for (const [k, v] of Object.entries(parsed)) if (Number.isInteger(v) && (v as number) >= 0) counts[k] = v as number;
+  } catch {
+    counts = {};
+  }
+  for (const [k, v] of Object.entries(add)) counts[k] = (counts[k] ?? 0) + v;
+  await run(exec, "UPDATE core_account_deletions SET result = 'erased', counts = ? WHERE deletion_id = ? AND status = 'erased'", [JSON.stringify(counts), id]);
+}
+
+/**
+ * Workspaces with nobody in them and no org mapping, oldest first: what a deletion made here (no task at the core)
+ * leaves behind when it keeps a workspace for other people's work, and a "ws:" workspace an erasure task kept.
+ */
+export const memberlessUnmapped = (exec: Db, limit: number) =>
+  column<string>(
+    exec,
+    `SELECT w.id FROM workspaces w
+     WHERE NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = w.id)
+       AND NOT EXISTS (SELECT 1 FROM org_workspaces o WHERE o.workspace_id = w.id)
+     ORDER BY w.created_at, w.id LIMIT ?`,
+    [limit],
+  );
 
 /** A terminal answer from the core. confirmed / closed forget the sub; failed keeps it for the operator. */
 export const finishDeletion = (exec: Db, id: string, status: 'confirmed' | 'closed' | 'failed', ts: string, error: string | null) =>
@@ -280,7 +360,8 @@ export const usersForSub = (exec: Db, sub: string) =>
 
 /**
  * The closed-org retention job's question for a personal org (server/identity/orgRetention.ts): do stored rows show
- * that the owner's account was deleted? Read only; the erasure itself never asks this.
+ * that the owner's account was deleted? Read only; the erasure itself never asks this. The job deletes on none of
+ * the answers (it never deletes a personal org); they decide what it reports.
  *
  * `task`: an account.deleted is on record (core_account_deletions still holds its sub) for the org's owner: the sub is
  * an owner in the membership mirror, or it belongs to the local account that created the workspace Notivelo made for
@@ -288,10 +369,11 @@ export const usersForSub = (exec: Db, sub: string) =>
  * alone for (personalOrgsOfOthers below: the mirror names another sub as owner, or another living account created the
  * workspace): a task still waiting, for an account that was only let in, is not the owner's.
  *
- * `erased`: no such row (a confirmed or closed task forgets its sub and org ids, and the erasure purges the mirror),
- * but the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below): an
- * account.deleted for the org's owner was carried out here and kept the workspace because someone else was in it.
- * Not when a live account is still tied to an owner of the org (owner by role in the mirror, any letter case).
+ * `erased`: the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below):
+ * an account.deleted for the org's owner was carried out here and kept the workspace because someone else was in it,
+ * had a share in it or had work in it. Asked before the tasks: whatever a task says, a marked workspace is one an
+ * erasure kept for other people, and the job keeps it (their work may by now name only the "Deleted user" stand-in).
+ * Not when a live account is still tied to an owner of the org (owner by role in the mirror, any letter case): null.
  *
  * null: neither, also when nothing says who the owner is. A deleted creator (the "Deleted user" stand-in) is not
  * proof: an account deleted only here, with no account.deleted from the core, leaves the same trace, and its owner may
@@ -309,18 +391,20 @@ export async function personalOwnerDeleted(exec: Db, orgId: string, workspaceId:
   if (!ws) return null;
   const made = ws.mapped_by === 'personal_new';
   const owners = await column<string>(exec, "SELECT sub FROM core_memberships WHERE org_id = ? AND lower(org_role) = 'owner'", [orgId]);
+  if (ws.mapped_by === ERASED_MARK) {
+    if (owners.length) {
+      const ph = owners.map(() => '?').join(',');
+      if (await first(exec, `SELECT 1 AS x FROM users WHERE (external_sub IN (${ph}) OR id IN (${ph})) AND id <> 'deleted-user' LIMIT 1`, [...owners, ...owners])) return null;
+    }
+    return 'erased';
+  }
   for (const sub of await column<string>(exec, 'SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL ORDER BY deletion_id', [])) {
     // The erasure's own rule first: an org it would leave alone for this sub as someone else's is no evidence either.
     if ((await personalOrgsOfOthers(exec, sub, [orgId])).length) continue;
     if (owners.includes(sub)) return 'task';
     if (made && ws.created_by && ws.created_by !== 'deleted-user' && (await usersForSub(exec, sub)).includes(ws.created_by)) return 'task';
   }
-  if (ws.mapped_by !== ERASED_MARK) return null;
-  if (owners.length) {
-    const ph = owners.map(() => '?').join(',');
-    if (await first(exec, `SELECT 1 AS x FROM users WHERE (external_sub IN (${ph}) OR id IN (${ph})) AND id <> 'deleted-user' LIMIT 1`, [...owners, ...owners])) return null;
-  }
-  return 'erased';
+  return null;
 }
 
 /** What stored rows say about whose personal org this is (the erasure's rule, accountErasure.ts). */
@@ -417,8 +501,9 @@ export type Mine = string[] | 'withDeletionTask';
 
 /**
  * Is anyone but `mine` in the workspace, or has a live share in it, or has work in it? Asked before a personal
- * workspace is deleted for its erased owner: what other people have there is not the owner's to take with them, so
- * the workspace is kept (docs/design/core-org-authority.md, "Closed orgs"). Returns the first reason found, null when
+ * workspace is deleted for its erased owner (the account erasure, a local account deletion, an operator's delete):
+ * what other people have there is not the owner's to take with them, so the workspace is kept; the closed-org job
+ * asks it only for its alert (docs/design/core-org-authority.md, "Closed orgs"). Returns the first reason found, null when
  * nothing shows anyone else. Read only; one existence query per source, each for this one workspace.
  *
  *   member  workspace_members
@@ -501,7 +586,8 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Min
 /**
  * The account.deleted erasure, in its transaction, after the owner's own workspaces are gone: a personal org of the
  * erased owner whose workspace stays (someone else is in it) is marked. The mark names nobody, is on the mapping row
- * (which no later step of the task touches) and is what personalOwnerDeleted reads once the task has forgotten its sub.
+ * (which no later step of the task touches) and is what personalOwnerDeleted reads, also once the task has forgotten
+ * its sub. To the closed-org retention job it means "kept for other people": the job never deletes a marked workspace.
  * Never written by a deletion made only here (server/accounts.ts deleteAccount without a task).
  */
 export async function markErasedOwner(exec: Db, orgIds: string[]): Promise<number> {

@@ -258,6 +258,14 @@ const ROWS: Row[] = [
   { method: 'PUT', route: '/admin/core-issuer', path: () => '/admin/core-issuer', body: () => ({ issuer: null }), expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'GET', route: '/admin/workspace-authority', path: () => '/admin/workspace-authority', expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'PUT', route: '/admin/workspace-authority', path: () => '/admin/workspace-authority', body: () => ({ mode: 'local' }), expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'GET', route: '/admin/account-deletions/kept', path: () => '/admin/account-deletions/kept', expect: { stranger: 403, viewer: 403, member: 403 } },
+  {
+    method: 'POST',
+    route: '/admin/account-deletions/kept',
+    path: () => '/admin/account-deletions/kept',
+    body: () => ({ deletionId: 'none', target: 'none', decision: 'not_theirs' }),
+    expect: { stranger: 403, viewer: 403, member: 403 },
+  },
 
   // ── Workspace ──
   { method: 'PATCH', route: '/workspaces/:id', path: (f) => `/workspaces/${f.ws}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },

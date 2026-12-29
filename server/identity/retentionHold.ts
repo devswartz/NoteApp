@@ -68,3 +68,12 @@ export function settleRetentionHold(parsed: RetentionHold, known: string[]): Ret
 }
 
 export const isHeld = (hold: RetentionHold, orgId: string) => hold.malformed || hold.orgs.has(orgId.toLowerCase());
+
+/**
+ * The same answer without the log lines, for a caller outside the job (an operator's deletion of a kept workspace):
+ * is `orgId` held by the value in the environment now? `known` as for settleRetentionHold.
+ */
+export const heldNow = (parsed: RetentionHold, known: string[], orgId: string) => {
+  const have = new Set(known.map((k) => k.toLowerCase()));
+  return isHeld({ ...parsed, malformed: parsed.malformed || [...parsed.orgs].some((o) => !have.has(o)) }, orgId);
+};

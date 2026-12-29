@@ -138,7 +138,8 @@ export interface OrgWorkspacesTable {
   /**
    * How the mapping came about: kept | personal_map | personal_new | created | auto, or null (POST /admin/core-links).
    * Also personal_erased: the mark account.deleted leaves on a personal org of the erased owner whose workspace stays
-   * (data/accountDeletions/repo.ts markErasedOwner), read by the closed-org retention as its proof.
+   * for other people (data/accountDeletions/repo.ts markErasedOwner). The closed-org retention never deletes a
+   * workspace that carries it.
    */
   mapped_by: string | null;
   synced_at: Iso | null;
@@ -266,8 +267,9 @@ export interface CoreAccountDeletionsTable {
    * Migration 045: JSON array, cleared with `sub`. Plain entries are org ids (the personal orgs found). Tagged entries
    * (an older server reads them as org ids that match nothing): key:<org> a key of the core's former_member_ids,
    * pid:<org> the event's personal_org_id, owned:<org> the sub's own, clear:<org> | clear:ws:<workspace> nobody else was
-   * found in it, kept:shared:<org> | kept:shared:ws:<workspace> | kept:unknown:<org> kept and not confirmed, begun:1 one
-   * of the sub's accounts is already deleted (docs/design/core-account-erasure.md).
+   * found in it, kept:shared:<org> | kept:shared:ws:<workspace> | kept:unknown:<org> kept and not confirmed, alone:<org>
+   * nobody else was found in a workspace kept as unknown (what the operator's `delete` needs), begun:1 one of the
+   * sub's accounts is already deleted (docs/design/core-account-erasure.md).
    */
   org_ids: string | null;
 }
