@@ -524,6 +524,31 @@ test('a file a workspace deletion kept because a page elsewhere named it is look
   await assertGone(f, 'nothing names it');
 });
 
+test('REVIEW 673-3 a file left stored that a workspace deletion kept for a page elsewhere, while that page was being deleted forever: the job deletes it', async () => {
+  // Two server processes: "Delete forever" of the last page that shows a file left stored from workspace W lists its
+  // candidates first (the file carries no mark yet, so it is none); W's deletion then still sees the page, keeps the
+  // file and marks it; the page's removal commits. Shown by its outcome: nothing names the file and no deletion will
+  // look at it again, but it carries the mark of W's deletion.
+  const alice = await app.signUp('Alice');
+  const w = await workspace(alice);
+  const other = await workspace(alice);
+  const first = await pageIn(alice, w.section);
+  const f = await upload(alice, w.ws, first);
+  write(other.page, f.url);
+  process.env.PURGE_DELETES_FILES = '0';
+  await deleteForever(alice, first);
+  delete process.env.PURGE_DELETES_FILES;
+  const left = row(f);
+  assert.ok(left && !left.workspace_id && !left.detached_at && !left.decide_after, `left stored, no mark: ${JSON.stringify(left)}`);
+  await deleteWorkspace(alice, w.ws);
+  const kept = row(f);
+  assert.ok(kept?.detached_at && kept.decide_after, `kept for the page elsewhere, and to be looked at again: ${JSON.stringify(kept)}`);
+  collab.closeRoom(other.page);
+  db.prepare('DELETE FROM pages WHERE id = ?').run(other.page); // the purge's commit: it had listed its candidates before the mark existed
+  await job();
+  await assertGone(f, 'nothing names it');
+});
+
 // ── Two runs of the job at once ──
 
 /** `n` files whose decision is owed and that nothing names. */

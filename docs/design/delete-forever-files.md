@@ -360,18 +360,22 @@ still show one of them (a picture copied there), so all four now go through `ser
 and tasks, but only when at least one kept file exists anywhere; step 3 reads the rest of the database once. Both run
 inside the deletion's transaction, on the server's one connection, so their time is the time other requests wait.
 Measured by `tests/files-collection-cost.test.ts` (made-up data: three workspaces of 5,000 pages, each page a 2 KB
-document with three versions, 170 MB of documents in all; the test prints `COST` lines):
+document with three versions, 170 MB of documents in all; the test prints `COST` lines; run at full size with
+`COST_PAGES=5000`, the normal test run uses 300 pages and checks results only):
 
-| Step (SQLite, Work PC) | Time |
-|---|---|
-| Deleting a 5,000-page workspace with no kept file anywhere (no collection, no search) | about 1.0 s |
-| The collection alone, 5,000 pages and 15,000 versions | about 0.5 s |
-| One complete search of what is left (10,000 pages, 30,000 versions) | about 0.7 to 0.9 s |
-| The whole deletion with collection and search | about 2.5 to 3.5 s |
-| One run of the job, 20 files waiting, 5,000 pages left | about 0.3 to 0.5 s |
+| Step | SQLite (a development PC) | Postgres (a CI runner, one run) |
+|---|---|---|
+| Deleting a 5,000-page workspace with no kept file anywhere (no collection, no search) | about 1.0 s | 1.2 s |
+| The collection alone, 5,000 pages and 15,000 versions | about 0.5 s | 7.9 s |
+| One complete search of what is left (10,000 pages, 30,000 versions) | about 0.7 to 0.9 s | 12.1 s |
+| The whole deletion with collection and search | about 2.5 to 3.5 s | 24.6 s |
+| One run of the job, 20 files waiting, 5,000 pages left | about 0.3 to 0.5 s | 5.3 s |
 
-Postgres: the same test prints its `COST` lines in the CI job `check (postgres)`; the numbers are in the pull request.
-The search has its time limit (`PURGE_FILES_SEARCH_MS`); the collection has none.
+On Postgres the documents travel from the database to the server to be read, which is what makes the collection and
+the search slow there. The search has its time limit (`PURGE_FILES_SEARCH_MS`, 30 s; past it every file is kept and
+marked). **The collection has none**: with kept files in the database, deleting a very large workspace holds the one
+connection for roughly 1.6 s per 1,000 pages on these numbers, on top of the search. A limit is proposed, not built
+(section 8).
 
 **Files that remember their workspace** (`files.from_workspace_id`, migration 049). When a page is removed for good
 and its files stay stored (the daily job with its setting off, "Delete forever" with the kill switch off or after a
@@ -463,3 +467,11 @@ Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
   the other's page and clears its mark. Workspace deletions at the same moment are covered ("Decide again");
 - a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then
   keeps its files, and the job cannot decide them either. The error line after 24 hours is the signal.
+
+Time on the one connection (§7, "Cost of a large workspace"): the collection has no time limit. **Proposed, not
+built:** a workspace deletion does not collect at all. When kept files exist it marks them for the job
+(`decide_why = 'deletion'`) and the job, which already searches the whole database under the search's time limit,
+decides them within about an hour. The deletion then costs what it costs without kept files; the price is that such a
+file goes up to an hour later instead of at once, and that every kept file is searched for once more after each
+workspace deletion. The smaller alternative: give the collection the search's time limit and, past it, keep and mark
+as for a failed search.
