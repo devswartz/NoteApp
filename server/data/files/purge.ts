@@ -294,12 +294,26 @@ export function* namedByWorkspaces(workspaceIds: string[]): Q<string[]> {
     const c = REFERENCE_COLUMNS[table];
     const cols = [...(c.text ?? []), ...(c.blob ?? [])];
     if (table === 'flow_revisions') {
-      // One at a time: each holds a whole graph, gzipped. One that can't be unpacked throws, as in the search.
-      for (const id of yield* column<string>(`SELECT id FROM flow_revisions WHERE ${where}`, workspaceIds)) {
+      // One at a time: each holds a whole graph, gzipped. One that can't be unpacked is skipped (not as in the
+      // search, where it keeps the files): this runs inside the deletion of the workspace, which a damaged entry
+      // must not stop. Skipping can only keep a file: one that only this entry names is not collected and stays.
+      const entries = yield* all<{ id: string; workspace_id: string }>(
+        `SELECT r.id, g.workspace_id FROM flow_revisions r JOIN flow_graphs g ON g.id = r.graph_id WHERE g.${inWs}`,
+        workspaceIds,
+      );
+      for (const { id, workspace_id } of entries) {
         const r = yield* first<Record<string, unknown>>(`SELECT ${cols.join(', ')}, snapshot FROM flow_revisions WHERE id = ?`, [id]);
         if (!r) continue;
         for (const col of cols) see(r[col] as string | null);
-        if (r.snapshot) see(gunzipSync(r.snapshot as Uint8Array));
+        if (!r.snapshot) continue;
+        let graph: Uint8Array;
+        try {
+          graph = gunzipSync(r.snapshot as Uint8Array);
+        } catch {
+          log.warn('workspace files: a flow history entry could not be unpacked, skipped', { entry: id, workspace: workspace_id });
+          continue;
+        }
+        see(graph);
       }
       continue;
     }

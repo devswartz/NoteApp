@@ -347,7 +347,9 @@ still show one of them (a picture copied there), so all four now go through `ser
    the workspace's pages, their versions, comments or tasks name (`purgeCandidates`, as for a page deleted from the
    Trash), or that its tasks without a page, its templates or its flow graphs (description, groups, nodes,
    relationships, layout, history) name (`namedByWorkspaces`). Such a file may have been kept only for one of these,
-   and nothing else would look at it again;
+   and nothing else would look at it again. A flow history entry that can't be unpacked is skipped here, with a
+   warning (entry id and workspace id only): it must not stop the deletion, and a kept file that only this entry
+   names is then not held and simply stays;
 2. the workspace is deleted (its pages go, which sets the held files' `page_id` to NULL);
 3. `settleHeldFiles`, in the same transaction: the search of §3 over everything that is left (the deleted workspace's
    own pages and their open rooms excluded). A file nothing names is deleted. A file that is still named stays, with

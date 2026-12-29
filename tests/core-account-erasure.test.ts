@@ -593,3 +593,37 @@ test('core order: a file kept earlier that only a page of the erased personal wo
   assert.equal(fs.existsSync(alsoElsewhere.path), true);
   assert.equal((await app.fetchFile(alsoElsewhere.url, other)).status, 200, 'and opens through the page that stays');
 });
+
+test('REVIEW 675-1 core order: a flow history entry that cannot be unpacked does not stop the erasure; a kept file a task of the erased workspace names still goes', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Wanda');
+  // A file kept earlier (somebody else's upload, marked directly), named only by a task of the workspace that goes.
+  const other = await app.signUp('Xavi');
+  const r = await fetch(`${app.origin}/api/uploads`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${other.token}`, 'content-type': 'application/octet-stream', 'x-filename': 'note.txt' },
+    body: new Uint8Array(Buffer.from(`file ${crypto.randomUUID()}`)),
+  });
+  assert.equal(r.status, 200, 'upload');
+  const kept = (await r.json()) as { id: string; url: string };
+  db.prepare('UPDATE files SET detached_at = ? WHERE id = ? AND workspace_id IS NULL AND page_id IS NULL').run(ts(), kept.id);
+  assert.equal((await app.call('POST', `/workspaces/${u.wsId}/tasks`, u.token, { title: `see ${kept.url}` })).status, 200);
+  // A flow graph in the personal workspace whose history has an entry that is not gzip.
+  const g = await app.call('POST', `/workspaces/${u.wsId}/flow/graphs`, u.token, { name: 'Graph', description: '' });
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  const b = await app.call('POST', `/flow/graphs/${g.data.id}/batch`, u.token, { ops: [{ op: 'create_node', ref: '$n', node: { name: 'Service', type: 'service', description: 'x' } }] });
+  assert.equal(b.status, 200, JSON.stringify(b.data));
+  assert.ok(db.prepare('UPDATE flow_revisions SET snapshot = ? WHERE graph_id = ?').run(Buffer.from('not gzip at all'), g.data.id).changes > 0, 'a history entry with a snapshot');
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  try {
+    await until(() => task(d.id)?.status === 'confirmed');
+  } finally {
+    // Not to disturb later tests: while the entry is there, every file search fails.
+    db.prepare('DELETE FROM flow_revisions WHERE graph_id = ?').run(g.data.id);
+  }
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0, 'the personal workspace is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM users WHERE id = ?', u.user.id), 0, 'the account is erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', kept.id), 0, 'the kept file only the erased workspace named is gone: the collection went on past the damaged entry');
+});
