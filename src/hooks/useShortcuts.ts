@@ -142,6 +142,17 @@ function isTyping(e: KeyboardEvent): boolean {
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 }
 
+/**
+ * While a suite module (Docs, Sheets, Slides, Files) is on the page, keys without Ctrl/Cmd or Alt belong to the module:
+ * a document that is still loading, or one the user may only read, has no field to type in, so the letters of someone
+ * who starts typing would otherwise run "N" (new page), "Q" (new task) or "G then …" and leave the document.
+ * Escape is left alone, and so is every combination with a modifier.
+ */
+export function yieldsToModule(steps: { key: string; mod: boolean; alt: boolean }[], moduleOpen: boolean): boolean {
+  const first = steps[0];
+  return moduleOpen && !!first && !first.mod && !first.alt && first.key !== 'esc' && first.key !== 'escape';
+}
+
 const SEQUENCE_TIMEOUT = 1200;
 
 /**
@@ -156,6 +167,7 @@ export function useShortcutListener(isBlocked: () => boolean) {
       if (e.defaultPrevented || e.isComposing || ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return;
       const typing = isTyping(e);
       const blocked = isBlocked();
+      const moduleOpen = !!document.querySelector('.suite-module');
       const candidates = useRegistry
         .getState()
         .commands.filter((c) => c.run && c.keys)
@@ -164,6 +176,7 @@ export function useShortcutListener(isBlocked: () => boolean) {
           const hasMod = steps[0].mod || steps[0].alt;
           if (typing && !(c.allowInInput ?? hasMod)) return false;
           if (blocked && !c.global) return false;
+          if (!c.allowInInput && yieldsToModule(steps, moduleOpen)) return false;
           return true;
         });
 

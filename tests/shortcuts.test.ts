@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatKeys, listCommands, parseKeys, registerCommands, runCommand } from '../src/hooks/useShortcuts.ts';
+import { formatKeys, listCommands, parseKeys, registerCommands, runCommand, yieldsToModule } from '../src/hooks/useShortcuts.ts';
 
 test('parseKeys handles sequences and modifiers', () => {
   assert.deepEqual(parseKeys('g t'), [
@@ -47,4 +47,12 @@ test('"Send feedback" is a palette command registered by the shell, and the help
   assert.doesNotMatch(line, /palette: false/); // visible in the command palette
   assert.match(src('../src/components/Overlays.tsx'), /openFeedback\(\)/); // listed in help (the ? overlay and Settings > Keyboard shortcuts)
   assert.match(src('../src/components/AppShell.tsx'), /<FeedbackHost \/>/);
+});
+
+test('with a suite module on the page, keys without Ctrl/Cmd or Alt are the module’s; Escape and combinations stay', () => {
+  for (const keys of ['n', 'q', '?', 'g t', 'g n', 'shift+g', 'delete', 'space', 'f2']) {
+    assert.equal(yieldsToModule(parseKeys(keys), true), true, keys);
+    assert.equal(yieldsToModule(parseKeys(keys), false), false, keys); // everywhere else: as before
+  }
+  for (const keys of ['mod+k', 'mod+p', 'mod+\\', 'mod+shift+c', 'alt+up', 'esc']) assert.equal(yieldsToModule(parseKeys(keys), true), false, keys);
 });
