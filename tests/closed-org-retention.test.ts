@@ -521,6 +521,18 @@ test('the claim compares the stored clock exactly: a closed_at moved by one mill
   assert.equal((await lastRun()).lastRun.changedMeanwhile, 1);
 });
 
+test('a mapping that says personal by the time of the deletion (team at the check): nothing is deleted', async () => {
+  const { ws } = await closedTeam('Personal by now');
+  const m = await retentionModule();
+  m.retentionHooks.beforeDelete = () => {
+    db.prepare("UPDATE org_workspaces SET kind = 'personal' WHERE org_id = ?").run(ws);
+  };
+  assert.deepEqual(await retention(), []);
+  assert.ok(exists(ws), 'the job never deletes a personal org, also one that became personal after its check');
+  assert.equal((await lastRun()).lastRun.changedMeanwhile, 1);
+  assert.equal(n('SELECT COUNT(*) AS n FROM core_ignored_orgs WHERE org_id = ?', ws), 0);
+});
+
 test('two runs at the same time: each workspace is deleted once, nothing fails', async () => {
   const a = await closedTeam('Twice at once A');
   const b = await closedTeam('Twice at once B');
