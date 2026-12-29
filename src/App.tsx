@@ -38,6 +38,9 @@ import { hasPendingOAuth } from './pages/OAuthConsent.tsx';
 // Notivelo Flow (docs/flow/DESIGN.md) is its own chunk: React Flow and elkjs never load with the notes.
 const FlowApp = lazy(() => import('./flow/FlowApp.tsx'));
 
+/** /privacy, /terms, /support: shown before the session is known (AppRoutes). */
+const LEGAL_PATH = /^\/(privacy|terms|support)\/?$/;
+
 /** Picks the language (the account's saved choice, else the browser's) and redraws everything when it changes. */
 export function App() {
   const user = useStore((s) => s.user);
@@ -60,7 +63,21 @@ function AppRoutes() {
   const userId = user?.id ?? null;
   useEffect(() => (userId ? startLockWatch() : undefined), [userId]);
 
-  if (!ready) return <div className="splash" />;
+  // Still starting. The legal pages need no account, and on the web the server has already sent their text in the
+  // page (server/legalPages.ts): draw them at once, so the text is never replaced by the empty splash and back.
+  if (!ready)
+    return LEGAL_PATH.test(window.location.pathname) ? (
+      <BrowserRouter>
+        <Routes>
+          <Route path="/privacy" element={<LegalPage doc="privacy" />} />
+          <Route path="/terms" element={<LegalPage doc="terms" />} />
+          <Route path="/support" element={<LegalPage doc="support" />} />
+          <Route path="*" element={<div className="splash" />} />
+        </Routes>
+      </BrowserRouter>
+    ) : (
+      <div className="splash" />
+    );
 
   // Signed in but the email isn't confirmed: one "check your email" screen, nothing else (the server refuses the rest).
   if (user?.emailVerified === false)

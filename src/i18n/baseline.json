@@ -1,4 +1,5 @@
 {
+  "shared/legalMarkdown.ts": 3,
   "src/App.tsx": 3,
   "src/components/AccountSettings.tsx": 8,
   "src/components/AppShell.tsx": 2,

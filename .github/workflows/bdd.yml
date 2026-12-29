@@ -598,6 +598,9 @@ jobs:
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
+      # No incremental build data in CI: nothing reuses it (Swatinem/rust-cache used to set this; it is gone from the Linux jobs,
+      # where its key differed per runner and a save of ~3 to 8 minutes was almost never read back).
+      CARGO_INCREMENTAL: '0'
       NV_ABIS: 'x86_64'
       # Bounded Gradle/Kotlin memory: the Linux runner VM is shared by four runners (OOM with parallel Gradle + emulator).
       GRADLE_OPTS: '"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvmargs=-Xmx1g'
@@ -644,11 +647,6 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-linux-android
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
-          cache-bin: false
-          key: android-native-x86_64
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
