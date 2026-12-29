@@ -67,8 +67,10 @@ const expiry = async () => {
   const { purgeExpired } = await import('../server/data/trash/repo.ts');
   return withSystemScope('housekeeping', (d) => purgeExpired(d));
 };
-const setStatus = (org: string, status: 'active' | 'closing' | 'closed') =>
-  db.prepare('UPDATE org_workspaces SET org_status = ?, closed_at = ? WHERE org_id = ?').run(status, status === 'closed' ? new Date().toISOString() : null, org);
+const setStatus = (org: string, status: 'active' | 'closing' | 'closed') => {
+  core.directory.upsertOrg({ id: org, kind: 'team', status }); // the retention job asks the core again before it deletes
+  return db.prepare('UPDATE org_workspaces SET org_status = ?, closed_at = ? WHERE org_id = ?').run(status, status === 'closed' ? new Date().toISOString() : null, org);
+};
 const inTrash = (pageId: string) => n('SELECT COUNT(*) AS n FROM pages WHERE id = ? AND deleted_at IS NOT NULL', pageId);
 type FileRow = { workspace_id: string | null; page_id: string | null; from_workspace_id: string | null; detached_at: string | null };
 const fileRow = (id: string) => db.prepare('SELECT workspace_id, page_id, from_workspace_id, detached_at FROM files WHERE id = ?').get(id) as FileRow | undefined;

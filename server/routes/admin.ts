@@ -19,6 +19,7 @@ import { authorityProblem, localOnly, requestedAuthority, runtimeAuthority, setR
 import { sweepStatus } from '../identity/orgSync.ts';
 import { inboxStatus } from '../identity/webhookInbox.ts';
 import { deletionStatus } from '../identity/accountErasure.ts';
+import { closedOrgRetentionStatus } from '../identity/orgRetention.ts';
 import * as authorityRepo from '../data/coreAuthority/repo.ts';
 
 export const adminRoutes = Router();
@@ -109,6 +110,7 @@ async function authorityState() {
     sweep: sweepStatus(),
     inbox: await inboxStatus(),
     accountDeletions: await deletionStatus(), // core account.deleted tasks per status (no subs)
+    closedOrgRetention: closedOrgRetentionStatus(), // the last run's counts (kept: hold, 404 at the core, personal orgs) and the hold
     mismatches: await withSystemScope('admin stats', async (db) => Object.fromEntries((await authorityRepo.openMismatchCounts(db)).map((r) => [r.kind, Number(r.n)]))),
   };
 }

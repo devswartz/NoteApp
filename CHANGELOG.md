@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Changed
+- Server: a workspace whose organization was closed is no longer deleted after 30 days on the stored status alone. Just before deleting, Notivelo asks the account service again: the workspace is deleted only if the organization is still closed there; if it is active, cannot be seen, or the service does not answer, the content is kept. A personal workspace is deleted this way only when Notivelo also holds a record that its owner's account was deleted; the deletion of an account itself is unchanged. If an organization is reopened, the 30 days start anew at a later closing, and late or repeated messages neither close it again nor restart the count. An operator can hold the deletion of named organizations (`CLOSED_ORG_RETENTION_HOLD`), which also keeps their Trash; kept workspaces are counted on the admin status page.
+
 ## v1.5.127
 
 A web and server release; the desktop and App Store apps are unchanged.

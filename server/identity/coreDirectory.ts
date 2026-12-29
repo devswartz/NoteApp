@@ -14,6 +14,8 @@ export interface CoreOrg {
   version: number;
   /** The calling app's installation status ('enabled', 'suspended', …), when the answer had one. */
   installation: string | null;
+  /** closed_at of a closed org, when the answer had one (the core's full read gains it after core-v1.18; its short form has it). */
+  closedAt?: string | null;
 }
 
 export interface CoreMember {
@@ -85,8 +87,11 @@ function parseOrg(r: Record<string, unknown>): CoreOrg | null {
   const id = str(r.id);
   if (!id) return null;
   const inst = r.installation && typeof r.installation === 'object' ? (r.installation as Record<string, unknown>) : null;
-  return { id, kind: str(r.kind) ?? 'team', name: str(r.name), status: str(r.status) ?? 'active', version: num(r.version), installation: inst ? str(inst.status) : null };
+  return { id, kind: str(r.kind) ?? 'team', name: str(r.name), status: str(r.status) ?? 'active', version: num(r.version), installation: inst ? str(inst.status) : null, closedAt: isoTime(r.closed_at) };
 }
+
+/** A timestamp the core sent, as ISO text; null when absent or unreadable. */
+const isoTime = (v: unknown): string | null => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 
 /** GET /v1/orgs/{id} (§3.1). Null on 404 (unknown, not installed or not visible). */
 export async function fetchOrg(orgId: string): Promise<CoreOrg | null> {
@@ -94,6 +99,25 @@ export async function fetchOrg(orgId: string): Promise<CoreOrg | null> {
   if (r.status === 404) return null;
   if (r.status !== 200 || !r.body || typeof r.body !== 'object') throw new CoreError(`core /orgs returned ${r.status}`, r.status, r.body);
   return parseOrg(r.body as Record<string, unknown>);
+}
+
+/**
+ * GET /v1/orgs/{id} for a decision that deletes content (the closed-org retention job, server/identity/orgRetention.ts).
+ * Unlike fetchOrg nothing is assumed: `status` is what the answer said, or null when it said none (fetchOrg reads a
+ * missing status as active). A closed org is answered 200 with status "closed" for an app that was ever installed in
+ * it, in full or (once the core purged it) as a short form of id, kind, status and closed_at; closed_at may be missing
+ * from the full form. `found: false` is a 404: the org is alive without this app, or unknown; never "closed".
+ * Throws CoreError on anything else (unreachable, 5xx, 401, 403, 429, a body that is not an org).
+ */
+export type OrgRecheck = { found: false } | { found: true; status: string | null; closedAt: string | null; org: CoreOrg };
+export async function recheckOrg(orgId: string): Promise<OrgRecheck> {
+  const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`);
+  if (r.status === 404) return { found: false };
+  if (r.status !== 200 || !r.body || typeof r.body !== 'object') throw new CoreError(`core /orgs returned ${r.status}`, r.status, r.body);
+  const body = r.body as Record<string, unknown>;
+  const org = parseOrg(body);
+  if (!org || org.id !== orgId) throw new CoreError('core /orgs answered with another org', r.status, null);
+  return { found: true, status: str(body.status), closedAt: org.closedAt ?? null, org };
 }
 
 /** GET /v1/orgs/{org}/members/{sub} (§3.5, the point lookup). Null on 404 (not a member, or the org isn't visible). */

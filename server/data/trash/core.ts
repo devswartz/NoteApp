@@ -19,6 +19,8 @@ import { all, column, first, run, tx, value, type Q } from '../../platform/db/du
 import { newBudget, type Budget } from '../files/scan.ts';
 import { NO_FILES, deleteUnreferenced, expiryDeletesFiles, logFilePurge, markToDecide, purgeCandidates, purgeDeletesFiles, type DecideWhy, type FilePurge } from '../files/purge.ts';
 import { sweepSoon } from '../../storage/files.ts';
+import { retentionHold } from '../../identity/retentionHold.ts';
+import { log } from '../../log.ts';
 import type { TrashItem, TrashKind } from '../../../shared/types.ts';
 
 /** How long trashed items are kept before the daily job removes them for good. */
@@ -607,6 +609,22 @@ export function* purgeExpired(at = new Date()): Q<number> {
     for (const r of ids) {
       const root = yield* rootOf(kind, r.id);
       if (root) expired.push(root);
+    }
+  }
+  // The operator's hold on a closed org (server/identity/retentionHold.ts) covers its Trash too: nothing in the Trash
+  // of a held org's workspace expires. A value that can't be read holds the workspaces of every closed org.
+  const hold = retentionHold();
+  const heldIn = hold.malformed
+    ? yield* column<string>("SELECT workspace_id FROM org_workspaces WHERE org_status = 'closed'", [])
+    : hold.orgs.size
+      ? yield* column<string>(`SELECT workspace_id FROM org_workspaces WHERE org_id IN (${[...hold.orgs].map(() => '?').join(', ')})`, [...hold.orgs])
+      : [];
+  if (heldIn.length) {
+    const held = new Set(heldIn);
+    const kept = expired.filter((r) => held.has(r.workspaceId)).length;
+    if (kept) {
+      for (let i = expired.length - 1; i >= 0; i--) if (held.has(expired[i].workspaceId)) expired.splice(i, 1);
+      log.info('trash expiry: entries kept by the closed-org retention hold', { entries: kept, workspaces: held.size });
     }
   }
   // Notebooks first: they take their separately trashed sections and pages with them.

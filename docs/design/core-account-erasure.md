@@ -104,7 +104,8 @@ member ids (contract: forbidden): only the org ids are stored, never the former-
 
 `retained` is `[]`: Notivelo keeps nothing under a legal hold or retention policy. A team org's workspace the account
 was the only member of is not retained data of the account: it is org content that stays until the core's
-`org.closed` and Notivelo's closed-org retention remove it (contract §5.3).
+`org.closed` and Notivelo's closed-org retention remove it (contract §5.3; the retention's own checks:
+[core-org-authority.md](core-org-authority.md) "Closed orgs").
 
 ## Operating it
 

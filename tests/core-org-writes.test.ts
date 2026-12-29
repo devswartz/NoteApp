@@ -384,6 +384,7 @@ test('org.closed: read-only at once, content deleted 30 days after closed_at (co
   assert.equal(memberRole(ORG, miaId), 'owner');
   const closedAt = new Date(Date.now() - 31 * 86_400_000).toISOString();
   await markOrgClosed(ORG, 99, closedAt);
+  core.directory.upsertOrg({ id: ORG, status: 'closed' }); // the retention job asks the core again before it deletes
   assert.equal(memberRole(ORG, miaId), 'viewer', 'read-only at once');
   const { runClosedOrgRetention } = await import('../server/identity/orgRetention.ts');
   await setMode('shadow');

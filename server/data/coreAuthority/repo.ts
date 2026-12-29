@@ -130,34 +130,69 @@ export const orgMapsOfWorkspaces = (exec: Db, workspaceIds: string[]) =>
 
 export const mappedOrgIds = (exec: Db) => column<string>(exec, 'SELECT org_id FROM org_workspaces ORDER BY org_id', []);
 
-/** Update the org cache when `version` is above the stored one. Returns the previous row when it changed. */
-export async function applyOrgInfo(exec: Db, o: { id: string; name: string | null; status: string; version: number }, ts: string): Promise<OrgMapRow | null> {
+/**
+ * The retention clock (migration 040, server/identity/orgRetention.ts) lives only while the org is closed. One rule
+ * for every write of org_status: entering `closed` starts it (the core's closed_at when it gave one, else now);
+ * closed → closed keeps it (a repeat never restarts it); any other status clears it, so a later closing counts its own
+ * 30 days. Parameters: the new status, then the start time twice.
+ */
+const CLOCK_SQL = "closed_at = CASE WHEN ? <> 'closed' THEN NULL WHEN org_status = 'closed' THEN COALESCE(closed_at, ?) ELSE ? END";
+
+/**
+ * Update the org cache when `version` is above the stored one (an older or repeated event changes nothing, the clock
+ * included). `closedAt`: the core's closed_at for a closing, when it gave one. Returns the previous row when it changed.
+ */
+export async function applyOrgInfo(exec: Db, o: { id: string; name: string | null; status: string; version: number }, ts: string, closedAt?: string | null): Promise<OrgMapRow | null> {
   const cur = await orgMap(exec, o.id);
   if (!cur) return null;
   if (cur.org_version !== null && Number(cur.org_version) >= o.version) return null;
-  await run(exec, 'UPDATE org_workspaces SET org_version = ?, org_status = ?, org_name = COALESCE(?, org_name), synced_at = ? WHERE org_id = ?', [o.version, o.status, o.name, ts, o.id]);
+  const start = closedAt ?? ts;
+  await run(exec, `UPDATE org_workspaces SET org_version = ?, org_status = ?, org_name = COALESCE(?, org_name), synced_at = ?, ${CLOCK_SQL} WHERE org_id = ?`, [o.version, o.status, o.name, ts, o.status, start, start, o.id]);
   return cur;
 }
 
-export async function setOrgStatus(exec: Db, org: string, status: string, ts: string): Promise<void> {
-  await run(exec, 'UPDATE org_workspaces SET org_status = ?, synced_at = ? WHERE org_id = ?', [status, ts, org]);
-  // Migration 040: the retention clock (Q10) starts when the org is first seen closed (org.closed sets the core's time).
-  if (status === 'closed') await run(exec, 'UPDATE org_workspaces SET closed_at = COALESCE(closed_at, ?) WHERE org_id = ?', [ts, org]);
-}
-
-/** org.closed: the core's closed_at (kept when already set). */
-export async function setClosedAt(exec: Db, org: string, closedAt: string): Promise<void> {
-  await run(exec, 'UPDATE org_workspaces SET closed_at = COALESCE(closed_at, ?) WHERE org_id = ?', [closedAt, org]);
+/** Set the status without a version (a fresh read, or one of our own markers). The clock follows CLOCK_SQL. */
+export async function setOrgStatus(exec: Db, org: string, status: string, ts: string, closedAt?: string | null): Promise<void> {
+  const start = closedAt ?? ts;
+  await run(exec, `UPDATE org_workspaces SET org_status = ?, synced_at = ?, ${CLOCK_SQL} WHERE org_id = ?`, [status, ts, status, start, start, org]);
 }
 
 /** Workspaces whose org closed before `cutoff` (the retention job; a deleted workspace takes its map row with it). */
 export const closedDue = (exec: Db, cutoff: string, limit: number) =>
-  all<{ org_id: string; workspace_id: string; closed_at: string }>(
+  all<{ org_id: string; workspace_id: string; closed_at: string; kind: string | null }>(
     exec,
-    `SELECT org_id, workspace_id, closed_at FROM org_workspaces
-     WHERE org_status = 'closed' AND closed_at IS NOT NULL AND closed_at <= ? ORDER BY closed_at LIMIT ?`,
+    `SELECT org_id, workspace_id, closed_at, kind FROM org_workspaces
+     WHERE org_status = 'closed' AND closed_at IS NOT NULL AND closed_at <= ? ORDER BY closed_at, org_id LIMIT ?`,
     [cutoff, limit],
   );
+
+/**
+ * The retention job, first statement of its deleting transaction: true only when the org is still closed, with the same
+ * closed_at the job decided on, and still due. The write also takes the row's lock, so a reopening that commits first
+ * makes this false and one that comes later waits for the deletion.
+ */
+export async function claimClosedDue(exec: Db, org: string, workspaceId: string, closedAt: string, cutoff: string): Promise<boolean> {
+  const n = await run(
+    exec,
+    "UPDATE org_workspaces SET synced_at = synced_at WHERE org_id = ? AND workspace_id = ? AND org_status = 'closed' AND closed_at = ? AND closed_at <= ?",
+    [org, workspaceId, closedAt, cutoff],
+  );
+  return n === 1;
+}
+
+/** The core reports a later closed_at than the one held for a closed org: the clock runs from the later one. */
+export async function moveClosedAtLater(exec: Db, org: string, from: string, to: string): Promise<boolean> {
+  return (await run(exec, "UPDATE org_workspaces SET closed_at = ? WHERE org_id = ? AND org_status = 'closed' AND closed_at = ? AND closed_at < ?", [to, org, from, to])) === 1;
+}
+
+/** Closed orgs without a clock (rows written before the clock followed every way of closing): the job gives them one. */
+export const closedWithoutClock = (exec: Db, limit: number) =>
+  all<{ org_id: string; workspace_id: string }>(exec, "SELECT org_id, workspace_id FROM org_workspaces WHERE org_status = 'closed' AND closed_at IS NULL ORDER BY org_id LIMIT ?", [limit]);
+
+/** Start the clock of a closed org that has none. Never replaces one. */
+export async function startClosedClock(exec: Db, org: string, closedAt: string): Promise<boolean> {
+  return (await run(exec, "UPDATE org_workspaces SET closed_at = ? WHERE org_id = ? AND org_status = 'closed' AND closed_at IS NULL", [closedAt, org])) === 1;
+}
 
 /** Never map or auto-create this org again (closed and deleted, or an operator's word). */
 export async function ignoreOrg(exec: Db, org: string, reason: string, ts: string): Promise<void> {
