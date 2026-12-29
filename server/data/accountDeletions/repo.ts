@@ -255,6 +255,41 @@ export const keptTargetExists = async (exec: Db, target: string) =>
 export const setDeletionCounts = (exec: Db, id: string, counts: Record<string, number>) =>
   run(exec, "UPDATE core_account_deletions SET counts = ? WHERE deletion_id = ? AND status = 'erased' AND result = 'erased'", [JSON.stringify(counts), id]);
 
+/**
+ * An operator deleted a workspace the erased task had kept: its numbers are added to the task's counts, and a task
+ * that held nothing else (`no_data`) now confirms as `erased`.
+ */
+export async function addToDeletionCounts(exec: Db, id: string, add: Record<string, number>): Promise<void> {
+  const row = await first<Pick<DeletionRow, 'counts'>>(exec, "SELECT counts FROM core_account_deletions WHERE deletion_id = ? AND status = 'erased'", [id]);
+  if (!row) return;
+  let counts: Record<string, number> = {};
+  try {
+    const parsed = row.counts ? (JSON.parse(row.counts) as Record<string, unknown>) : {};
+    for (const [k, v] of Object.entries(parsed)) if (Number.isInteger(v) && (v as number) >= 0) counts[k] = v as number;
+  } catch {
+    counts = {};
+  }
+  for (const [k, v] of Object.entries(add)) counts[k] = (counts[k] ?? 0) + v;
+  await run(exec, "UPDATE core_account_deletions SET result = 'erased', counts = ? WHERE deletion_id = ? AND status = 'erased'", [JSON.stringify(counts), id]);
+}
+
+/** Is the workspace mapped to an org (of any kind)? */
+export const workspaceMapped = async (exec: Db, workspaceId: string) => !!(await first(exec, 'SELECT 1 AS x FROM org_workspaces WHERE workspace_id = ?', [workspaceId]));
+
+/**
+ * Workspaces with nobody in them and no org mapping, oldest first: what a deletion made here (no task at the core)
+ * leaves behind when it keeps a workspace for other people's work, and a "ws:" workspace an erasure task kept.
+ */
+export const memberlessUnmapped = (exec: Db, limit: number) =>
+  column<string>(
+    exec,
+    `SELECT w.id FROM workspaces w
+     WHERE NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = w.id)
+       AND NOT EXISTS (SELECT 1 FROM org_workspaces o WHERE o.workspace_id = w.id)
+     ORDER BY w.created_at, w.id LIMIT ?`,
+    [limit],
+  );
+
 /** A terminal answer from the core. confirmed / closed forget the sub; failed keeps it for the operator. */
 export const finishDeletion = (exec: Db, id: string, status: 'confirmed' | 'closed' | 'failed', ts: string, error: string | null) =>
   run(
@@ -508,6 +543,12 @@ export async function markErasedOwner(exec: Db, orgIds: string[]): Promise<numbe
   if (!orgIds.length) return 0;
   return run(exec, `UPDATE org_workspaces SET mapped_by = '${ERASED_MARK}' WHERE kind = 'personal' AND org_id IN (${orgIds.map(() => '?').join(',')})`, orgIds);
 }
+
+/**
+ * An operator decided the org is not the erased person's: the mark comes off (nothing then says whose it was, and the
+ * closed-org retention job keeps a personal org without evidence).
+ */
+export const unmarkErasedOwner = (exec: Db, orgId: string) => run(exec, `UPDATE org_workspaces SET mapped_by = NULL WHERE org_id = ? AND mapped_by = '${ERASED_MARK}'`, [orgId]);
 
 /**
  * Personal-org workspaces of the sub (contract §5.3: the only workspaces erased on account.deleted), whatever the

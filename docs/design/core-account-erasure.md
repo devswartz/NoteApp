@@ -145,7 +145,7 @@ other suite apps are stored by those apps and are not looked at here.
 
 The core's confirmation can't be changed and the task never comes back, so a task with a `kept:` entry is **not
 confirmed**: the accounts and the sub's own rows are erased, the task stays `erased` and unconfirmed, `retained`
-stays empty, and an operator has to decide (the decision routes are a separate change; nothing deletes a kept
+stays empty, and an operator has to decide ("The operator's decision" below; nothing deletes a kept
 workspace automatically, and the closed-org retention leaves it alone as long as the entry exists: counter
 `keptByErasure`).
 
@@ -265,11 +265,58 @@ was the only member of is not retained data of the account: it is org content th
 `org.closed` and Notivelo's closed-org retention remove it (contract §5.3; the retention's own checks:
 [core-org-authority.md](core-org-authority.md) "Closed orgs").
 
+## The operator's decision
+
+Two admin routes (the existing admin sign-in; `server/routes/admin.ts`, `keptList` and `decideKept` in
+`server/identity/accountErasure.ts`). Every call writes a log line with who made it, the deletion id, the entry and
+the decision, a refusal included. No answer and no log line carries a sub.
+
+`GET /api/admin/account-deletions/kept` returns
+
+- `kept`: one row per `kept:` entry of an unconfirmed task: `deletionId`, `target` (the org id, or
+  `ws:<workspace id>`), `reason` (`shared` or `unknown`), `orgId`, `workspaceId`, `since` (when the task was erased),
+  `eraseBy`, `shownOwned` (did (a) hold when the erasure decided; always true for `ws:` and for `shared`) and
+  `others`: `member`, `share`, `work` or null, for accounts that still exist.
+- `ownerless`: workspaces with nobody in them and no org mapping that no task names, with `others`. This is what a
+  deletion made in Notivelo itself leaves ("Deleted in Notivelo itself"). At most 200, oldest first
+  (`ownerlessMore` says there are more). They are listed only: there is no task, and no route decides on them.
+
+`POST /api/admin/account-deletions/kept` with `{ deletionId, target, decision }`:
+
+- `not_theirs`: the workspace is not a record of the erased person. The entry is dropped and the workspace stays.
+  For an org, the `personal_erased` mark comes off its mapping (`mapped_by` becomes empty), so the closed-org
+  retention has no proof of an erased owner and keeps the workspace as well.
+- `delete`: deletes the workspace and what is in it, the way the erasure would have, and adds the numbers to the
+  task's counts (a task that held nothing else turns from `no_data` to `erased`). It is refused with 409 and a
+  `code` unless all of this holds now:
+  - (a) held at the erasure (`not_shown_owned` otherwise: for such an `unknown` entry `not_theirs` is the only
+    decision, and the core is not asked);
+  - a fresh `GET /v1/orgs/{id}`, outside any transaction, says personal and closed: `core_unreachable` (no answer,
+    5xx, 401, 403, 429), `core_not_found` (404 never means closed), `core_not_personal`, `core_not_closed`. A
+    `ws:` workspace has no org; none is read;
+  - nobody who still exists is in the workspace, has a share in it or has work in it: `others_member`,
+    `others_share`, `others_work`. Asked in full right before the deleting transaction and, for members and
+    shares, again inside it. There is no override.
+  `not_kept` (404): no unconfirmed task holds that entry. `changed`: the workspace is gone or mapped differently
+  since the question.
+
+With no entry left the task confirms on the next run, at once.
+
+**"Others" here means accounts that still exist.** By the time an operator decides, the erased person's own work
+names the "Deleted user" stand-in, and so does the work of anyone else whose account has gone since. The two can't
+be told apart, so the stand-in can't count: it would refuse every deletion for good. The consequence: a `shared`
+workspace can be deleted once everyone else with work in it has left Notivelo altogether, and what they wrote goes
+with it. While any of them still has an account, `delete` is refused.
+
+The closed-org hold (`CLOSED_ORG_RETENTION_HOLD`) is for the retention job and does not stop this route: the
+decision here is an operator's own.
+
 ## Operating it
 
 - `GET /api/admin/workspace-authority` shows `accountDeletions` (counts per status, no subs).
 - `accountDeletionsKept` there, and the alert `core_deletion_kept`: a task that keeps a workspace and waits for a
-  decision ("A task that keeps a workspace"). Do not reset its `next_attempt_at`.
+  decision ("A task that keeps a workspace"). Do not reset its `next_attempt_at`. See what is kept with
+  `GET /api/admin/account-deletions/kept` and decide with the `POST` ("The operator's decision").
 - The webhook route accepts bodies up to 256 KB (this route only; about 3,300 keys in the map, the core has no cap).
   A larger event is refused with 413, one line is logged with the sizes only (`core webhook refused: body too
   large`), and the task arrives through the list within 15 min.
@@ -290,7 +337,8 @@ workspace stays with its content and nobody in it. The full question is asked be
 only members and shares inside it; a workspace to delete that the question before did not cover makes the attempt
 start over. There is no task to hold, so one alert is raised per workspace: `account_deletion_workspace_kept` with
 the workspace id and the reason (`share` or `work`), no name, email or account id. Such a workspace has no member
-and no org mapping; nothing deletes it. The dialog's preview (`GET /auth/account/deletion-preview`) asks the same
+and no org mapping; nothing deletes it, and `GET /api/admin/account-deletions/kept` lists it as `ownerless`. The
+dialog's preview (`GET /auth/account/deletion-preview`) asks the same
 question and lists such a workspace among the ones the person leaves, not among the ones deleted.
 
 ## Not done here

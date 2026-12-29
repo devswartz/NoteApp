@@ -7,7 +7,7 @@ import { requestStats } from '../requests.ts';
 import { collabStats } from '../collab.ts';
 import { eventStats } from '../events.ts';
 import { DB_FILE, VERSION } from '../config.ts';
-import { HttpError, h } from '../http.ts';
+import { HttpError, h, str } from '../http.ts';
 import { authMode, coreIssuer, isAbsoluteUri, oidcSettings, runtimeAuthMode, runtimeCoreIssuer, setRuntimeAuthMode, setRuntimeCoreIssuer } from '../identity/config.ts';
 import { checkIssuer, refreshJwks, resetCoreCache } from '../identity/core.ts';
 import { log } from '../log.ts';
@@ -18,7 +18,7 @@ import * as identityRepo from '../data/identity/repo.ts';
 import { authorityProblem, localOnly, requestedAuthority, runtimeAuthority, setRuntimeAuthority, workspaceAuthority } from '../identity/authority.ts';
 import { sweepStatus } from '../identity/orgSync.ts';
 import { inboxStatus } from '../identity/webhookInbox.ts';
-import { deletionStatus, keptStatus } from '../identity/accountErasure.ts';
+import { decideKept, deletionStatus, keptList, KeptRefused, keptStatus } from '../identity/accountErasure.ts';
 import { closedOrgRetentionStatus } from '../identity/orgRetention.ts';
 import * as authorityRepo from '../data/coreAuthority/repo.ts';
 
@@ -128,6 +128,35 @@ adminRoutes.put(
     setRuntimeAuthority(mode);
     log.info('workspace authority changed', { by: req.user.id, mode });
     return authorityState();
+  }),
+);
+
+// Workspaces an account erasure kept (docs/design/core-account-erasure.md, "The operator's decision"): the list, and a
+// decision on one of them. Every call is logged with who made it; no line and no answer carries a sub.
+adminRoutes.get(
+  '/admin/account-deletions/kept',
+  h(async (req) => {
+    const out = await keptList();
+    log.info('kept workspaces of account deletions listed', { by: req.user.id, kept: out.kept.length, ownerless: out.ownerless.length });
+    return out;
+  }),
+);
+adminRoutes.post(
+  '/admin/account-deletions/kept',
+  h(async (req) => {
+    const deletionId = str(req.body?.deletionId, 'deletionId', 200);
+    const target = str(req.body?.target, 'target', 250);
+    const decision = req.body?.decision;
+    if (decision !== 'delete' && decision !== 'not_theirs') throw new HttpError(400, 'decision must be delete or not_theirs');
+    try {
+      const out = await decideKept(deletionId, target, decision);
+      log.info('kept workspace of an account deletion decided', { by: req.user.id, deletionId, target, decision, reason: out.reason, left: out.left });
+      return { decision, ...out };
+    } catch (err) {
+      if (!(err instanceof KeptRefused)) throw err;
+      log.info('kept workspace of an account deletion: decision refused', { by: req.user.id, deletionId, target, decision, code: err.code });
+      throw new HttpError(err.code === 'not_kept' ? 404 : 409, err.message, err.code);
+    }
   }),
 );
 
