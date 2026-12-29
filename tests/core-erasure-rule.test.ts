@@ -345,6 +345,23 @@ test('inside the deleting transaction only members and shares are asked (repo.ot
   assert.deepEqual([await ask(), await ask('access')], ['member', 'member']);
 });
 
+test('a recorded page edit follows its page: after the notebook moved, the workspace it left has no such work and the one it came to does', async () => {
+  const from = await personalOrg('Moved: from');
+  const to = await personalOrg('Moved: to');
+  const g = await outsider('Moved: editor');
+  const { othersInWorkspace } = await import('../server/data/accountDeletions/repo.ts');
+  const { withSystemScope } = await import('../server/data/db.ts');
+  // Both owners are "mine": the moved notebook brings its first owner's grant along, which is not the point here.
+  const ask = (p: Personal) => withSystemScope('test', (h) => othersInWorkspace(h, p.org, [from.u.user.id, to.u.user.id], 'counts'));
+  // Written as the collaboration path does: with the workspace the page was in then.
+  db.prepare('INSERT INTO page_clients (page_id, client_id, user_id, workspace_id, first_seen_at) VALUES (?, 9, ?, ?, ?)').run(from.page, g.user.id, from.org, ts());
+  assert.deepEqual([await ask(from), await ask(to)], ['work', null]);
+  // The notebook moves; the row keeps the old workspace id.
+  db.prepare('UPDATE notebooks SET workspace_id = ? WHERE id = (SELECT s.notebook_id FROM pages p JOIN sections s ON s.id = p.section_id WHERE p.id = ?)').run(to.org, from.page);
+  assert.equal(n('SELECT COUNT(*) AS n FROM page_clients WHERE page_id = ? AND workspace_id = ?', from.page, from.org), 1, 'the row still names the old workspace');
+  assert.deepEqual([await ask(from), await ask(to)], [null, 'work'], 'moved out: not kept for it; moved in: seen');
+});
+
 // ── Check (d) where the erasure runs ──
 
 test('the owner\'s erasure keeps a personal workspace that holds someone else\'s work or share (no member left), source by source', async () => {

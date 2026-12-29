@@ -488,7 +488,8 @@ export async function othersInWorkspace(exec: Db, workspaceId: string, mine: Min
     (w, o) => `pages p ${toWorkspace} WHERE n.workspace_id = ${w()} AND (${o('p.created_by')} OR ${o('p.updated_by')})`,
     (w, o) => `page_versions v JOIN pages p ON p.id = v.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('v.author_id', true)}`,
     // Whose editor wrote into a page: names a former member who is neither the page's maker nor its last editor.
-    (w, o) => `page_clients WHERE workspace_id = ${w()} AND ${o('user_id')}`,
+    // Through the page's notebook: the row's own workspace_id is not updated when a notebook moves to another workspace.
+    (w, o) => `page_clients pc JOIN pages p ON p.id = pc.page_id ${toWorkspace} WHERE n.workspace_id = ${w()} AND ${o('pc.user_id')}`,
     (w, o) => `flow_nodes x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
     (w, o) => `flow_edges x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND ${o('x.updated_by', true)}`,
     (w, o) => `flow_revisions x JOIN flow_graphs fg ON fg.id = x.graph_id WHERE fg.workspace_id = ${w()} AND x.kind <> 'base' AND ${o('x.user_id', true)}`,
