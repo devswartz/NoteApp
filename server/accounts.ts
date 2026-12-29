@@ -229,7 +229,7 @@ export async function eraseWorkspacesIn(tx: Db, workspaceIds: string[]): Promise
   for (const id of nbIds) await repo.deleteNotebookActivity(tx, id);
   let n = 0;
   for (const id of workspaceIds) n += await repo.deleteWorkspace(tx, id);
-  const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, out.pageIds, 'workspace erasure')).removed];
+  const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, out.pageIds, 'workspace erasure', held.budget)).removed];
   out.filePaths = gone.map((f) => path.join(FILES_DIR, f.id + f.ext));
   out.counts = { workspaces_deleted: n, notebooks_deleted: nbIds.length, pages_deleted: out.pageIds.length, tasks_deleted: taskIds.length, files_deleted: gone.length };
   return out;
@@ -413,7 +413,7 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     if (maybeFiles.size) {
       let used: Set<string> | null = null;
       try {
-        used = await repo.filesStillUsed(tx, [...maybeFiles.keys()], [...pageIds, ...alsoGone.gonePages]);
+        used = await repo.filesStillUsed(tx, [...maybeFiles.keys()], [...pageIds, ...alsoGone.gonePages], held.budget);
       } catch (e) {
         log.warn('account deletion: file search failed, files kept', { candidates: maybeFiles.size, error: e instanceof Error ? e.name : 'unknown' });
       }

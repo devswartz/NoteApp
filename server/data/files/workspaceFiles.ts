@@ -23,6 +23,7 @@ import { runAsync } from '../../platform/db/dual.ts';
 import type { Db } from '../db.ts';
 import { log } from '../../log.ts';
 import { filesStillUsed, namedByWorkspaces, purgeCandidates } from './purge.ts';
+import { isTimeout, newBudget, type Budget } from './scan.ts';
 
 export type FileRef = { id: string; ext: string };
 
@@ -36,6 +37,8 @@ export interface HeldFiles {
   templateFiles: FileRef[];
   /** Every page of the workspaces: they go with it, so what they (or their open rooms) contain is no use of a file. */
   pageIds: string[];
+  /** The time this deletion has for looking through documents: shared by step 1 and the search of step 2. */
+  budget?: Budget;
 }
 
 const marks = (n: number) => Array(n).fill('?').join(',');
@@ -63,13 +66,14 @@ export async function holdWorkspaceFiles(tx: Db, workspaceIds: string[]): Promis
   // Files kept earlier, whoever uploaded them, that these pages (their versions, comments, tasks) name: the same
   // candidates as when the pages are deleted from the Trash. Still shown elsewhere, they stay (settleHeldFiles).
   const have = new Set(files.map((f) => f.id));
+  const budget = newBudget();
   // And those that only something else of the workspaces names: a task without a page, a template, a flow graph.
-  const named = [...new Set([...(await runAsync(tx, purgeCandidates(pageIds, ''))), ...(await runAsync(tx, namedByWorkspaces(workspaceIds)))])].filter((id) => !have.has(id));
+  const named = [...new Set([...(await runAsync(tx, purgeCandidates(pageIds, '', budget, 'deletion'))), ...(await runAsync(tx, namedByWorkspaces(workspaceIds, budget, 'deletion')))])].filter((id) => !have.has(id));
   for (let i = 0; i < named.length; i += 200) {
     const part = named.slice(i, i + 200);
     files.push(...(await all<FileRef>(tx, `SELECT id, ext FROM files WHERE id IN (${marks(part.length)}) AND detached_at IS NOT NULL AND workspace_id IS NULL AND page_id IS NULL`, part)));
   }
-  return { files, templateFiles, pageIds };
+  return { files, templateFiles, pageIds, budget };
 }
 
 export interface SettledFiles {
@@ -84,18 +88,19 @@ export interface SettledFiles {
  * Step 2, after the workspaces (and whatever else the caller deletes) are gone. `gonePages`: pages this deletion
  * removed, whose open rooms must not count as a use. `what` names the deletion in the log line.
  */
-export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: string[], what: string): Promise<SettledFiles> {
+export async function settleHeldFiles(tx: Db, files: FileRef[], gonePages: string[], what: string, budget?: Budget): Promise<SettledFiles> {
   const out: SettledFiles = { removed: [], kept: 0, searchFailed: false };
   if (!files.length) return out;
   let used: Set<string> | null = null;
   try {
-    used = await runAsync(tx, filesStillUsed(files.map((f) => f.id), new Set(gonePages)));
+    used = await runAsync(tx, filesStillUsed(files.map((f) => f.id), new Set(gonePages), budget));
   } catch (e) {
     out.searchFailed = true;
-    log.warn(`${what}: file search failed, files kept`, { candidates: files.length, error: e instanceof Error ? e.name : 'unknown' });
+    log.warn(`${what}: file search failed, files kept`, { candidates: files.length, error: isTimeout(e) ? 'timeout' : e instanceof Error ? e.name : 'unknown' });
   }
   const at = new Date().toISOString();
-  for (const f of files) {
+  // In id order, as everywhere file rows are written one after another (purge.ts markToDecide).
+  for (const f of [...files].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     if (used && !used.has(f.id)) {
       // Only while it has no page: one attached to a page meanwhile is that page's now and stays.
       if (await run(tx, 'DELETE FROM files WHERE id = ? AND page_id IS NULL', [f.id])) out.removed.push(f);

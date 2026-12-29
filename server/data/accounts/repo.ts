@@ -5,6 +5,7 @@ import type { Db } from '../db.ts';
 import { notebookVisibleTo } from '../../access.ts';
 import { runAsync } from '../../platform/db/dual.ts';
 import { filesStillUsed as searchFilesStillUsed } from '../files/purge.ts';
+import type { Budget } from '../files/scan.ts';
 
 const marks = (n: number) => Array(n).fill('?').join(',') || 'NULL';
 
@@ -186,7 +187,7 @@ export const deleteLooseFile = (exec: Db, id: string) => run(exec, 'DELETE FROM 
  * Which of these files anything that is left still names: the search of "Delete forever" (server/data/files/purge.ts),
  * over every workspace and the open pages except `gonePages`. Throws when it can't be completed.
  */
-export const filesStillUsed = (exec: Db, ids: string[], gonePages: string[]): Promise<Set<string>> => runAsync(exec, searchFilesStillUsed(ids, new Set(gonePages)));
+export const filesStillUsed = (exec: Db, ids: string[], gonePages: string[], budget?: Budget): Promise<Set<string>> => runAsync(exec, searchFilesStillUsed(ids, new Set(gonePages), budget));
 export { keepFileDetached } from '../files/workspaceFiles.ts';
 
 export const deletePageFts = (exec: Db, pageId: string) => run(exec, 'DELETE FROM pages_fts WHERE page_id = ?', [pageId]);

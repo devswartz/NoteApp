@@ -16,6 +16,7 @@ import { closeRoom, extractPage } from '../../collab.ts';
 import { getTask, keepPrivateWhenDetaching, rowToTask, type TaskRow } from '../tasks/core.ts';
 import { NOT_IN_TRASH, mayActOnTrashedTask, purgeTask, restoreTask, taskTrashRoot } from '../tasks/trash.ts';
 import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
+import { newBudget, type Budget } from '../files/scan.ts';
 import { NO_FILES, deleteUnreferenced, expiryDeletesFiles, logFilePurge, markToDecide, purgeCandidates, purgeDeletesFiles, type DecideWhy, type FilePurge } from '../files/purge.ts';
 import { sweepSoon } from '../../storage/files.ts';
 import type { TrashItem, TrashKind } from '../../../shared/types.ts';
@@ -401,14 +402,16 @@ export function* restoreItem(kind: TrashKind, id: string, userId: string, opts: 
 export function* purgeItem(kind: TrashKind, id: string, userId: string | null): Q<void> {
   const root = userId ? yield* mustActOn(kind, id, userId) : yield* rootOf(kind, id);
   if (!root) return;
-  const done = yield* purgeRoot(root, purgeDeletesFiles() ? 'later' : 'keep');
+  // One time budget for the whole deletion: looking for kept files the pages name, and the search afterwards.
+  const budget = newBudget();
+  const done = yield* purgeRoot(root, purgeDeletesFiles() ? 'later' : 'keep', 'trash', budget);
   if (!done) {
     if (userId) throw new HttpError(404, NOT_IN_TRASH);
     return;
   }
   // After the entry's transaction, in one of its own: the search for other uses can take up to its time limit, and
   // the entry's row locks must not be held that long (another server process waiting for them stands still).
-  filesDone('delete-forever', yield* purgeFilesOf([done]), { kind: root.kind, pages: done.pages.length });
+  filesDone('delete-forever', yield* purgeFilesOf([done], budget), { kind: root.kind, pages: done.pages.length });
 }
 
 /**
@@ -437,10 +440,10 @@ function filesDone(trigger: 'delete-forever' | 'empty-trash' | 'trash-expiry', f
 }
 
 /** One decision for everything a run deleted, after the last entry went. */
-function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
+function* purgeFilesOf(done: Purged[], budget: Budget): Q<FilePurge> {
   const candidates = [...new Set(done.flatMap((d) => d.candidates))];
   if (!candidates.length) return NO_FILES;
-  return yield* deleteUnreferenced(candidates, new Set(done.flatMap((d) => d.pages)), now());
+  return yield* deleteUnreferenced(candidates, new Set(done.flatMap((d) => d.pages)), now(), budget);
 }
 
 /**
@@ -464,7 +467,7 @@ function* purgeFilesOf(done: Purged[]): Q<FilePurge> {
  * locked and is about to delete. So the files of an entry that was restored, or of a page or subsection restored out
  * of a section, are never candidates.
  */
-function* purgeRoot(root: Root, filesMode: FilesMode, why: DecideWhy = 'trash'): Q<Purged | null> {
+function* purgeRoot(root: Root, filesMode: FilesMode, why: DecideWhy, budget: Budget): Q<Purged | null> {
   // A task deleted on its own: its files stay (they belong to a page or to nobody).
   if (root.kind === 'task') return (yield* purgeTask(root.id, null)) ? { pages: [], candidates: [] } : null;
   const kind = root.kind;
@@ -497,7 +500,7 @@ function* purgeRoot(root: Root, filesMode: FilesMode, why: DecideWhy = 'trash'):
     allPages = [...new Set([...pageIds, ...inside])];
     // Read before anything is deleted (afterwards the pages' content, which names the files, is gone) and after the
     // claim and the locks: only pages that really go are looked at.
-    candidates = filesMode === 'keep' ? [] : yield* purgeCandidates(allPages, root.id);
+    candidates = filesMode === 'keep' ? [] : yield* purgeCandidates(allPages, root.id, budget, why);
     // The decision is owed from here on, committed with the deletion: if it never comes (the server stops before
     // purgeFilesOf, or the search fails), decideAgain makes it later (server/data/files/purge.ts).
     yield* markToDecide(candidates, now(), why);
@@ -575,9 +578,10 @@ export function* emptyTrash(workspaceId: string, userId: string): Q<number> {
   let removed = 0;
   let entries = 0;
   const done: Purged[] = [];
+  const budget = newBudget();
   for (const it of items) {
     const root = yield* rootOf(it.kind, it.id);
-    const d = root ? yield* purgeRoot(root, purgeDeletesFiles() ? 'later' : 'keep') : null;
+    const d = root ? yield* purgeRoot(root, purgeDeletesFiles() ? 'later' : 'keep', 'trash', budget) : null;
     if (d) {
       done.push(d);
       entries++;
@@ -586,7 +590,7 @@ export function* emptyTrash(workspaceId: string, userId: string): Q<number> {
     if (!(yield* first(`SELECT 1 AS x FROM ${TABLE[it.kind]} WHERE id = ?`, [it.id]))) removed++;
   }
   // One search for the whole Trash, not one per entry. Only what this run deleted is in it.
-  filesDone('empty-trash', yield* purgeFilesOf(done), { entries, pages: done.reduce((n, d) => n + d.pages.length, 0) });
+  filesDone('empty-trash', yield* purgeFilesOf(done, budget), { entries, pages: done.reduce((n, d) => n + d.pages.length, 0) });
   return removed;
 }
 
@@ -611,13 +615,14 @@ export function* purgeExpired(at = new Date()): Q<number> {
   let n = 0;
   const done: Purged[] = [];
   const filesMode: FilesMode = expiryDeletesFiles() ? 'later' : 'keep';
+  const budget = newBudget();
   for (const root of expired) {
     if (!(yield* rootOf(root.kind, root.id))) continue; // already taken by one above, or restored since
-    const d = yield* purgeRoot(root, filesMode, 'expiry');
+    const d = yield* purgeRoot(root, filesMode, 'expiry', budget);
     if (!d) continue; // restored just now: it stays (its files too), the run goes on
     done.push(d);
     n++;
   }
-  filesDone('trash-expiry', yield* purgeFilesOf(done), { entries: n, pages: done.reduce((c, d) => c + d.pages.length, 0) });
+  filesDone('trash-expiry', yield* purgeFilesOf(done, budget), { entries: n, pages: done.reduce((c, d) => c + d.pages.length, 0) });
   return n;
 }

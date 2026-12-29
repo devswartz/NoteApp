@@ -152,7 +152,7 @@ workspaceRoutes.delete(
         // workspace still shows (a picture copied there): that one stays (server/data/files/workspaceFiles.ts).
         const held = await holdWorkspaceFiles(tx, [wsId]);
         await repo.deleteWorkspace(tx, wsId);
-        const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, held.pageIds, 'workspace deletion')).removed];
+        const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, held.pageIds, 'workspace deletion', held.budget)).removed];
         return { members, files: [...templateFiles, ...gone.map((f) => path.join(FILES_DIR, f.id + f.ext))] };
       });
       removeFiles(files); // template attachment copies and uploads don't outlive their workspace
