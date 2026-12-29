@@ -127,6 +127,77 @@ export const usersForSub = (exec: Db, sub: string) =>
   column<string>(exec, "SELECT id FROM users WHERE (external_sub = ? OR id = ?) AND id <> 'deleted-user'", [sub, sub]);
 
 /**
+ * The closed-org retention job's question for a personal org (server/identity/orgRetention.ts): do stored rows show
+ * that the owner's account was deleted? Read only; the erasure itself never asks this.
+ *
+ * `task`: an account.deleted is on record (core_account_deletions still holds its sub) for the org's owner: the sub is
+ * an owner in the membership mirror, or it belongs to the local account that created the workspace Notivelo made for
+ * this personal org (mapped_by personal_new: created by its owner).
+ *
+ * `erased`: no such row (a confirmed or closed task forgets its sub and org ids, and the erasure purges the mirror),
+ * but the mapping carries the mark the erasure itself left (mapped_by personal_erased, markErasedOwner below): an
+ * account.deleted for the org's owner was carried out here and kept the workspace because someone else was in it.
+ * Not when a live account is still tied to an owner of the org (owner by role in the mirror, any letter case).
+ *
+ * null: neither, also when nothing says who the owner is. A deleted creator (the "Deleted user" stand-in) is not
+ * proof: an account deleted only here, with no account.deleted from the core, leaves the same trace, and its owner may
+ * sign in again. Workspaces an erasure kept before the mark existed have none and are kept too.
+ *
+ * Only for a row of kind personal: a personal org whose row says team (the core's read says personal) has no evidence.
+ */
+export const ERASED_MARK = 'personal_erased';
+export async function personalOwnerDeleted(exec: Db, orgId: string, workspaceId: string): Promise<'task' | 'erased' | null> {
+  const ws = await first<{ created_by: string | null; mapped_by: string | null }>(
+    exec,
+    "SELECT w.created_by, o.mapped_by FROM org_workspaces o JOIN workspaces w ON w.id = o.workspace_id WHERE o.org_id = ? AND o.workspace_id = ? AND o.kind = 'personal'",
+    [orgId, workspaceId],
+  );
+  if (!ws) return null;
+  const made = ws.mapped_by === 'personal_new';
+  const owners = await column<string>(exec, "SELECT sub FROM core_memberships WHERE org_id = ? AND lower(org_role) = 'owner'", [orgId]);
+  for (const sub of await column<string>(exec, 'SELECT sub FROM core_account_deletions WHERE sub IS NOT NULL ORDER BY deletion_id', [])) {
+    if (owners.includes(sub)) return 'task';
+    if (made && ws.created_by && ws.created_by !== 'deleted-user' && (await usersForSub(exec, sub)).includes(ws.created_by)) return 'task';
+  }
+  if (ws.mapped_by !== ERASED_MARK) return null;
+  if (owners.length) {
+    const ph = owners.map(() => '?').join(',');
+    if (await first(exec, `SELECT 1 AS x FROM users WHERE (external_sub IN (${ph}) OR id IN (${ph})) AND id <> 'deleted-user' LIMIT 1`, [...owners, ...owners])) return null;
+  }
+  return 'erased';
+}
+
+/**
+ * The personal orgs among `orgIds` that the sub OWNS (personalOrgsOf also returns personal orgs it is only a member
+ * of): the mirror names the sub as owner, or the workspace is one Notivelo made for the org (or already carries the
+ * mark) and one of the sub's accounts created it. Read before the accounts are deleted.
+ */
+export const personalOrgsOwnedBy = async (exec: Db, sub: string, userIds: string[], orgIds: string[]) => {
+  if (!orgIds.length) return [];
+  const u = userIds.map(() => '?').join(',');
+  return column<string>(
+    exec,
+    `SELECT o.org_id FROM org_workspaces o
+     WHERE o.kind = 'personal' AND o.org_id IN (${orgIds.map(() => '?').join(',')}) AND (
+       o.org_id IN (SELECT org_id FROM core_memberships WHERE sub = ? AND lower(org_role) = 'owner')
+       ${userIds.length ? `OR (o.mapped_by IN ('personal_new', '${ERASED_MARK}') AND o.workspace_id IN (SELECT id FROM workspaces WHERE created_by IN (${u})))` : ''}
+     ) ORDER BY o.org_id`,
+    [...orgIds, sub, ...userIds],
+  );
+};
+
+/**
+ * The account.deleted erasure, in its transaction, after the owner's own workspaces are gone: a personal org of the
+ * erased owner whose workspace stays (someone else is in it) is marked. The mark names nobody, is on the mapping row
+ * (which no later step of the task touches) and is what personalOwnerDeleted reads once the task has forgotten its sub.
+ * Never written by a deletion made only here (server/accounts.ts deleteAccount without a task).
+ */
+export async function markErasedOwner(exec: Db, orgIds: string[]): Promise<number> {
+  if (!orgIds.length) return 0;
+  return run(exec, `UPDATE org_workspaces SET mapped_by = '${ERASED_MARK}' WHERE kind = 'personal' AND org_id IN (${orgIds.map(() => '?').join(',')})`, orgIds);
+}
+
+/**
  * Personal-org workspaces of the sub (contract §5.3: the only workspaces erased on account.deleted), whatever the
  * org's status: from the membership mirror, the account's memberships, the workspaces the account created, and
  * `orgIds` (the event's former_member_ids keys and the orgs recorded on the task). The core closes the personal org and

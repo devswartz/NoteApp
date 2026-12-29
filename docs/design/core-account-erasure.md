@@ -96,6 +96,16 @@ order gives the same result: when `account.deleted` comes first the account dele
 late `org.closed` finds nothing mapped (a no-op). `org_ids` is cleared with the sub when the task is confirmed or
 closed.
 
+A personal workspace **of the erased owner** that stays because another account is in it is marked in that same
+transaction: `org_workspaces.mapped_by = 'personal_erased'`. "Of the owner": the mirror names the sub as owner of the
+org, or one of the sub's accounts created a workspace Notivelo made for the org; a personal org the sub was only a
+member of is not marked. The mark holds no id of the erased person, sits on the mapping row (which the confirm and
+`purgeSub` do not touch), and is rolled back with the erasure when the transaction fails. It is what the closed-org
+retention reads later as proof that the owner's account was deleted, so that what the erased person left in a shared
+personal workspace still goes 30 days after the org closed ([core-org-authority.md](core-org-authority.md) "Closed
+orgs", step 3). A deletion made only in Notivelo (no `account.deleted` task) never writes it, and erasures finished
+before the mark existed left none: those workspaces are kept by the retention and reported.
+
 ## What is kept
 
 `core_account_deletions`: deletion id, status, result, integer counts, timestamps, attempts and the last error; the sub
@@ -104,7 +114,8 @@ member ids (contract: forbidden): only the org ids are stored, never the former-
 
 `retained` is `[]`: Notivelo keeps nothing under a legal hold or retention policy. A team org's workspace the account
 was the only member of is not retained data of the account: it is org content that stays until the core's
-`org.closed` and Notivelo's closed-org retention remove it (contract §5.3).
+`org.closed` and Notivelo's closed-org retention remove it (contract §5.3; the retention's own checks:
+[core-org-authority.md](core-org-authority.md) "Closed orgs").
 
 ## Operating it
 

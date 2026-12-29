@@ -161,6 +161,9 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 const COUNT_KEYS = ['accounts_deleted', 'workspaces_deleted', 'notebooks_deleted', 'pages_deleted', 'tasks_deleted', 'files_deleted', 'core_records_deleted'] as const;
 
+/** Test seam: runs inside the erasure's last transaction, after the mark on kept personal workspaces (a throw rolls all of it back). */
+export const erasureHooks: { afterMark?: () => void | Promise<void> } = {};
+
 /**
  * Erase everything held for the task's sub, and mark the task erased in the same transaction as the last step.
  * Idempotent: a re-run after a crash finds the accounts already gone and purges nothing twice.
@@ -180,6 +183,10 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
     // org someone else still uses (should not happen) stays with its caches; only the sub's own rows go.
     const orgs: string[] = [];
     for (const o of await repo.personalOrgsOf(db, sub, userIds, known)) if (!(await repo.otherMemberIn(db, o.workspace_id, userIds))) orgs.push(o.org_id);
+    // The personal orgs the sub owns (not those it is a guest in). One whose workspace stays because someone else is
+    // in it is marked in finish(): the closed-org retention job needs that as its proof once this task has forgotten
+    // the sub (data/accountDeletions/repo.ts personalOwnerDeleted).
+    const owned = await repo.personalOrgsOwnedBy(db, sub, userIds, known);
     const counts: Record<(typeof COUNT_KEYS)[number], number> = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])) as never;
     let gonePages: string[] = [];
     const finish = async (tx: typeof db) => {
@@ -191,6 +198,8 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
         if (m && !(await repo.otherMemberIn(tx, m.workspace_id, userIds))) left.push(m.workspace_id);
       }
       const e = await eraseWorkspacesIn(tx, left);
+      await repo.markErasedOwner(tx, owned); // the rows of the workspaces just deleted are gone: only kept ones are marked
+      await erasureHooks.afterMark?.();
       afterCommit.push(e);
       gonePages = e.pageIds;
       counts.workspaces_deleted += e.counts.workspaces_deleted;

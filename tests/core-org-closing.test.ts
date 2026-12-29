@@ -281,6 +281,7 @@ test('closed org, 30 days on: a file that a page in another workspace still show
 
   assert.equal((await setMode('core')).data.mode, 'core');
   try {
+    core.directory.upsertOrg({ id: TEAM, kind: 'team', status: 'closed' }); // the retention job asks the core again
     db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(new Date().toISOString(), TEAM);
     assert.deepEqual(await retention(), [TEAM]);
     assert.equal(content(TEAM).workspace, 0, 'the closed org\'s workspace is deleted');
@@ -337,6 +338,7 @@ test('closed org, 30 days on: a file kept earlier that only a page of the org\'s
 
   assert.equal((await setMode('core')).data.mode, 'core');
   try {
+    core.directory.upsertOrg({ id: ws, kind: 'team', status: 'closed' }); // the retention job asks the core again
     db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(new Date().toISOString(), ws);
     assert.deepEqual(await retention(), [ws]);
     assert.equal(n('SELECT COUNT(*) AS n FROM files WHERE id = ?', onlyHere.id), 0, 'nothing that is left names it: gone');
@@ -371,6 +373,7 @@ test('REVIEW 675-1 closed org, 30 days on: a flow history entry that cannot be u
 
   assert.equal((await setMode('core')).data.mode, 'core');
   try {
+    core.directory.upsertOrg({ id: ws, kind: 'team', status: 'closed' }); // the retention job asks the core again
     db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(new Date().toISOString(), ws);
     const done = await retention();
     assert.deepEqual(done, [ws]);

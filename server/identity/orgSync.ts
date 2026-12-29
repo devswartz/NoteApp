@@ -21,7 +21,7 @@ import { accessChanged } from '../access.ts';
 import { createWorkspace } from '../workspaces.ts';
 import { coreAuthority, coreReads, workspaceAuthority } from './authority.ts';
 import { CoreError } from './core.ts';
-import { SyncTokenExpired, fetchDeltaPage, fetchMember, fetchOrg, fetchOrgMembers, roleFromCore, type CoreChange } from './coreDirectory.ts';
+import { SyncTokenExpired, fetchDeltaPage, fetchMember, fetchOrg, fetchOrgMembers, roleFromCore, type CoreChange, type CoreOrg } from './coreDirectory.ts';
 import { membershipEndedEffects, removeMembershipRows } from './membershipEnded.ts';
 import { alert } from './serviceToken.ts';
 import { webhookSecrets } from './webhookSecrets.ts';
@@ -116,8 +116,8 @@ async function reconcileOrg(tx: Db, org: string, ts: string, fx: Effects): Promi
 // ── Applying core data ──
 
 /** Org cache update (delta orgs[], org.updated). core mode: the name goes to workspaces.name; a status change re-caps roles. */
-async function applyOrgRow(tx: Db, o: { id: string; name: string | null; status: string; version: number }, ts: string, fx: Effects, core: boolean): Promise<void> {
-  const prev = await repo.applyOrgInfo(tx, o, ts);
+async function applyOrgRow(tx: Db, o: { id: string; name: string | null; status: string; version: number; closedAt?: string | null }, ts: string, fx: Effects, core: boolean): Promise<void> {
+  const prev = await repo.applyOrgInfo(tx, o, ts, o.closedAt);
   if (!prev || !core) return;
   if (o.name && (await repo.setWorkspaceName(tx, prev.workspace_id, o.name))) {
     for (const m of await repo.membersOfWorkspace(tx, prev.workspace_id)) fx.usersChanged.add(m.user_id);
@@ -198,24 +198,38 @@ export async function endNow(sub: string, org: string, version = 0): Promise<voi
 
 /** org.updated / orgs_complete:false: re-read one org. 404 → not visible: its memberships end, the mapping stays. */
 export async function refreshOrg(org: string): Promise<'updated' | 'not_visible' | 'unmapped'> {
-  const o = await fetchOrg(org);
+  return applyOrgRead(org, await fetchOrg(org));
+}
+
+/**
+ * Apply one fresh read of an org (`o` null: the core answered 404). Also used by the closed-org retention job for an
+ * org the core no longer reports as closed (server/identity/orgRetention.ts).
+ *
+ * A read older than what is stored (its version is below the stored one) does not replace the status. Our own markers
+ * (uninstalled, not_visible) carry no version and are replaced by the core's answer; a read without a version (the
+ * core's short form of a purged org) is applied too. A closed org stays closed on a 404: our marker would take it out
+ * of the retention job for good, with nobody the wiser; the job itself decides what a 404 means there.
+ */
+export async function applyOrgRead(org: string, o: CoreOrg | null): Promise<'updated' | 'not_visible' | 'unmapped'> {
   const core = coreAuthority();
   const fx = newEffects();
   const ts = now();
   const r = await withSystemScope(SYNC, (db) =>
     inTx(db, async (tx) => {
-      if (!(await repo.orgMap(tx, org))) return 'unmapped' as const;
+      const cur = await repo.orgMap(tx, org);
+      if (!cur) return 'unmapped' as const;
       if (!o) {
-        await repo.setOrgStatus(tx, org, 'not_visible', ts);
+        if (cur.org_status !== 'closed') await repo.setOrgStatus(tx, org, 'not_visible', ts);
         for (const m of await repo.membershipsOfOrg(tx, org)) if (m.status !== 'ended') await repo.endMembership(tx, m.sub, org, ts, Number(m.membership_version));
         if (core) await reconcileOrg(tx, org, ts, fx);
         return 'not_visible' as const;
       }
-      const before = (await repo.orgMap(tx, org))?.org_status ?? null;
-      await applyOrgRow(tx, { id: o.id, name: o.name, status: o.status, version: o.version }, ts, fx, core);
-      if (before !== o.status) {
+      const before = cur.org_status ?? null;
+      await applyOrgRow(tx, { id: o.id, name: o.name, status: o.status, version: o.version, closedAt: o.closedAt }, ts, fx, core);
+      const stale = o.version > 0 && cur.org_version !== null && Number(cur.org_version) > o.version;
+      if (before !== o.status && !stale) {
         // Our own markers (uninstalled, not_visible) carry no version: the core's answer replaces them.
-        await repo.setOrgStatus(tx, org, o.status, ts);
+        await repo.setOrgStatus(tx, org, o.status, ts, o.closedAt);
         if (core) await reconcileOrg(tx, org, ts, fx);
       }
       return 'updated' as const;
@@ -225,7 +239,12 @@ export async function refreshOrg(org: string): Promise<'updated' | 'not_visible'
   return r;
 }
 
-/** org.closed: the workspace becomes read-only (Q10): status closed, every role capped to viewer (members were already removed by the core). */
+/**
+ * org.closed: the workspace becomes read-only (Q10): status closed, every role capped to viewer (members were already
+ * removed by the core). The retention clock (server/identity/orgRetention.ts) starts at the core's closed_at, or now
+ * when the event has none; a repeat keeps the clock, and an event older than what is stored (its org_version is below
+ * the stored one: the org was changed again since, e.g. reopened) is ignored.
+ */
 export async function markOrgClosed(org: string, version: number, closedAt?: string | null): Promise<void> {
   const core = coreAuthority();
   const fx = newEffects();
@@ -234,10 +253,13 @@ export async function markOrgClosed(org: string, version: number, closedAt?: str
     inTx(db, async (tx) => {
       const map = await repo.orgMap(tx, org);
       if (!map) return;
-      // The retention clock (Q10, server/identity/orgRetention.ts) runs from the core's closed_at.
-      if (closedAt && !Number.isNaN(Date.parse(closedAt))) await repo.setClosedAt(tx, org, new Date(closedAt).toISOString());
-      await repo.applyOrgInfo(tx, { id: org, name: null, status: 'closed', version }, ts);
-      await repo.setOrgStatus(tx, org, 'closed', ts);
+      if (version > 0 && map.org_version !== null && Number(map.org_version) > version) {
+        log.info('org.closed older than the stored org version: ignored', { workspaceId: map.workspace_id });
+        return;
+      }
+      const start = closedAt && !Number.isNaN(Date.parse(closedAt)) ? new Date(closedAt).toISOString() : null;
+      await repo.applyOrgInfo(tx, { id: org, name: null, status: 'closed', version }, ts, start);
+      await repo.setOrgStatus(tx, org, 'closed', ts, start);
       if (core) await reconcileOrg(tx, org, ts, fx);
     }),
   );
@@ -252,7 +274,9 @@ export async function markAppUninstalled(org: string): Promise<void> {
   await withSystemScope(SYNC, (db) =>
     inTx(db, async (tx) => {
       for (const m of await repo.membershipsOfOrg(tx, org)) if (m.status !== 'ended') await repo.endMembership(tx, m.sub, org, ts, Number(m.membership_version));
-      if (await repo.orgMap(tx, org)) await repo.setOrgStatus(tx, org, 'uninstalled', ts);
+      // A closed org stays closed (see applyOrgRead): 'uninstalled' would take it out of the retention job unnoticed.
+      const map = await repo.orgMap(tx, org);
+      if (map && map.org_status !== 'closed') await repo.setOrgStatus(tx, org, 'uninstalled', ts);
       if (core) await reconcileOrg(tx, org, ts, fx);
     }),
   );

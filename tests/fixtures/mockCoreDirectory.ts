@@ -19,6 +19,8 @@ export interface DirOrg {
   installed: boolean;
   /** Change sequence of the org row's last write (rename, status, install). */
   seq: number;
+  /** Sent as closed_at in the org read when set (core-v1.18's full read of a closed org has none). */
+  closed_at?: string | null;
 }
 
 export interface DirMember {
@@ -75,6 +77,12 @@ export function createDirectory(opts: { emailOf?: (sub: string) => string | null
     failWrites: 0,
     /** Every write seen (method path), for tests. */
     writes: [] as string[],
+    /** Answer GET /v1/orgs/{id} with this status (e.g. 503) for every org. 0 = off. */
+    failOrgReads: 0,
+    /** GET /v1/orgs/{id} per org id: this status and body instead of the directory's (a purged org's short form, a body without a status, …). */
+    orgReads: new Map<string, { status: number; body: unknown }>(),
+    /** How often GET /v1/orgs/{id} was asked, per org id. */
+    orgReadCount: new Map<string, number>(),
   };
 
   function upsertOrg(o: Partial<DirOrg> & { id: string }): DirOrg {
@@ -137,6 +145,7 @@ export function createDirectory(opts: { emailOf?: (sub: string) => string | null
     name: o.name,
     status: o.status,
     version: o.version,
+    ...(o.closed_at ? { closed_at: o.closed_at } : {}),
     installation: { app: 'notivelo', status: 'enabled', plan: 'free' },
     created_at: '2026-01-01T00:00:00Z',
     updated_at: new Date().toISOString(),
@@ -411,8 +420,12 @@ export function createDirectory(opts: { emailOf?: (sub: string) => string | null
     let m = /^\/v1\/orgs\/([^/]+)$/.exec(p);
     if (m) {
       if (!need('core:orgs.read')) return true;
+      state.orgReadCount.set(m[1], (state.orgReadCount.get(m[1]) ?? 0) + 1);
+      const fixed = state.orgReads.get(m[1]);
       const o = visible(m[1]);
-      if (!o) problem(res, 404, 'not_found');
+      if (state.failOrgReads) problem(res, state.failOrgReads, 'unavailable');
+      else if (fixed) json(res, fixed.status, fixed.body);
+      else if (!o) problem(res, 404, 'not_found');
       else json(res, 200, orgJson(o));
       return true;
     }
