@@ -87,10 +87,13 @@ Never candidates, whatever links to them:
 
 ## 3. The deletion
 
-"Delete forever" (`purgeItem`), inside the purge transaction (`detachPagesTasks`), in this order:
+"Delete forever" (`purgeItem`), in this order. Steps 0 to 2 are the purge transaction; step 3 runs after it has
+committed, in a transaction of its own, so the search (up to its time limit) never runs while an entry's row locks are
+held:
 
 0. claim the Trash entry (a no-op `UPDATE ... WHERE id = ? AND trash_id = id AND deleted_at IS NOT NULL`, the first
-   statement of the transaction; a section purge then locks its sections and their pages). An entry that was restored
+   statement of the transaction; a section or notebook purge then locks its sections, then their pages, before it
+   touches a task or a file, so every purge locks top-down and two purges of nested entries cannot deadlock). An entry that was restored
    meanwhile is not claimed: nothing of it is changed, **no candidate is collected and no file is looked at**;
    "Delete forever" answers 404, "Empty Trash" and the daily job skip it. A restore claims the same way, so a restore
    and a purge of one entry never both go on;
@@ -98,7 +101,7 @@ Never candidates, whatever links to them:
 2. the steps that existed: tasks, search index, `UPDATE files SET workspace_id = NULL`, delete the page / section /
    notebook. The cascades remove the deleted pages' own versions, comments and shares, and set `files.page_id` to
    NULL, so what is left in the database is exactly "everything else";
-3. `deleteUnreferenced`, in a savepoint:
+3. `deleteUnreferenced`, after the purge transaction, in its own:
    1. keep only candidates that are still page-less (nothing attached them elsewhere meanwhile);
    2. read the **open rooms first** (all except the deleted pages' own), **then the database**, then the open rooms
       **a second time** (§4, §5);
@@ -108,7 +111,9 @@ Never candidates, whatever links to them:
 "Empty Trash" and the daily job delete entry by entry as before (each entry its own transaction), collect the
 candidates of each entry, and run step 3 **once at the end** for all of them: one search, however many entries.
 
-The decision and the row deletion are one transaction. Deleting a `files` row lowers `file_blobs.refs` through the
+The decision and the row deletion are one transaction (step 3's own, not the one that deleted the pages: a crash
+between the two leaves the files stored, page-less and private to the uploader, exactly as with the kill switch off;
+nothing is lost, and no later deletion removes them). Deleting a `files` row lowers `file_blobs.refs` through the
 existing trigger **in the same transaction**. The object is only removed by the storage sweep, after commit
 (`sweepSoon` right away, then hourly and at start-up), and only for blobs with `refs <= 0`: another `files` row with
 the same content (an identical upload, a template's copy) keeps the object. So:
@@ -265,11 +270,10 @@ Measured by the test "timing: Empty Trash with 50 files to decide, among 1,000 p
 
 How long locks are held:
 
-- "Delete forever": the search runs inside the transaction that deleted the page. On Postgres that transaction holds
-  row locks only on rows it deleted or changed (the page, its cascaded rows, its files); the search itself reads
-  without locks, so other people's writes are not blocked. On SQLite the single writer is blocked for the search.
-- "Empty Trash" and the daily job: the page deletions commit first. The search then runs in its own transaction
-  holding no row locks until the final `DELETE FROM files` statements (milliseconds).
+- "Delete forever", "Empty Trash" and the daily job alike: the page deletions commit first (each entry its own
+  transaction, which holds the entry's row locks for milliseconds). The search then runs in its own transaction
+  holding no row locks until the final `DELETE FROM files` statements (milliseconds). On SQLite the single writer is
+  blocked for the search.
 - One database connection is held for the length of the search; the time limit bounds it.
 
 ### A whole workspace goes
