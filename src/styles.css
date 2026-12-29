@@ -322,6 +322,8 @@ mark:where(:not(.suite-module, .suite-module *)) {
 .strike { text-decoration: line-through; color: var(--text-muted); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .splash, .page-loading { height: 100%; }
+/* The page is being replaced (src/lib/freshPage.ts): nothing to see or click until the new one is there. */
+html.leaving body { visibility: hidden; }
 
 /* ───────────────────────── Controls ───────────────────────── */
 .btn,
