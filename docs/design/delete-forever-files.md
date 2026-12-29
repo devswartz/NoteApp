@@ -215,7 +215,7 @@ open in a browser does not keep its files".
 | "Empty Trash" (`DELETE /api/workspaces/:id/trash`) | yes |
 | The daily job that purges Trash after 60 days (`purgeExpired`) | only when `TRASH_EXPIRY_DELETES_FILES=1` (default off: the pages go, their files stay, as before) |
 | "Delete forever" on a task trashed on its own | no (unchanged; not part of the approval) |
-| Deleting a workspace, erasing an account, org retention | unchanged: they have their own code and do not go through the Trash purge. They do go through the same storage sweep, whose order changed (§3) |
+| Deleting a workspace, erasing an account, org retention | their own code, not the Trash purge, but the same rule for the files of a workspace that goes as a whole (below). They go through the same storage sweep, whose order changed (§3) |
 
 Settings (in `docs/DEPLOY_CONTRACT.md`), read at each deletion, so a restart with the new value is enough.
 
@@ -272,6 +272,31 @@ How long locks are held:
   holding no row locks until the final `DELETE FROM files` statements (milliseconds).
 - One database connection is held for the length of the search; the time limit bounds it.
 
+### A whole workspace goes
+
+Four deletions remove a workspace with everything in it: the app's account deletion (a workspace nobody else is in),
+the core's account erasure (`eraseWorkspacesIn`), "Delete workspace" by its owner, and the closed-org purge 30 days
+after `closed_at`. They used to delete every file of the workspace. A page that stays, in any other workspace, may
+still show one of them (a picture copied there), so all four now go through `server/data/files/workspaceFiles.ts`:
+
+1. `holdWorkspaceFiles`, before the workspace's `DELETE`: the uploads are taken out of the workspace
+   (`workspace_id = NULL`; the column is `ON DELETE CASCADE`). Template copies are not held: they go with their
+   template as before.
+2. the workspace is deleted (its pages go, which sets the held files' `page_id` to NULL);
+3. `settleHeldFiles`, in the same transaction: the search of §3 over everything that is left (the deleted workspace's
+   own pages and their open rooms excluded). A file nothing names is deleted. A file that is still named stays, with
+   no workspace and the `detached_at` mark, so it goes later with the last page that names it. **When the search
+   cannot be completed, every file of the workspace stays** (marked), and the deletion still succeeds; the warning
+   line is `<deletion>: file search failed, files kept`.
+
+A kept file is opened as before by whoever can open a page that shows it (`referencedInVisiblePage`); its details
+(`GET /files/:id`) are listed to nobody but its uploader. After an account deletion the uploader is "Deleted user";
+after "Delete workspace" and the closed-org purge the row keeps the uploader it had (their account still exists).
+What stays about the person: the file's content and its name, as with every kept file.
+
+Tests: `tests/account-deletion-files.test.ts` (account deletion, search failure, "Delete workspace"),
+`tests/core-account-erasure.test.ts` (core erasure), `tests/core-org-closing.test.ts` (closed-org purge).
+
 ## 8. What is not covered (risks left)
 
 Could remove a file that is still wanted:
@@ -294,5 +319,8 @@ Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
 - files of a task deleted forever on its own;
 - pre-042 disk files; files of pages purged by the daily job while its setting is off, or while the kill switch is off;
 - the simultaneous case and the half-way Empty Trash in §5;
+- files of a whole workspace kept because the search failed, and never named by a page: nothing deletes them later;
+- core erasure: a file of the account that only a page in its closed personal workspace names is looked at while that
+  workspace still exists (it is erased a step later in the same transaction), so it is kept;
 - a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then
   keeps its files. The warning line is the signal.
