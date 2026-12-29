@@ -188,6 +188,11 @@ workspace automatically, and the closed-org retention leaves it alone as long as
   neither**: if it runs again (a rollback) and someone resets that time by hand, it confirms the task.
 - Reviewed on every run (`reviewKept`): an entry whose workspace or org mapping is gone is dropped, and with none
   left the task confirms as normal.
+- The review and an operator's decision can meet on one task (two requests, or two replicas). The review reads each
+  task again right before it looks at it, and its write of the sentinel asks for a `kept:` entry in the same
+  statement (`keepUnconfirmed`), so it cannot land on a task whose last entry was just decided. As a second net the
+  worker takes an `erased` task that carries the sentinel but holds no `kept:` entry as due (`dueDeletions`) and
+  confirms it: such a task would otherwise be on no list and never looked at again.
 - Alerts: `core_deletion_kept` when the task is first kept and then at most once a day (deletion id, the entries,
   since when, `erase_by`; never the sub), and `core_deletion_overdue` with it once `erase_by` has passed. `attempts`
   counts the alerts; `last_error` holds `kept: alerted <time>`.

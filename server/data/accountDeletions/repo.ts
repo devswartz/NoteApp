@@ -204,13 +204,22 @@ export async function reopenForConfirm(exec: Db, id: string, sub: string, ts: st
   return n > 0;
 }
 
-/** Tasks to work on now: open (erase) and erased (confirm) whose retry time has come. Oldest first. */
+/**
+ * Tasks to work on now: open (erase) and erased (confirm) whose retry time has come. Oldest first.
+ *
+ * Also an erased task that carries the far-future time of a kept task (KEPT_UNTIL) but holds no kept: entry: nothing
+ * keeps it any more, so it is due for its confirm. No write is meant to leave a task like that (keepUnconfirmed asks
+ * for the entry in its own statement), but one left so would otherwise be picked up by nothing: never due, and on no
+ * list of kept workspaces.
+ */
 export const dueDeletions = (exec: Db, nowIso: string, limit: number) =>
   all<DeletionRow>(
     exec,
-    `SELECT * FROM core_account_deletions WHERE status IN ('open', 'erased') AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+    `SELECT * FROM core_account_deletions
+     WHERE (status IN ('open', 'erased') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
+        OR (status = 'erased' AND next_attempt_at = ? AND (org_ids IS NULL OR org_ids NOT LIKE '%"kept:%'))
      ORDER BY received_at, deletion_id LIMIT ?`,
-    [nowIso, limit],
+    [nowIso, KEPT_UNTIL, limit],
   );
 
 /**
@@ -236,9 +245,23 @@ export const markErased = (exec: Db, id: string, result: 'erased' | 'no_data', c
 export const keptDeletions = (exec: Db) =>
   all<DeletionRow>(exec, `SELECT * FROM core_account_deletions WHERE status = 'erased' AND org_ids LIKE '%"kept:%' ORDER BY received_at, deletion_id`, []);
 
-/** A kept task after its review: the retry time (KEPT_UNTIL, or NULL once no entry is left: it confirms), the note and the alert count. */
-export const setKeptState = (exec: Db, id: string, next: string | null, note: string | null, attempts: number) =>
-  run(exec, "UPDATE core_account_deletions SET next_attempt_at = ?, last_error = ?, attempts = ? WHERE deletion_id = ? AND status = 'erased'", [next, note, attempts, id]);
+/** An erased task with no kept: entry left: due for its confirm now (the far-future time, the note and the alert count go). */
+export const freeToConfirm = (exec: Db, id: string) =>
+  run(exec, "UPDATE core_account_deletions SET next_attempt_at = NULL, last_error = NULL, attempts = 0 WHERE deletion_id = ? AND status = 'erased'", [id]);
+
+/**
+ * A kept task after its review: never due (KEPT_UNTIL), with the note and the alert count. Only while the task still
+ * holds a kept: entry, asked in this statement: the review read the task earlier, and an operator may have decided
+ * on its last entry since (the task is then due for its confirm, and this write must not make it "never due" again).
+ * Returns the rows changed.
+ */
+export const keepUnconfirmed = (exec: Db, id: string, note: string | null, attempts: number) =>
+  run(exec, `UPDATE core_account_deletions SET next_attempt_at = ?, last_error = ?, attempts = ? WHERE deletion_id = ? AND status = 'erased' AND org_ids LIKE '%"kept:%'`, [
+    KEPT_UNTIL,
+    note,
+    attempts,
+    id,
+  ]);
 
 /**
  * Does a task that is not confirmed hold a kept: entry for the org? Then the closed-org retention job leaves the org's

@@ -209,6 +209,8 @@ export const erasureHooks: {
   readsFreshMs?: number;
   /** Before the transaction of an operator's `delete` of a kept workspace (keptWorkspaces.ts). */
   beforeKeptDelete?: () => void | Promise<void>;
+  /** In the review of a kept task, after it read the task and before it writes the far-future retry time. */
+  beforeKeptWrite?: (deletionId: string) => void | Promise<void>;
 } = {};
 
 /** The core has not said yet that a personal org is closed: nothing is deleted, the task is retried (WAIT_FOR_CORE_MS). */
@@ -509,17 +511,24 @@ async function eraseOnce(id: string, sub: string): Promise<void> {
  * others are alerted, on entry and then at most once a day (core_deletion_kept: deletion id, entries, no sub; past
  * erase_by also core_deletion_overdue); `attempts` counts the alerts and `last_error` holds when the last one went.
  * Nothing here deletes a workspace. Returns true when a task was freed to confirm.
+ *
+ * An operator can decide on a task's last entry while this runs (decideKept, another request or another replica). So
+ * each task is read again right before it is looked at, and the write of the far-future time asks for a kept: entry
+ * in its own statement (repo.keepUnconfirmed): it never lands on a task that is due for its confirm.
  */
 async function reviewKept(): Promise<boolean> {
   let freed = false;
-  for (const row of await withSystemScope(SCOPE, (db) => repo.keptDeletions(db))) {
+  for (const listed of await withSystemScope(SCOPE, (db) => repo.keptDeletions(db))) {
     await withSystemScope(SCOPE, async (db) => {
+      const row = await repo.deletion(db, listed.deletion_id);
+      if (row?.status !== 'erased') return;
       const kept = repo.taskFacts(row).kept;
+      if (!kept.length) return; // decided meanwhile: due for its confirm
       const gone: repo.KeptEntry[] = [];
       for (const k of kept) if (!(await repo.keptTargetExists(db, k.target))) gone.push(k);
       if (gone.length) await repo.swapEntries(db, row.deletion_id, gone.map(repo.keptEntry), []);
       if (gone.length === kept.length) {
-        await repo.setKeptState(db, row.deletion_id, null, null, 0);
+        await repo.freeToConfirm(db, row.deletion_id);
         log.info('core account deletion: no workspace kept any more, confirming', { deletionId: row.deletion_id });
         freed = true;
         return;
@@ -530,9 +539,10 @@ async function reviewKept(): Promise<boolean> {
         alert('core_deletion_kept', { deletionId: row.deletion_id, kept: kept.filter((k) => !gone.includes(k)).map((k) => `${k.reason}:${k.target}`), since: row.erased_at, eraseBy: row.erase_by });
         if (row.erase_by && Date.parse(row.erase_by) <= Date.now()) alert('core_deletion_overdue', { deletionId: row.deletion_id, status: row.status, eraseBy: row.erase_by });
       }
+      await erasureHooks.beforeKeptWrite?.(row.deletion_id);
       // The far-future time is put back if someone cleared it: a task with a kept entry is never due.
       if (due || row.next_attempt_at !== repo.KEPT_UNTIL)
-        await repo.setKeptState(db, row.deletion_id, repo.KEPT_UNTIL, due ? `kept: alerted ${new Date().toISOString()}` : row.last_error, (row.attempts ?? 0) + (due ? 1 : 0));
+        await repo.keepUnconfirmed(db, row.deletion_id, due ? `kept: alerted ${new Date().toISOString()}` : row.last_error, (row.attempts ?? 0) + (due ? 1 : 0));
     });
   }
   return freed;
@@ -822,7 +832,7 @@ export async function decideKept(deletionId: string, target: string, decision: '
   const drop = async (tx: Parameters<typeof find>[0], entries: repo.KeptEntry[]) => {
     await repo.swapEntries(tx, deletionId, [...entries.map(repo.keptEntry), repo.aloneEntry(target)], []);
     const left = repo.taskFacts(await repo.deletion(tx, deletionId)).kept.length;
-    if (!left) await repo.setKeptState(tx, deletionId, null, null, 0);
+    if (!left) await repo.freeToConfirm(tx, deletionId);
     return left;
   };
   if (decision === 'not_theirs') {

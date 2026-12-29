@@ -1474,3 +1474,103 @@ test('local deletion: what changes between the full check and the transaction is
   assert.equal(ran, 2, 'planned again');
   assert.ok(!userThere(v.user.id) && !exists(v.wsId) && exists(h.wsId) && userThere(h.user.id));
 });
+
+// ── The operator's last decision against the worker's review ──
+
+/** An "unknown" kept workspace nothing showed to be the person's own: `not_theirs` is the decision left for it. */
+async function keptNeverOwned(name: string) {
+  const p = await personalOrg(name, 'personal_new', false);
+  await closedUnmirrored(p);
+  const { id, kept } = await accountDeletedKept(p.sub, []);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  return { p, id };
+}
+/** An "unknown" kept workspace the person was alone in, with the core saying closed and personal by now: `delete` goes through. */
+async function keptDeletable(name: string) {
+  const k = await keptUnknown(name);
+  core.directory.state.orgReads.clear();
+  return k;
+}
+const LAST: Array<{ decision: 'delete' | 'not_theirs'; make: (name: string) => Promise<{ p: Personal; id: string }> }> = [
+  { decision: 'delete', make: keptDeletable },
+  { decision: 'not_theirs', make: keptNeverOwned },
+];
+const dayOld = () => `kept: alerted ${new Date(Date.now() - 2 * 86_400_000).toISOString()}`;
+
+for (const { decision, make } of LAST) {
+  test(`the review read a kept task, the operator decides its last entry (${decision}), the review writes: the far-future time does not land, and the task confirms`, async () => {
+    const e = await erasure();
+    const { p, id } = await make(`Late write, ${decision}`);
+    setTask(id, 'last_error = ?', dayOld()); // the daily alert is due: the review means to write
+    let decided: unknown;
+    e.erasureHooks.beforeKeptWrite = async (deletionId) => {
+      if (deletionId !== id || decided) return;
+      core.lifecycle.failConfirm.push(503); // the confirm the decision kicks off does not get through yet
+      decided = await e.decideKept(id, p.org, decision);
+      assert.deepEqual(keptOf(id), []);
+    };
+    try {
+      await e.runDeletions();
+    } finally {
+      delete e.erasureHooks.beforeKeptWrite;
+    }
+    assert.equal((decided as { left: number }).left, 0, 'the decision was taken inside the review');
+    assert.notEqual(task(id)?.next_attempt_at, KEPT_UNTIL, 'the review did not make the task "never due" again');
+    assert.ok(!String(task(id)?.last_error ?? '').startsWith('kept: alerted'), 'nor wrote its alert note on it');
+    setTask(id, 'next_attempt_at = NULL');
+    await e.runDeletions();
+    await until(() => task(id)?.status === 'confirmed');
+    assert.equal(confirmsFor(id).filter((c) => c.status < 300).length, 1);
+    assert.equal(exists(p.org), decision === 'not_theirs');
+  });
+
+  test(`the write of the far-future time asks for a kept entry in its own statement (repo.keepUnconfirmed), after a last ${decision}`, async () => {
+    const e = await erasure();
+    const repo = await import('../server/data/accountDeletions/repo.ts');
+    const { withSystemScope } = await import('../server/data/db.ts');
+    const { p, id } = await make(`Conditional write, ${decision}`);
+    assert.equal(await withSystemScope('test', (h) => repo.keepUnconfirmed(h, id, 'kept: alerted x', 3)), 1, 'with the entry there it writes');
+    assert.equal(task(id)?.next_attempt_at, KEPT_UNTIL);
+    core.lifecycle.failConfirm.push(503); // the task stays erased for the moment the late write arrives
+    assert.equal((await e.decideKept(id, p.org, decision)).left, 0);
+    assert.equal(await withSystemScope('test', (h) => repo.keepUnconfirmed(h, id, 'kept: alerted y', 4)), 0, 'no entry: nothing written');
+    assert.notEqual(task(id)?.next_attempt_at, KEPT_UNTIL);
+    await until(() => confirmsFor(id).length === 1); // the refused confirm
+    await e.runDeletions();
+    setTask(id, 'next_attempt_at = NULL');
+    await e.runDeletions();
+    await until(() => task(id)?.status === 'confirmed');
+  });
+
+  test(`a task left erased with no kept entry and the far-future time, after a last ${decision}: the worker takes it as due and confirms it`, async () => {
+    const e = await erasure();
+    const { p, id } = await make(`Stuck row, ${decision}`);
+    core.lifecycle.failConfirm.push(503);
+    assert.equal((await e.decideKept(id, p.org, decision)).left, 0);
+    await until(() => confirmsFor(id).length === 1); // the refused confirm
+    await e.runDeletions();
+    // What a late write from a server without the condition leaves: erased, nothing kept, never due, on no list.
+    setTask(id, 'next_attempt_at = ?, last_error = ?, attempts = 1', KEPT_UNTIL, `kept: alerted ${ts()}`);
+    assert.equal(task(id)?.status, 'erased');
+    assert.ok(!(await keptRows()).kept.some((k) => k.deletionId === id));
+    await e.runDeletions();
+    await until(() => task(id)?.status === 'confirmed');
+    assert.equal(confirmsFor(id).filter((c) => c.status < 300).length, 1);
+    assert.equal(exists(p.org), decision === 'not_theirs');
+  });
+}
+
+test('a task with a kept entry and the far-future time is not due, and one with the far-future time and an open status neither', async () => {
+  const repo = await import('../server/data/accountDeletions/repo.ts');
+  const { withSystemScope } = await import('../server/data/db.ts');
+  const { id } = await keptShared('Not due');
+  const due = async () => (await withSystemScope('test', (h) => repo.dueDeletions(h, ts(), 1000))).map((r) => r.deletion_id);
+  assert.ok(!(await due()).includes(id));
+  const all = entries(id);
+  setTask(id, 'org_ids = ?', JSON.stringify(all.filter((x) => !x.startsWith('kept:'))));
+  assert.ok((await due()).includes(id), 'no entry: due');
+  setTask(id, "status = 'failed'");
+  assert.ok(!(await due()).includes(id), 'only an erased task');
+  setTask(id, "status = 'erased', org_ids = ?", JSON.stringify(all));
+  assert.ok(!(await due()).includes(id));
+});
