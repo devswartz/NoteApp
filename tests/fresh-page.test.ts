@@ -215,3 +215,68 @@ test('sayAfterReload / takeNotice: said now on a page that stays, on the fresh p
   assert.deepEqual(said, ['hello', 'deleted']); // nowhere to keep it: said now
   assert.equal(blocked.m.takeNotice(), null);
 });
+
+test('leavePage: what must close first (beforeLeaving) is waited for, then the page goes', async () => {
+  const { f, m } = await page();
+  let closed = false;
+  m.beforeLeaving(() => new Promise((r) => setTimeout(() => r((closed = true)), 20)));
+  // Its own way out: a page of an earlier test may still be reloading `window`, which is this test's by now.
+  let gone = 0;
+  void m.leavePage(() => void gone++);
+  assert.deepEqual([gone, m.isLeaving(), f.classes.has('leaving'), heard(f)], [0, true, true, false]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual([gone, closed], [1, true]);
+});
+
+test('leavePage: nothing to close, or closing that throws or rejects, does not hold the page', async () => {
+  const none = await page();
+  none.m.beforeLeaving(() => null);
+  void none.m.leavePage();
+  assert.equal(none.f.reloads, 1, 'synchronously');
+
+  const throws = await page();
+  throws.m.beforeLeaving(() => {
+    throw new Error('boom');
+  });
+  void throws.m.leavePage();
+  assert.equal(throws.f.reloads, 1, 'synchronously');
+
+  const rejects = await page();
+  rejects.m.beforeLeaving(() => Promise.reject(new Error('no')));
+  void rejects.m.leavePage();
+  await tick();
+  assert.equal(rejects.f.reloads, 1);
+});
+
+test('leavePage: closing that never finishes holds the page for CLOSE_DOWN_MAX_MS, and it goes once', async () => {
+  const { m } = await page();
+  let settle: () => void = () => {};
+  m.beforeLeaving(() => new Promise<void>((r) => (settle = r)));
+  let gone = 0;
+  void m.leavePage(() => void gone++);
+  await new Promise((r) => setTimeout(r, m.CLOSE_DOWN_MAX_MS - 300));
+  assert.equal(gone, 0);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(gone, 1);
+  settle();
+  await tick();
+  assert.equal(gone, 1, 'not a second time when the closing finishes after all');
+});
+
+test('handOver: the page is loaded again after the wait, also when the hand-over throws', async () => {
+  const fine = await page();
+  let applied = 0;
+  fine.m.handOver(() => void applied++, 20);
+  assert.deepEqual([applied, fine.f.reloads], [1, 0], 'the new version gets its time first');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(fine.f.reloads, 1);
+
+  const throws = await page();
+  assert.doesNotThrow(() =>
+    throws.m.handOver(() => {
+      throw new Error('boom');
+    }, 20),
+  );
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(throws.f.reloads, 1, 'no hidden page that never goes');
+});
