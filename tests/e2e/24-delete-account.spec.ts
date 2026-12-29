@@ -17,7 +17,9 @@ test('delete account: wrong password is refused, the right one deletes, signs ou
   await expect(card).toContainText('Stays:');
   await expect(card.getByTestId('transfer-ws-list')).toContainText('Handed Over Team');
   await expect(card.getByTestId('transfer-ws-list')).toContainText('Ada Admin');
-  await expect(card.getByTestId('delete-ws-list')).toContainText('Plain Members Team');
+  await expect(card.getByTestId('transfer-ws-list')).toContainText('Plain Members Team');
+  await expect(card.getByTestId('transfer-ws-list')).toContainText('Hal Helper');
+  await expect(card).not.toContainText('for everyone'); // a workspace others are in is never deleted
 
   await card.getByRole('button', { name: 'Delete account…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete your account?' });
@@ -36,10 +38,12 @@ test('delete account: wrong password is refused, the right one deletes, signs ou
   // Said on the fresh page the sign-out loads (src/lib/freshPage.ts sayAfterReload).
   await expect(page.getByText(/^Your .+ account was deleted\.$/)).toBeVisible();
 
-  // Gone for real: can't sign in; the other workspace outlived them; the one with only a plain member did not.
+  // Gone for real: can't sign in; both workspaces outlived them, each with a new owner.
   expect((await request.post('/api/auth/login', { data: { email: owner.email, password: PASSWORD } })).status()).toBe(401);
   const members = await api<{ members: { id: string; role: string }[] }>(request, 'GET', `/workspaces/${handedOver}/members`, admin.token);
   expect(members.members.find((m) => m.id === admin.id)?.role).toBe('owner');
   const helperWorkspaces = await api<{ id: string }[]>(request, 'GET', '/workspaces', helper.token);
-  expect(helperWorkspaces.some((w) => w.id === plain)).toBe(false);
+  expect(helperWorkspaces.some((w) => w.id === plain)).toBe(true);
+  const plainMembers = await api<{ members: { id: string; role: string }[] }>(request, 'GET', `/workspaces/${plain}/members`, helper.token);
+  expect(plainMembers.members.find((m) => m.id === helper.id)?.role).toBe('owner');
 });

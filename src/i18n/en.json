@@ -206,8 +206,6 @@
   "account.delete.deletedText": "your sign-in, your private notebooks with their pages, tasks, comments and files, your private tasks, reminders, notifications and devices, and any invitations you sent or received.",
   "account.delete.staysLabel": "Stays:",
   "account.delete.staysText": "what you shared with others in workspaces that continue: pages, tasks, comments and files. They show “Deleted user” as the author, and tasks assigned to you become unassigned.",
-  "account.delete.wsDeletedLabel": "Workspaces deleted for everyone",
-  "account.delete.wsDeletedText": "(you own them and there is no admin to hand them to): {names}.",
   "account.delete.wsDeletedAloneLabel": "Workspaces deleted with your account",
   "account.delete.wsDeletedAloneText": "(nobody else is in them): {names}.",
   "account.delete.wsClosingLabel": "Workspaces closed when your account is deleted",

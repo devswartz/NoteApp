@@ -41,11 +41,12 @@ export type Recurrence =
 /** GET /auth/account/deletion-preview: what deleting the signed-in account would do to workspaces. */
 export interface AccountDeletionPreview {
   /**
-   * Owned, with no other owner or admin to hand over to: deleted. `hasOthers`: other people are in it, so it is
-   * deleted for everyone; false when it is the account's alone (absent from older servers).
+   * Owned and nobody else is in it: deleted. A workspace other people are in is never deleted with an account.
+   * `hasOthers` is always false (older servers left it out and could list one others were in; apps read its
+   * absence as true).
    */
   deletedWorkspaces: { id: string; name: string; hasOthers?: boolean }[];
-  /** Owned, no other owner: the longest-standing admin becomes owner. */
+  /** Owned, no other owner: the longest-standing admin becomes owner, else the longest-standing member. */
   transferredWorkspaces: { id: string; name: string; newOwnerName: string }[];
   /** Owned together with another owner: that owner carries on. */
   sharedOwnership: { id: string; name: string }[];

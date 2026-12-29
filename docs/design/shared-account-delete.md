@@ -85,9 +85,10 @@ By the core's events, [core-account-erasure.md](core-account-erasure.md) (`serve
   people in it and the person as its only owner, the core refuses the deletion at the confirm (admin or not), and the
   card names it under "Refused"; with nobody else in it, its organisation closes with the account and the card lists
   it as closed. A mapped personal workspace is deleted only when nobody else is in it. If an organisation is left
-  without an owner at `final_at`, the core promotes the longest-standing admin, else member. The card says "deleted
-  for everyone" only for a workspace other people are in; a workspace of one is listed as "deleted with your
-  account" (`hasOthers` in the preview).
+  without an owner at `final_at`, the core promotes the longest-standing admin, else member. Local (password and reauth) deletion follows the
+  same rule through `planOwned`: admin, else longest-standing member, else (viewers only) the workspace stays
+  without an owner and one log line names its id; only a workspace of one is deleted, listed as "deleted with your
+  account" (`hasOthers` is always false in the preview).
 * `CORE_ACCOUNT_ERASURE=off`: tasks are still recorded and access is still revoked on receipt, but erasing and
   confirming wait. No overdue alert is raised while it is off.
 

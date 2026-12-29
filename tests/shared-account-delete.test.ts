@@ -251,13 +251,12 @@ test('shared preview = the erasure: every kind of owned workspace is listed as w
   );
   assert.deepEqual(ids(p.sharedOwnership), [tCoOwner, pShared].sort());
 
-  // Without the option (password and reauth accounts): the local plan, as before, plus hasOthers.
+  // Without the option (password and reauth accounts): the local plan. It never deletes a workspace others are in.
   const local = await deletionPreview(me.user.id);
   assert.equal(local.closingWorkspaces, undefined);
-  assert.deepEqual(ids(local.deletedWorkspaces), [uAlone, uMembers, tAlone, tMembers, pAlone, pShared].sort());
-  assert.deepEqual(ids(local.transferredWorkspaces), [uAdmin, tAdmin].sort());
-  assert.equal(local.deletedWorkspaces.find((w) => w.id === uMembers)!.hasOthers, true);
-  assert.equal(local.deletedWorkspaces.find((w) => w.id === uAlone)!.hasOthers, false);
+  assert.deepEqual(ids(local.deletedWorkspaces), [uAlone, tAlone, pAlone].sort());
+  assert.deepEqual(ids(local.transferredWorkspaces), [uAdmin, uMembers, tAdmin, tMembers, pShared].sort());
+  assert.ok(local.deletedWorkspaces.every((w) => w.hasOthers === false));
 
   // The erasure itself does what the shared preview said.
   assert.ok(await withAccountScope(me.user.id, (d) => deleteAccountWith(d, me.user.id, { coreErasure: true })));

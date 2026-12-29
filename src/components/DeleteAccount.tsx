@@ -70,9 +70,8 @@ export function DeleteAccountCard() {
   const shared = preview?.deleteConfirm === 'shared' && !!preview.sharedDeleteUrl;
   const confirmed = reauth && !!preview?.reauthValidUntil && returned && Date.parse(preview.reauthValidUntil) > Date.now();
 
-  // Deleted for everyone (others are in it; also what an older server's list means) or only the account's own.
-  const deletedShared = preview?.deletedWorkspaces.filter((w) => w.hasOthers !== false) ?? [];
-  const deletedAlone = preview?.deletedWorkspaces.filter((w) => w.hasOthers === false) ?? [];
+  // Only workspaces nobody else is in are deleted: one others use is handed over or stays (planOwned).
+  const deletedAlone = preview?.deletedWorkspaces ?? [];
 
   const close = () => {
     if (busy) return;
@@ -150,11 +149,6 @@ export function DeleteAccountCard() {
           <>
             {!shared && !!preview.blockedWorkspaces?.length && (
               <div data-testid="blocked-ws-list">{t('account.deleteBlocked', { names: names(preview.blockedWorkspaces) })}</div>
-            )}
-            {deletedShared.length > 0 && (
-              <div data-testid="delete-ws-list">
-                <strong>{t('account.delete.wsDeletedLabel')}</strong> {t('account.delete.wsDeletedText', { names: names(deletedShared) })}
-              </div>
             )}
             {deletedAlone.length > 0 && (
               <div data-testid="delete-ws-alone-list">
