@@ -109,10 +109,12 @@ export async function fetchOrg(orgId: string): Promise<CoreOrg | null> {
  * from the full form. `found: false` is a 404: the org is alive without this app, or unknown; never "closed".
  * The status is trimmed and lower-cased ("Closed" is closed); one outside the statuses the core has (ORG_STATUSES) is
  * no usable answer: `status` is null and the caller neither deletes on it nor stores it. `kind` is lower-cased too.
+ * `kind` on the answer itself is what the core said, "personal" or "team", and null when it said none or something
+ * else (`org.kind` reads a missing kind as team, as fetchOrg does): the account erasure takes null as unknown.
  * Throws CoreError on anything else (unreachable, 5xx, 401, 403, 429, a body that is not an org).
  */
 export const ORG_STATUSES = ['active', 'suspended', 'closing', 'closed'] as const;
-export type OrgRecheck = { found: false } | { found: true; status: string | null; closedAt: string | null; org: CoreOrg };
+export type OrgRecheck = { found: false } | { found: true; status: string | null; kind: 'personal' | 'team' | null; closedAt: string | null; org: CoreOrg };
 export async function recheckOrg(orgId: string, opts: { key?: boolean } = {}): Promise<OrgRecheck> {
   const r = await coreApiRequest('GET', `/orgs/${encodeURIComponent(orgId)}`, { key: opts.key });
   if (r.status === 404) return { found: false };
@@ -123,7 +125,8 @@ export async function recheckOrg(orgId: string, opts: { key?: boolean } = {}): P
   const said = str(body.status)?.trim().toLowerCase() ?? null;
   const status = said && (ORG_STATUSES as readonly string[]).includes(said) ? said : null;
   const read: CoreOrg = { ...org, kind: org.kind.trim().toLowerCase(), status: status ?? org.status };
-  return { found: true, status, closedAt: org.closedAt ?? null, org: read };
+  const k = str(body.kind)?.trim().toLowerCase();
+  return { found: true, status, kind: k === 'personal' || k === 'team' ? k : null, closedAt: org.closedAt ?? null, org: read };
 }
 
 /** GET /v1/orgs/{org}/members/{sub} (§3.5, the point lookup). Null on 404 (not a member, or the org isn't visible). */

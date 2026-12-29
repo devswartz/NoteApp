@@ -377,6 +377,12 @@ test('team org, the core is down or answers nonsense: content kept, the next run
   assert.deepEqual(await retention(), []);
   core.directory.state.orgReads.set(ws, { status: 403, body: { code: 'forbidden' } });
   assert.deepEqual(await retention(), []);
+  // Closed, but no kind or one the core does not have: not a team org's answer, nothing deleted.
+  for (const kind of [undefined, '', 'household', 7]) {
+    core.directory.state.orgReads.set(ws, { status: 200, body: { id: ws, name: 'x', status: 'closed', version: 99, ...(kind === undefined ? {} : { kind }) } });
+    assert.deepEqual(await retention(), [], JSON.stringify(kind));
+    assert.equal((await lastRun()).lastRun.keptCoreUnavailable, 1, JSON.stringify(kind));
+  }
   // A status the core does not have: not "closed" (nothing deleted) and not "open" either (nothing applied).
   for (const status of ['archived', 'Deleted', '', 7]) {
     core.directory.state.orgReads.set(ws, { status: 200, body: { id: ws, kind: 'team', name: 'x', status, version: 99 } });

@@ -24,7 +24,8 @@
 //   (a) the org id is a key of the core's former_member_ids map (stored on the task), or the membership mirror names
 //       the sub as owner, or it is the event's personal_org_id (provisional), and nothing says otherwise (the mirror
 //       names another owner; a different personal_org_id);
-//   (b) and (c) a fresh GET /v1/orgs/{id}, made outside any transaction, says kind personal and status closed;
+//   (b) and (c) a fresh GET /v1/orgs/{id}, made outside any transaction, says kind personal and status closed. Fresh
+//       means: read in the attempt that deletes. A `clear:` entry stored by an earlier attempt is asked again;
 //   (d) nobody else is in the workspace, has a page or notebook shared with them in it, or has work in it
 //       (repo.othersInWorkspace), asked before any of the sub's accounts is deleted and again where it is deleted.
 // Otherwise the workspace stays:
@@ -32,8 +33,10 @@
 //     workspace, or the event names another personal org), or a team org at the core: kept and logged, the task is
 //     confirmed as normal. It is not a kept record of this person.
 //   - the core does not answer, or says the org is not closed: the whole task waits (nothing is deleted or confirmed)
-//     and is retried with the normal backoff, for 24 hours from when it was recorded. After that: unknown.
-//   - unknown (nothing names an owner, the evidence conflicts, the core answers 404) or shared ((d) fails): the
+//     and is looked at again after 1 to 60 minutes, for 24 hours from when it was recorded (one alert,
+//     core_deletion_waiting; not counted as failed attempts). After that: unknown.
+//   - unknown (nothing names an owner, the evidence conflicts, the core answers 404 or names no kind we know) or shared
+//     ((d) fails): the
 //     accounts and the sub's own rows are erased, the workspace is kept with a kept: entry on the task, and the task
 //     is NOT confirmed: the core's confirmation can't be taken back and the task never returns. It stays `erased`
 //     with a far-future retry time (repo.KEPT_UNTIL), is alerted (core_deletion_kept, at most once a day) and waits
@@ -66,6 +69,8 @@ export const POLL_EVERY_MS = 15 * 60_000;
 /** How long a task waits for the core to report a personal org closed, from when it was recorded. Then: unknown, kept. */
 export const WAIT_FOR_CORE_MS = 24 * 3600_000;
 const KEPT_ALERT_EVERY_MS = 24 * 3600_000;
+/** How old the first org read of an attempt may be when its last one is in. Older: all are read again. */
+const READS_FRESH_MS = 30_000;
 
 export const erasureEnabled = (env: NodeJS.ProcessEnv = process.env) => (env.CORE_ACCOUNT_ERASURE ?? '').trim().toLowerCase() !== 'off';
 
@@ -178,7 +183,8 @@ async function handleTask(r: repo.DeletionRow): Promise<void> {
     try {
       await eraseTask(row);
     } catch (err) {
-      await retryLater(row, `erase: ${errText(err)}`);
+      if (err instanceof NotYet) await waitLater(row, errText(err));
+      else await retryLater(row, `erase: ${errText(err)}`);
       return;
     }
     row = await withSystemScope(SCOPE, (db) => repo.deletion(db, r.deletion_id));
@@ -190,8 +196,19 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 const COUNT_KEYS = ['accounts_deleted', 'workspaces_deleted', 'notebooks_deleted', 'pages_deleted', 'tasks_deleted', 'files_deleted', 'core_records_deleted'] as const;
 
-/** Test seam: runs inside the erasure's last transaction, after the mark on kept personal workspaces (a throw rolls all of it back). */
-export const erasureHooks: { afterMark?: () => void | Promise<void>; beforeKeptDelete?: () => void | Promise<void> } = {};
+/**
+ * Test seams. afterMark: inside the erasure's last transaction, after the mark on kept personal workspaces (a throw
+ * rolls all of it back). afterOrgRead: after each org read of an attempt (`pass` 1, or 2 when they are made again).
+ * beforeErase: between the decision and the deleting transaction. readsFreshMs: READS_FRESH_MS for a test.
+ */
+export const erasureHooks: {
+  afterMark?: () => void | Promise<void>;
+  afterOrgRead?: (orgId: string, pass: number) => void | Promise<void>;
+  beforeErase?: () => void | Promise<void>;
+  readsFreshMs?: number;
+  /** Before the transaction of an operator's `delete` of a kept workspace (keptWorkspaces.ts). */
+  beforeKeptDelete?: () => void | Promise<void>;
+} = {};
 
 /** The core has not said yet that a personal org is closed: nothing is deleted, the task is retried (WAIT_FOR_CORE_MS). */
 class NotYet extends Error {}
@@ -205,13 +222,18 @@ interface Decided {
 
 /**
  * Decide, before anything is erased, what happens to each personal org found for the sub and to each unmapped
- * workspace its accounts own alone (the rule at the top of this file). Decisions are written on the task. Whose the org
- * is and what the core said are not asked again for a target already decided. (d) is: a "clear" from an earlier
- * attempt (a retry, a restart, the wait for the core) is never enough by itself, because someone may have been let in,
- * written and left since. Every run asks (d) in full for each clear target, right before the deleting transaction,
- * which then only looks for members and shares. If one of the sub's accounts is already deleted (`begun`, or none is
- * left: deleted here meanwhile), its own work names the stand-in, so that second look counts living accounts only.
- * The core is asked outside any transaction. Throws NotYet while the core's answer is awaited.
+ * workspace its accounts own alone (the rule at the top of this file). Decisions are written on the task.
+ * A `kept:` entry is final for the erasure: its target is not asked about again. A `clear:` entry is not. Every
+ * attempt asks all of it again for each org it would delete the workspace of, whether new or stored `clear:` by an
+ * earlier attempt (a retry, a restart, the wait for the core): whose it is (a), a fresh read of the org at the core
+ * (b)/(c), and (d) in full, right before the deleting transaction, which then only looks for members and shares. An
+ * old "closed" is never enough: the org may be open again, and someone may have been let in, written and left. The
+ * answer for a stored `clear:` is taken as for a new org (kept, unknown, or the task waits), and the entry goes when
+ * it no longer holds. What the stored entry is for: it remembers that (d) held before any of the sub's accounts was
+ * deleted. Once one is (`begun`, or none is left: deleted here meanwhile), the sub's own work names the stand-in, so
+ * for a stored `clear:` (d) then counts living accounts only.
+ * The core is asked outside any transaction, and the reads one attempt deletes on are no older than READS_FRESH_MS
+ * when the last of them is in. Throws NotYet while the core's answer is awaited.
  */
 async function decide(id: string, sub: string): Promise<Decided> {
   const read = () =>
@@ -226,47 +248,79 @@ async function decide(id: string, sub: string): Promise<Decided> {
       return { row, userIds, facts: repo.taskFacts(row), ev: await repo.ownershipEvidence(db, sub, found.map((o) => o.org_id)) };
     });
   type Facts = ReturnType<typeof repo.taskFacts>;
-  const done = (f: Facts, target: string) => f.clear.includes(target) || f.kept.some((k) => k.target === target);
+  const keptAlready = (f: Facts, target: string) => f.kept.some((k) => k.target === target);
   const holds = (f: Facts, e: repo.OwnershipEvidence) => f.keys.includes(e.org_id) || f.pid === e.org_id || e.mirrorOwner;
   let p = await read();
   // A key is stored only for an org mapped here when the map arrived. Before "not a key" decides anything, the core's
   // list is read once more (it carries the map as long as the task is open), so a mapping that appeared since counts.
-  if (p.ev.some((e) => !done(p.facts, e.org_id) && !holds(p.facts, e))) {
+  if (p.ev.some((e) => !keptAlready(p.facts, e.org_id) && !holds(p.facts, e))) {
     await pollDeletions().catch(() => undefined); // not read: decided without it, which can only keep more
     p = await read();
   }
+  const stored = (org: string) => p.facts.clear.includes(org);
   const add: string[] = [];
+  const drop: string[] = []; // stored clear: entries that no longer hold
   const owned: string[] = [];
   const ask: repo.OwnershipEvidence[] = [];
   const unknowns: string[] = [];
+  const notClear = (org: string) => {
+    if (stored(org) && !drop.includes(repo.clearEntry(org))) drop.push(repo.clearEntry(org));
+  };
   const unknown = (org: string) => {
+    notClear(org);
     unknowns.push(org);
     add.push(repo.keptEntry({ reason: 'unknown', target: org }));
   };
   for (const e of p.ev) {
-    if (done(p.facts, e.org_id)) continue;
+    if (keptAlready(p.facts, e.org_id)) {
+      notClear(e.org_id); // never both: kept wins
+      continue;
+    }
     const a = holds(p.facts, e);
     const against = e.otherOwner || (!!p.facts.pid && p.facts.pid !== e.org_id) || (!a && e.otherCreator);
     if (a && !against) {
       owned.push(e.org_id);
       ask.push(e);
-    } else if (!a && against) log.warn('core account erasure: personal workspace of another owner kept', { deletionId: id, orgId: e.org_id });
-    else unknown(e.org_id); // nothing names an owner, or the evidence conflicts
+    } else if (!a && against) {
+      notClear(e.org_id);
+      log.warn('core account erasure: personal workspace of another owner kept', { deletionId: id, orgId: e.org_id });
+    } else unknown(e.org_id); // nothing names an owner, or the evidence conflicts
+  }
+  // (b) and (c): one fresh read per org, stored clear: or not. If the reads took so long that the first answer is
+  // old when the last one is in (a core that answers slowly, or not at all, for one org), all are made once more;
+  // if they are slow again, the attempt ends with nothing deleted and is retried.
+  type Answer = 'closed' | 'waiting' | 'unknown' | 'team';
+  const answers = new Map<string, Answer>();
+  const fresh = erasureHooks.readsFreshMs ?? READS_FRESH_MS;
+  for (let pass = 1; ask.length; pass++) {
+    const began = Date.now();
+    for (const e of ask) {
+      let g: Awaited<ReturnType<typeof recheckOrg>> | null = null;
+      try {
+        g = await recheckOrg(e.org_id, { key: true });
+      } catch {
+        /* no answer: waiting */
+      }
+      await erasureHooks.afterOrgRead?.(e.org_id, pass);
+      if (!g) answers.set(e.org_id, 'waiting');
+      else if (!g.found) answers.set(e.org_id, 'unknown'); // 404 never means closed
+      else if (g.kind === 'team') answers.set(e.org_id, 'team');
+      else if (g.kind !== 'personal') answers.set(e.org_id, 'unknown'); // no kind, or one we do not know: not "team"
+      else answers.set(e.org_id, g.status === 'closed' ? 'closed' : 'waiting');
+    }
+    if (Date.now() - began <= fresh) break;
+    if (pass >= 2) throw new Error('the core answered too slowly: its org reads are asked again');
   }
   const closed: repo.OwnershipEvidence[] = [];
   const waiting: string[] = [];
   for (const e of ask) {
-    let g: Awaited<ReturnType<typeof recheckOrg>>;
-    try {
-      g = await recheckOrg(e.org_id, { key: true });
-    } catch {
-      waiting.push(e.org_id);
-      continue;
-    }
-    if (!g.found) unknown(e.org_id); // 404 never means closed
-    else if (g.org.kind === 'team') log.warn('core account erasure: a team org at the core, workspace kept', { deletionId: id, orgId: e.org_id });
-    else if (g.org.kind !== 'personal' || g.status !== 'closed') waiting.push(e.org_id);
-    else closed.push(e);
+    const said = answers.get(e.org_id);
+    if (said === 'closed') closed.push(e);
+    else if (said === 'waiting') waiting.push(e.org_id);
+    else if (said === 'team') {
+      notClear(e.org_id);
+      log.warn('core account erasure: a team org at the core, workspace kept', { deletionId: id, orgId: e.org_id });
+    } else unknown(e.org_id);
   }
   const wait = waiting.length > 0 && Date.now() - Date.parse(p.row.received_at) < WAIT_FOR_CORE_MS;
   if (waiting.length && !wait) {
@@ -281,15 +335,15 @@ async function decide(id: string, sub: string): Promise<Decided> {
       const why = await repo.othersInWorkspace(db, workspaceId, p.userIds, 'counts');
       add.push(why ? repo.keptEntry({ reason: 'shared', target }) : repo.clearEntry(target));
     };
-    for (const e of closed) await others(e.workspace_id, e.org_id);
-    for (const ws of await repo.unmappedOwnedAlone(db, p.userIds)) if (!done(p.facts, `ws:${ws}`)) await others(ws, `ws:${ws}`);
-    // (d) again for what an earlier attempt found clear.
-    const stale: string[] = [];
+    for (const e of closed) if (!stored(e.org_id)) await others(e.workspace_id, e.org_id);
+    for (const ws of await repo.unmappedOwnedAlone(db, p.userIds)) if (!stored(`ws:${ws}`) && !keptAlready(p.facts, `ws:${ws}`)) await others(ws, `ws:${ws}`);
+    // (d) again for what an earlier attempt found clear (and this one still does).
     const gone = p.facts.begun || !p.userIds.length ? 'ignored' : 'counts';
     for (const t of p.facts.clear) {
+      if (drop.includes(repo.clearEntry(t))) continue;
       const ws = t.startsWith('ws:') ? t.slice(3) : p.ev.find((e) => e.org_id === t)?.workspace_id;
       if (!ws || !(await repo.othersInWorkspace(db, ws, p.userIds, gone))) continue;
-      stale.push(repo.clearEntry(t));
+      drop.push(repo.clearEntry(t));
       add.push(repo.keptEntry({ reason: 'shared', target: t }));
     }
     // A workspace kept as unknown: was anyone else in it? The same question, written down when the answer is no
@@ -302,22 +356,24 @@ async function decide(id: string, sub: string): Promise<Decided> {
     }
     for (const org of p.facts.alone) {
       const ws = wsOf(org);
-      if (!ws || (await repo.othersInWorkspace(db, ws, p.userIds, gone))) stale.push(repo.aloneEntry(org));
+      if (!ws || (await repo.othersInWorkspace(db, ws, p.userIds, gone))) drop.push(repo.aloneEntry(org));
     }
-    if (stale.length) await repo.swapEntries(db, id, stale, []);
+    if (drop.length) await repo.swapEntries(db, id, drop, []);
     await repo.addEntries(db, id, add);
     if (wait) throw new NotYet(`waiting for the core to report ${waiting.length} personal org(s) closed`);
     const facts = repo.taskFacts(await repo.deletion(db, id));
     const rule: ErasureRule = { deletable: new Map(), kept: new Set(), mine: p.userIds };
     const orgs: repo.OwnershipEvidence[] = [];
+    // Deletable: a clear: entry, no kept: entry, and for an org this attempt's own read said personal and closed.
+    const clear = (target: string) => facts.clear.includes(target) && !facts.kept.some((k) => k.target === target);
     for (const e of p.ev) {
-      if (!facts.clear.includes(e.org_id)) rule.kept.add(e.workspace_id);
+      if (!clear(e.org_id) || answers.get(e.org_id) !== 'closed') rule.kept.add(e.workspace_id);
       else {
         rule.deletable.set(e.workspace_id, e.org_id);
         orgs.push(e);
       }
     }
-    for (const t of facts.clear) if (t.startsWith('ws:')) rule.deletable.set(t.slice(3), t);
+    for (const t of facts.clear) if (t.startsWith('ws:') && clear(t)) rule.deletable.set(t.slice(3), t);
     for (const k of facts.kept) if (k.target.startsWith('ws:')) rule.kept.add(k.target.slice(3));
     return { userIds: p.userIds, rule, orgs };
   });
@@ -348,6 +404,7 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
 
 async function eraseOnce(id: string, sub: string): Promise<void> {
   const d = await decide(id, sub);
+  await erasureHooks.beforeErase?.();
   const afterCommit: WorkspaceErasure[] = [];
   await withSystemScope(SCOPE, async (db) => {
     const userIds = await repo.usersForSub(db, sub);
@@ -516,6 +573,24 @@ async function retryLater(row: repo.DeletionRow, error: string): Promise<void> {
   if (row.erase_by && Date.parse(row.erase_by) <= Date.now()) alert('core_deletion_overdue', { deletionId: row.deletion_id, status: row.status, eraseBy: row.erase_by });
   else if (attempts >= 4) alert('core_deletion_retrying', { deletionId: row.deletion_id, status: row.status, attempts });
 }
+
+/**
+ * The task waits for the core to report a personal org closed (NotYet). That is an expected state, not a failed
+ * attempt: `attempts` is not counted up and core_deletion_retrying is not raised. The next look comes after as long as
+ * the task has waited so far (1 to 60 minutes), and no later than the end of the wait. One alert per waiting task
+ * (core_deletion_waiting), remembered in last_error.
+ */
+async function waitLater(row: repo.DeletionRow, why: string): Promise<void> {
+  const received = Date.parse(row.received_at);
+  const until = received + WAIT_FOR_CORE_MS;
+  const mins = Math.min(MAX_BACKOFF_MIN, Math.max(1, Math.floor((Date.now() - received) / 60_000)));
+  const next = new Date(Math.max(Date.now() + 1000, Math.min(Date.now() + mins * 60_000, until))).toISOString();
+  const first = !(row.last_error ?? '').startsWith(WAITING);
+  await withSystemScope(SCOPE, (db) => repo.retryDeletion(db, row.deletion_id, row.attempts ?? 0, next, `${WAITING}: ${why}`));
+  log.info('core account deletion waits for the core', { deletionId: row.deletion_id, next });
+  if (first) alert('core_deletion_waiting', { deletionId: row.deletion_id, since: row.received_at, until: new Date(until).toISOString(), eraseBy: row.erase_by });
+}
+const WAITING = 'waiting';
 
 // ── The safety net: GET /v1/deletions?status=open ──
 

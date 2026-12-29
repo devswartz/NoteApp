@@ -253,9 +253,9 @@ test('owner in the map, the org still open at the core: the task waits and nothi
     const p = await personalOrg(`Open at the core ${mirrored}`, 'personal_new', mirrored);
     const d = core.addDeletion(p.sub, { former_member_ids: { [p.org]: crypto.randomUUID() } });
     assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
-    await until(() => (task(d.id)?.attempts ?? 0) >= 1);
+    await until(() => /waiting for the core/.test(task(d.id)?.last_error ?? ''));
     assert.equal(task(d.id)?.status, 'open');
-    assert.match(task(d.id)?.last_error ?? '', /waiting for the core/);
+    assert.equal(task(d.id)?.attempts ?? 0, 0, 'waiting is not a failed attempt');
     assert.ok(userThere(p.u.user.id) && exists(p.org), 'nothing deleted while the core has not closed the org');
     assert.equal(confirmsFor(d.id).length, 0);
     assert.deepEqual(keptOf(d.id), []);
@@ -274,7 +274,7 @@ test('owner in the map, the core does not answer or keeps the org open for 24 ho
     const d = core.addDeletion(p.sub, { former_member_ids: { [p.org]: crypto.randomUUID() } });
     if (down) core.directory.state.failOrgReads = 1000;
     assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
-    await until(() => (task(d.id)?.attempts ?? 0) >= 1);
+    await until(() => /waiting for the core/.test(task(d.id)?.last_error ?? ''));
     assert.ok(userThere(p.u.user.id) && exists(p.org));
     // Just inside the limit: still waiting.
     db.prepare('UPDATE core_account_deletions SET next_attempt_at = NULL, received_at = ? WHERE deletion_id = ?').run(new Date(Date.now() - 23.9 * 3600_000).toISOString(), d.id);
@@ -300,7 +300,7 @@ test('the core does not answer at first, then does (closed): nothing is deleted 
   core.directory.state.failOrgReads = 1000;
   const d = core.addDeletion(p.sub, { former_member_ids: { [p.org]: crypto.randomUUID() } });
   assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, SECRET, core.deletionEvent(d)), 202);
-  await until(() => (task(d.id)?.attempts ?? 0) >= 1);
+  await until(() => /waiting for the core/.test(task(d.id)?.last_error ?? ''));
   assert.ok(userThere(p.u.user.id) && exists(p.org));
   core.directory.state.failOrgReads = 0;
   db.prepare('UPDATE core_account_deletions SET next_attempt_at = NULL WHERE deletion_id = ?').run(d.id);

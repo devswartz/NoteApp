@@ -334,13 +334,15 @@ test('account.deleted first, org.closed after: the personal workspace is erased 
 test('a resumed erasure still finds the closed personal workspace (org ids recorded on the task before erasing)', async () => {
   const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Rhea');
   coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
-  // The task as recorded from a webhook without former_member_ids; a first run found the personal org (recorded on the
-  // task) and deleted the account, then crashed before its last commit.
-  const d = core.addDeletion(sub, { former_member_ids: {} });
+  // The task as recorded from a webhook whose map names the personal org; a first run found the org (recorded on the
+  // task) and deleted the account, then crashed before its last commit. The stored "clear" is asked again in full
+  // (whose it is, a fresh read at the core), so the map's key is what still shows it to be the sub's.
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID() } });
   const repo = await import('../server/data/accountDeletions/repo.ts');
   const { withSystemScope } = await import('../server/data/db.ts');
   await withSystemScope('test', async (h) => {
     await repo.insertDeletion(h, { id: d.id, sub, deletedAt: d.deleted_at, eraseBy: d.erase_by, source: 'webhook' }, ts());
+    await repo.addMapKeys(h, d.id, [PERSONAL], null);
     await repo.addOrgIds(h, d.id, (await repo.personalOrgsOf(h, sub, [u.user.id])).map((o) => o.org_id));
     // What that run decided, written before it deleted anything: the sub's own, and nobody else in it.
     await repo.addOwnedOrgIds(h, d.id, [PERSONAL]);

@@ -72,6 +72,11 @@ stored, erased or confirmed, and the core's deletion stayed open.
    A retry past `erase_by` raises `core_deletion_overdue` on every attempt; from the 4th attempt
    `core_deletion_retrying`. An erasure that throws is retried the same way (status stays `open`).
 
+   **Waiting for the core is not a failed attempt.** A task that waits because the core does not answer an org read,
+   or says the org is still open, is looked at again after 1 to 60 minutes (as long as it has waited so far, and no
+   later than the end of the 24 hours), with `attempts` unchanged and `last_error` beginning with `waiting:`. It
+   raises one alert, `core_deletion_waiting`, when the wait begins, and never `core_deletion_retrying`.
+
 The lifecycle token may only call `GET /v1/deletions` and the confirm (`assertLifecycleRequest`); the directory token's
 write guard (only `POST /v1/orgs`) is unchanged.
 
@@ -97,7 +102,8 @@ personal" without (a). What happens otherwise:
 | the core says the org is of kind `team` | stays, logged | confirmed as normal |
 | nothing names an owner (no key, no mirror owner, no `personal_org_id`, no other creator), or the evidence conflicts (a key, but the mirror names another owner or the event another personal org) | stays: `kept:unknown:<org>` | accounts erased, **not confirmed**, alerted |
 | the core answers 404 for the org | stays: `kept:unknown:<org>` (404 never means closed) | the same |
-| the core does not answer (network, timeout, 5xx, 401, 403), or says the org is not closed | nothing is deleted yet, no account either | the whole task waits and is retried with the normal backoff, for 24 hours from when it was recorded (`received_at`); after that `kept:unknown:<org>` as above |
+| the core's answer names no kind, or one we do not know (anything but `personal` and `team`) | stays: `kept:unknown:<org>` (a missing kind is never read as `team`) | the same |
+| the core does not answer (network, timeout, 5xx, 401, 403), or says the org is not closed | nothing is deleted yet, no account either | the whole task waits (not counted as failed attempts, see step 4) for 24 hours from when it was recorded (`received_at`); after that `kept:unknown:<org>` as above |
 | (a), (b), (c) hold but (d) does not | stays: `kept:shared:<org>`, mapping marked `personal_erased` | accounts erased, **not confirmed**, alerted |
 | all four hold | deleted with its content, counted in the confirm | confirmed |
 
@@ -125,6 +131,20 @@ again for each clear target and turns a hit into `kept:shared`, because someone 
 and have left in between. Inside the deleting transaction only members and shares are looked at again (the full
 question reads tables of the whole instance and would hold the transaction open); a hit there rolls the transaction
 back, records `kept:shared` and decides everything again (at most three times per run).
+
+**(a) to (c) and time.** The same holds for the core's answer. "Fresh" means read in the attempt that deletes: in
+every attempt each org that is not already kept, a stored `clear:<org>` included, goes through (a) again and is read
+again at the core, and the answer is taken as for a new org (open or no answer: the task waits; 404, no kind, or
+conflicting ownership: `kept:unknown`; `team`: stays). A stored `clear:` that no longer holds is removed. The stored
+entry only remembers that (d) was asked before an account was deleted; no attempt deletes an org's workspace without
+its own "personal and closed" read. If the reads of one attempt took longer than 30 seconds together (one org
+answered slowly), all of them are made once more before anything is deleted; slow a second time, the attempt fails
+with nothing deleted and is retried.
+
+Known limits, accepted: a kept task whose deletion the core has cancelled or closed meanwhile keeps its daily alert
+until an operator decides on the kept workspace (no code for this now). Work whose author column is empty (the
+author's account was deleted) counts as someone else's where the column is emptied by an account's
+deletion: that only keeps more.
 
 - While none of the sub's accounts is deleted, work that names the stand-in or an account that no longer exists
   counts as someone else's: it cannot be shown to be the sub's.
