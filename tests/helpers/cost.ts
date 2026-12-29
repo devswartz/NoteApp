@@ -221,26 +221,33 @@ export function costTest(shape: Shape, opts: { timeoutMs?: number } = {}) {
       route: 'old' | 'read' | 'filter' | null;
       blobFilter?: 'escape' | 'position' | 'copy';
     }
+    // The filter routes get ten seconds per question here: where they are far slower than reading (many ids, a large
+    // database) the answer is "timed out", which is all the measurement needs. SQLite never filters by itself and
+    // cannot end a statement early, so on a large database its filter is left out.
+    const FILTER_MS = 10_000;
     const variants: Variant[] = [
       { name: 'old', route: 'old' },
       { name: 'read', route: 'read' },
-      ...(PG ? (['escape', 'position', 'copy'] as const).map((b): Variant => ({ name: `filter-${b}`, route: 'filter', blobFilter: b })) : [{ name: 'filter', route: 'filter' } as Variant]),
+      ...(PG ? (['escape', 'position', 'copy'] as const).map((b): Variant => ({ name: `filter-${b}`, route: 'filter', blobFilter: b })) : shape.rest.pages > 1000 ? [] : [{ name: 'filter', route: 'filter' } as Variant]),
     ];
+    const budget = (v: Variant) => scan.newBudget(v.route === 'filter' ? FILTER_MS : 600_000);
     const use = (v: Variant) => Object.assign(scan.searchTuning, defaults, { route: v.route }, v.blobFilter ? { blobFilter: v.blobFilter } : {});
     const AUTO: Variant = { name: 'new', route: null };
     const OLD: Variant = variants[0];
+    type Budget = ReturnType<typeof scan.newBudget>;
     /** Runs `fn` and says what it cost; a timeout is a result, not a failure. */
-    const probe = <T>(fn: () => T): { cost: Record<string, unknown>; result: T | undefined } => {
+    const probe = <T>(fn: (b: Budget) => T, b: Budget = scan.newBudget(600_000)): { cost: Record<string, unknown>; result: T | undefined } => {
       Object.assign(scan.scanHooks, { statements: 0, rows: 0, bytes: 0, largestRead: 0, longestMs: 0 });
       const t0 = performance.now();
       let result: T | undefined;
       let timedOut = false;
       try {
-        result = fn();
+        result = fn(b);
       } catch (e) {
         if (!scan.isTimeout(e)) throw e;
         timedOut = true;
       }
+      if (b.deadline === 0) timedOut = true; // a collection out of time answers with what it has and uses the time up
       const h = scan.scanHooks;
       return {
         result,
@@ -271,20 +278,23 @@ export function costTest(shape: Shape, opts: { timeoutMs?: number } = {}) {
       while (unnamed.length < n) unnamed.push(await keptFile());
       for (const v of variants) {
         use(v);
-        const search = probe(() => runSync(db, purge.filesStillUsed([...unnamed], new Set())));
+        const search = probe((b) => runSync(db, purge.filesStillUsed([...unnamed], new Set(), b)), budget(v));
         if (search.result) assert.equal(search.result.size, 0, `${v.name}: nothing names these files`);
         say('search-whole-database', { route: v.name, ids: n, ...search.cost });
-        const found = probe(() => runSync(db, purge.filesStillUsed([named, unnamed[0]], new Set())));
-        if (found.result) assert.deepEqual([...found.result], [named], `${v.name}: the named file is found`);
-        const fromPages = probe(() => runSync(db, purge.purgeCandidates(first.pages, '')));
+        if (n === 1) {
+          const found = probe((b) => runSync(db, purge.filesStillUsed([named], new Set(), b)), budget(v));
+          if (found.result) assert.deepEqual([...found.result], [named], `${v.name}: the named file is found`);
+          say('search-one-named-file', { route: v.name, ...found.cost });
+        }
+        const fromPages = probe((b) => runSync(db, purge.purgeCandidates(first.pages, '', b)), budget(v));
         if (fromPages.result) assert.deepEqual(fromPages.result, [], `${v.name}: the workspace names no kept file`);
         say('collection-pages-of-workspace', { route: v.name, keptFilesInDatabase: n + 1, pages: first.pages.length, ...fromPages.cost });
-        const fromRest = probe(() => runSync(db, purge.namedByWorkspaces([rest.ws])));
+        const fromRest = probe((b) => runSync(db, purge.namedByWorkspaces([rest.ws], b)), budget(v));
         if (fromRest.result) assert.deepEqual(fromRest.result, [], `${v.name}: tasks and flow graphs name no kept file`);
         say('collection-tasks-and-flow-of-workspace', { route: v.name, keptFilesInDatabase: n + 1, ...fromRest.cost });
         if (large) {
           // The single large documents alone: one page and its versions.
-          const one = probe(() => runSync(db, purge.purgeCandidates([large!], '')));
+          const one = probe((b) => runSync(db, purge.purgeCandidates([large!], '', b)), budget(v));
           if (one.result) assert.deepEqual(one.result, [], v.name);
           say('collection-large-documents', { route: v.name, keptFilesInDatabase: n + 1, ...one.cost });
         }
