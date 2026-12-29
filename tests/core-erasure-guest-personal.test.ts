@@ -483,3 +483,67 @@ test('the task keeps what it owned apart from the org ids to look at', async () 
   });
   db.prepare('DELETE FROM core_account_deletions WHERE deletion_id = ?').run(id);
 });
+
+// ── Notivelo switched off for an org that is alive (membership.removed with reason app_disabled) ──
+
+/** The core disables the app in the org: every member ends with reason app_disabled, the org answers 404. No org.closed. */
+async function appDisabled(org: string, subs: string[]) {
+  core.directory.uninstall(org);
+  for (const sub of subs) await hook(core.webhookEvent({ type: 'membership.removed', subject: sub, org, data: { membership_version: 2, reason: 'app_disabled' } }));
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', org), 0, 'nobody is in the workspace while the app is off');
+  assert.notEqual((db.prepare('SELECT org_status FROM org_workspaces WHERE org_id = ?').get(org) as { org_status: string | null }).org_status, 'closed');
+}
+
+test('app disabled for a personal org (not closed): the events delete nothing, and the erasure of someone who was in it leaves the owner\'s workspace', async () => {
+  const p = await personalOrg('App off personal');
+  const g = await guestIn(p, 'App off personal: guest');
+  const own = await ownOrgFor(g);
+  await appDisabled(p.org, [p.sub, g.sub]);
+  intact(p, 'app disabled');
+  const { body } = await accountDeleted(g.sub, [p.org, own]);
+  assert.equal(body.counts?.workspaces_deleted, 1, `only the erased account's own workspace: ${JSON.stringify(body.counts)}`);
+  intact(p, 'someone else erased while the app is off');
+  assert.equal(mappedBy(p.org), 'personal_new', 'no mark');
+  const { runClosedOrgRetention } = await import('../server/identity/orgRetention.ts');
+  assert.deepEqual(await runClosedOrgRetention(Date.now() + 400 * 86_400_000), []);
+  intact(p, 'after the retention job');
+});
+
+test('app disabled for a team org: the events delete nothing, and the erasure of its members, the owner last, leaves the workspace', async () => {
+  const o = await locally(() => app.signUp('App off team owner'));
+  const m = await locally(() => app.signUp('App off team member'));
+  const subs = { o: crypto.randomUUID(), m: crypto.randomUUID() };
+  db.prepare('UPDATE users SET external_sub = ? WHERE id = ?').run(subs.o, o.user.id);
+  db.prepare('UPDATE users SET external_sub = ? WHERE id = ?').run(subs.m, m.user.id);
+  const org = await locally(async () => (await app.call('POST', '/workspaces', o.token, { name: 'App off team' })).data.id as string);
+  assert.ok(org, 'team workspace made');
+  const page = await locally(async () => {
+    const nb = (await app.call('POST', `/workspaces/${org}/notebooks`, o.token, { name: 'Team', visibility: 'shared' })).data.id as string;
+    const sec = (await app.call('POST', `/notebooks/${nb}/sections`, o.token, { name: 'Sec' })).data.id as string;
+    return (await app.call('POST', `/sections/${sec}/pages`, o.token, { title: 'team page' })).data.id as string;
+  });
+  assert.ok(page, 'page made');
+  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(org, m.user.id, ts());
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_version, org_status, mapped_by) VALUES (?, ?, 'App off team', ?, 'team', 1, 'active', 'kept')").run(org, org, ts());
+  made.push(org);
+  for (const [sub, role] of [[subs.o, 'owner'], [subs.m, 'member']] as const) {
+    db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, 'team', 'x', 'active', ?, '[]', 1, ?)").run(sub, org, role, ts());
+    core.directory.setMember(org, sub, { org_role: role });
+  }
+  core.directory.upsertOrg({ id: org, name: 'App off team', kind: 'team' });
+  await appDisabled(org, [subs.m, subs.o]);
+  const there = (why: string) => {
+    assert.ok(exists(org), `${why}: the team workspace is there`);
+    assert.equal(n('SELECT COUNT(*) AS n FROM pages WHERE id = ?', page), 1, `${why}: with its page`);
+    assert.equal(n('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?', org), 1, `${why}: and its mapping`);
+  };
+  there('app disabled');
+  await accountDeleted(subs.m, [org]);
+  there('a member erased');
+  await accountDeleted(subs.o, [org]);
+  there('the owner erased');
+  assert.ok(!userThere(o.user.id) && !userThere(m.user.id));
+  const { runClosedOrgRetention } = await import('../server/identity/orgRetention.ts');
+  assert.deepEqual(await runClosedOrgRetention(Date.now() + 400 * 86_400_000), []);
+  there('after the retention job');
+});

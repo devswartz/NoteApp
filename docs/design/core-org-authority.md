@@ -510,6 +510,10 @@ Run on the Notivelo host / in the app container (`docker exec` into it; the CLIs
     is current (it is what core mode served), local writes resume at once, the sign-in stops asking for the core
     resource. Pending invitations made during core mode live at the core: list them (`GET /v1/orgs/{org}/invitations`)
     and re-create them locally or tell their inviters. `restore-snapshot --yes` only if the cache itself is wrong.
+    In `local` mode the sign-in sync and the hourly sweep rewrite a person's mirror rows from what the core lists, so
+    **ended mirror rows are gone after running in `local`** (`shadow` and `core` only end rows). An account erasure
+    then no longer sees from the mirror who owned a personal org that was closed: see
+    [core-account-erasure.md](core-account-erasure.md), "Personal orgs that are someone else's".
     Local tables (`workspace_members_pre_core`, `workspace_invites`) are kept for 7 days after the flip at least; **N4**
     (drop them, `via_org`, `core_membership_syncs`, the local write paths) at cutover + 30 days with no rollback.
 
