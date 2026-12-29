@@ -34,7 +34,8 @@ stored, erased or confirmed, and the core's deletion stayed open.
      with the normal account deletion (`deleteAccount`), with `coreErasure`: no "ask the core first" block (the account
      is already gone at the core), and workspaces mapped to a core org are never handed over locally. Contract §5.3:
      only the account's **personal org** (`org_workspaces.kind = 'personal'`) is deleted with its content, when nobody
-     else is in it; a **team org's** workspace always stays (the account's membership goes), even when the account was
+     else is in it (and not one shown to be someone else's: "Personal orgs that are someone else's" below); a **team
+     org's** workspace always stays (the account's membership goes), even when the account was
      its only member: the core closes such an org and `org.closed` starts Notivelo's 30-day retention clock. Content
      the account wrote in workspaces that stay is attributed to the "Deleted user" stand-in (as for any deletion);
    - the personal org's workspace **also when the account no longer has a membership in it** (see "Personal orgs
@@ -90,7 +91,7 @@ said `erased`. Now the erasure looks for the sub's personal orgs (`kind = 'perso
 The org ids found are added to the task's `org_ids` (committed) **before** anything is erased: the account deletion
 re-points `created_by` to the stand-in, so a run that crashes after deleting the account still finds the workspace on
 the next attempt. In the transaction that marks the task erased, every such personal workspace still there with no
-other account in it is deleted (files' rows, search index, activity, then the workspace with everything in it; file
+other account in it, and not shown to be someone else's (next section), is deleted (files' rows, search index, activity, then the workspace with everything in it; file
 bytes by the storage sweep) and its notebooks, pages, tasks and files are added to the confirm's counts. Either event
 order gives the same result: when `account.deleted` comes first the account deletion removes the workspace and the
 late `org.closed` finds nothing mapped (a no-op). `org_ids` is cleared with the sub when the task is confirmed or
@@ -99,12 +100,55 @@ closed.
 A personal workspace **of the erased owner** that stays because another account is in it is marked in that same
 transaction: `org_workspaces.mapped_by = 'personal_erased'`. "Of the owner": the mirror names the sub as owner of the
 org, or one of the sub's accounts created a workspace Notivelo made for the org; a personal org the sub was only a
-member of is not marked. The mark holds no id of the erased person, sits on the mapping row (which the confirm and
+member of is not marked, and neither is one taken out of the erasure as someone else's (next section). The mark holds no id of the erased person, sits on the mapping row (which the confirm and
 `purgeSub` do not touch), and is rolled back with the erasure when the transaction fails. It is what the closed-org
 retention reads later as proof that the owner's account was deleted, so that what the erased person left in a shared
 personal workspace still goes 30 days after the org closed ([core-org-authority.md](core-org-authority.md) "Closed
 orgs", step 3). A deletion made only in Notivelo (no `account.deleted` task) never writes it, and erasures finished
 before the mark existed left none: those workspaces are kept by the retention and reported.
+
+## Personal orgs that are someone else's
+
+The search above finds every personal org the account had to do with, also one it was a member or guest of. Normally
+that does no harm: the owner is in the workspace, so it is "someone else still uses it" and stays. But when the core
+closes a personal org and ends its owner's membership although the owner's account exists, the owner is no longer in
+the workspace, and the erasure of the last guest then deleted the owner's content.
+
+So, before anything is erased, the personal orgs that stored rows show to be **someone else's** are taken out
+(`personalOrgsOfOthers`):
+
+1. the membership mirror names **another sub** as owner of the org. `membership.removed` ends a mirror row and keeps
+   its role, so the owner is still named after the core ended the membership; the role is compared in any letter
+   case; or
+2. the mirror does not name the erased sub as owner, and the workspace was **created by another account that still
+   exists** (not one of the sub's, not the "Deleted user" stand-in). Where the mirror names the erased sub as the
+   owner and nobody else, the core's statement wins over who created the workspace.
+
+For an org taken out, the erasure does what it does for a team org: the account, its membership, its mirror rows and
+its own data go; the workspace, its mapping, the other subs' mirror rows and the org's caches stay, whoever is left
+in the workspace. No `personal_erased` mark is written (the mark says "the owner was erased"). A warning is logged
+with the deletion id and the org id. The closed-org retention decides about the workspace later, on its own evidence
+([core-org-authority.md](core-org-authority.md) "Closed orgs").
+
+Everything else is erased as before, **also a personal org nothing names an owner for**: it may be the account's own
+(a server that never mirrored the membership, a workspace whose creator is no longer recorded), and an erasure must
+not answer `erased` while the person's own workspace stays. Not used as a sign either way: a mirror row of the
+erased sub with another role (a `membership.removed` for a membership never mirrored is stored as an ended `guest`
+row whatever the role was), and the keys of `former_member_ids` (they say the account had a membership, not which
+role).
+
+Both signs are read from rows that the erasure of the sub's own accounts does not change, so a resumed run takes out
+the same orgs.
+
+**What this does not cover.** A live owner's workspace is still deleted by the erasure of its last guest when
+**both** signs are missing: no mirror row names the owner as owner, and the workspace does not name a living creator
+other than the erased account. The owner's mirror row is missing when this server never read the membership before
+the core ended it (then `membership.removed` stores the `guest` stand-in), or when the server ran with
+`workspace authority = local` afterwards (that mode's sync replaces all of a sub's rows with the memberships the core
+lists, which drops ended rows; shadow and core mode only end rows, and nothing sweeps ended rows away). The creator
+is missing when the workspace was made by someone else whose account is gone, or by the guest. For a workspace
+Notivelo made for the org (`personal_new`) the owner is the creator, so the second sign holds as long as the owner's
+account exists here.
 
 ## What is kept
 

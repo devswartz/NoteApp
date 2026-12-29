@@ -187,6 +187,35 @@ export const personalOrgsOwnedBy = async (exec: Db, sub: string, userIds: string
 };
 
 /**
+ * The personal orgs among `orgIds` that stored rows show to be SOMEONE ELSE'S. personalOrgsOf finds every personal org
+ * the sub had to do with, also one it was a member or guest of; these are taken out of the erasure, so that an org the
+ * core closed although its owner still exists does not lose the owner's workspace when its last guest is erased.
+ *   1. The mirror names another sub as owner. An ended membership keeps its role, so this holds after the core's
+ *      membership.removed for the owner too; the role is compared in any letter case.
+ *   2. The mirror does not name the sub as owner, and the workspace was created by an account that still exists and
+ *      is not one of the sub's. (Where the mirror does name the sub as the owner, the core's statement wins over who
+ *      created the workspace.)
+ * Everything else stays in the erasure, also an org nothing names an owner for: it may be the sub's own, and an
+ * erasure must not answer "erased" while the person's workspace stays. The sub's accounts are read from the users
+ * table, not passed in: a resumed run, after some of them are gone, gives the same answer (their workspaces then name
+ * the "Deleted user" stand-in as creator, which is nobody else's account either).
+ */
+export const personalOrgsOfOthers = async (exec: Db, sub: string, orgIds: string[]) => {
+  if (!orgIds.length) return [];
+  return column<string>(
+    exec,
+    `SELECT o.org_id FROM org_workspaces o JOIN workspaces w ON w.id = o.workspace_id
+     WHERE o.kind = 'personal' AND o.org_id IN (${orgIds.map(() => '?').join(',')}) AND (
+       EXISTS (SELECT 1 FROM core_memberships m WHERE m.org_id = o.org_id AND m.sub <> ? AND lower(m.org_role) = 'owner')
+       OR (NOT EXISTS (SELECT 1 FROM core_memberships m WHERE m.org_id = o.org_id AND m.sub = ? AND lower(m.org_role) = 'owner')
+         AND EXISTS (SELECT 1 FROM users x WHERE x.id = w.created_by AND x.id <> 'deleted-user' AND x.id <> ?
+                       AND (x.external_sub IS NULL OR x.external_sub <> ?)))
+     ) ORDER BY o.org_id`,
+    [...orgIds, sub, sub, sub, sub],
+  );
+};
+
+/**
  * The account.deleted erasure, in its transaction, after the owner's own workspaces are gone: a personal org of the
  * erased owner whose workspace stays (someone else is in it) is marked. The mark names nobody, is on the mapping row
  * (which no later step of the task touches) and is what personalOwnerDeleted reads once the task has forgotten its sub.

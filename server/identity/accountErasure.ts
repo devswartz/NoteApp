@@ -24,6 +24,10 @@
 // no membership left and the org is closed). It is found by the event's former_member_ids keys, the membership
 // mirror, the account's memberships and the workspaces the account created; the org ids found are recorded on the task
 // before anything is erased, so a resumed run finds them again. Team-org workspaces are never erased here.
+// A personal org found this way that stored rows show to be someone else's is taken out (repo personalOrgsOfOthers: the
+// mirror names another sub as owner, or another account that still exists created the workspace): the account may have
+// been a guest in it, and an org the core closed although its owner still exists must not lose the owner's workspace
+// because its last guest was erased. One nothing names an owner for is erased as before.
 //
 // CORE_ACCOUNT_ERASURE=off holds every task open (received and polled tasks are still recorded) until it is unset.
 import { now } from '../db.ts';
@@ -181,12 +185,20 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
     const known = await repo.addOrgIds(db, r.deletion_id, found.map((o) => o.org_id));
     // Personal orgs whose workspace is the account's alone: the workspace, its org caches and inbox rows go. A personal
     // org someone else still uses (should not happen) stays with its caches; only the sub's own rows go.
+    // Not one that is shown to be someone else's (the sub was a member or guest there): that workspace, its caches and
+    // the other subs' mirror rows stay, whoever is left in it, and only the sub's own rows go, as for a team org.
+    const others = await repo.personalOrgsOfOthers(db, sub, known);
     const orgs: string[] = [];
-    for (const o of await repo.personalOrgsOf(db, sub, userIds, known)) if (!(await repo.otherMemberIn(db, o.workspace_id, userIds))) orgs.push(o.org_id);
+    for (const o of await repo.personalOrgsOf(db, sub, userIds, known)) {
+      if (await repo.otherMemberIn(db, o.workspace_id, userIds)) continue;
+      if (others.includes(o.org_id)) log.warn('core account erasure: personal workspace of another owner kept', { deletionId: r.deletion_id, orgId: o.org_id });
+      else orgs.push(o.org_id);
+    }
     // The personal orgs the sub owns (not those it is a guest in). One whose workspace stays because someone else is
     // in it is marked in finish(): the closed-org retention job needs that as its proof once this task has forgotten
     // the sub (data/accountDeletions/repo.ts personalOwnerDeleted).
-    const owned = await repo.personalOrgsOwnedBy(db, sub, userIds, known);
+    // Never one taken out above: the mark says "the owner was erased", and that workspace's owner was not.
+    const owned = (await repo.personalOrgsOwnedBy(db, sub, userIds, known)).filter((o) => !others.includes(o));
     const counts: Record<(typeof COUNT_KEYS)[number], number> = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])) as never;
     let gonePages: string[] = [];
     const finish = async (tx: typeof db) => {

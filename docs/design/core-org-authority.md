@@ -346,7 +346,9 @@ delete route (rows cascade; uploads and template files removed) and records a te
 
    Such content is kept and reported (below); a person decides. The mark is a value of an existing column
    (`mapped_by` is plain text without a constraint, written only when a row is inserted, and read only here), so no
-   migration came with it. The erasure on `account.deleted` itself does not wait for any of this.
+   migration came with it. The erasure on `account.deleted` itself does not wait for any of this. It leaves
+   a personal workspace that is shown to be someone else's to this job: the erasure of a member or guest does not
+   delete it ([core-account-erasure.md](core-account-erasure.md) "Personal orgs that are someone else's").
 4. The deleting transaction first claims the row: still `closed`, the same `closed_at`, still due (and, for a
    personal org, the evidence again: evidence that went away since step 3 means nothing is deleted). An org
    reopened, or closed anew, since step 2 is left alone. No transaction is open during the read at the core.
