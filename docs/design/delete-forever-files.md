@@ -1,0 +1,302 @@
+# "Delete forever" also removes the page's files
+
+Status: design for the change in this branch. Owner: server (Trash, file storage).
+Code: `server/data/files/purge.ts`, `server/data/trash/core.ts`, `server/storage/files.ts` (sweep).
+Tests: `tests/delete-forever-files.test.ts`.
+
+Before this change a page that was deleted forever left its uploaded files behind: the `files` rows stayed (made
+private to the uploader) and so did the stored objects. Decision (Devon): **"Delete forever" also removes the page's
+files, unless a file is used anywhere else, and only for new deletions.** Nothing here cleans up files orphaned
+earlier.
+
+The rule everywhere below: **wrongly keeping a file is fine, wrongly deleting one is not.** Whenever the code cannot
+tell, it keeps the file.
+
+## 1. Where a file can be referenced
+
+A file is always referenced by its id: 32 hex characters, in the path `/uploads/<id><ext>` (`shared/fileLinks.ts`).
+Documents store the unsigned path. There is no separate "attachment id": the id inside the URL is the only handle, and
+a page copy, a pasted image or a moved task reuses the same id (only templates copy the file to a new id). So a
+reference is "the 32 characters of the id appear in some stored content".
+
+| # | Place | Stored in | Form | Checked by |
+|---|---|---|---|---|
+| 1 | Another page's content (paste, duplicated page, moved task line, any workspace) | `pages.ydoc` | Yjs update (binary); the URL is an attribute value, stored as contiguous UTF-8 | byte search |
+| 2 | Another page's plain text (a URL typed or pasted as text), title, icon | `pages.text`, `pages.title`, `pages.icon` | text | text search |
+| 3 | A page in the Trash (not part of this deletion) | same rows as 1 and 2 (trashed pages are ordinary rows) | same | same |
+| 4 | Saved versions / history of another page | `page_versions.ydoc`, `page_versions.title` | Yjs update, text | byte / text search |
+| 5 | A page that is open and has edits not saved yet (a paste seconds ago), or whose save failed | memory only: the collab room (`server/collab.ts`): its document, its plain text, an update it still holds | Yjs document | byte search of the room's state (`liveDocStates`) |
+| 6 | Tasks: title, description, the notes of a task without a line on a page, the line kept for a trashed task, recurrence | `tasks.title`, `tasks.description`, `tasks.notes` (ProseMirror JSON), `tasks.trash_anchor`, `tasks.recurrence` | text / JSON | text search |
+| 7 | Task notes written under a task's line on a page | the page's document (place 1) | Yjs update | byte search |
+| 8 | Templates | `templates.content`, `templates.tasks` (JSON), `templates.name`, `templates.icon` | JSON / text. A template normally points at its own copies (`files.template_id`), which are never candidates | text search |
+| 9 | Comments | `comments.body`, `comment_threads.quote` | text | text search |
+| 10 | Shared pages (public link, page shares, invites) | no content of their own: they show the page (places 1 and 4) | – | covered by 1 and 4 |
+| 11 | Notifications and activity | `notifications.title/body/link/data`, `activity.summary` | text / JSON | text search |
+| 12 | Flow graphs | `flow_nodes.name/description/metadata/links`, `flow_edges.label/description/metadata`, `flow_graphs.name/description`, `flow_groups.name/description`, `flow_layout.style`, `flow_revisions.summary/client_name` | text / JSON | text search |
+| 13 | Flow history | `flow_revisions.snapshot` | gzipped JSON | unpacked and searched in the server |
+| 14 | Webhook payloads waiting for delivery, Core events, webhook descriptions | `webhook_deliveries.payload`, `core_webhook_events.payload`, `webhook_subscriptions.description/url` | JSON / text | text search |
+| 15 | Other free text: saved task views, access requests, names of workspaces, notebooks, sections, tags, teams, people | `saved_task_views.name/query`, `access_requests.message`, `*.name`, `workspaces.icon` | text | text search |
+| 16 | "What I have seen" markers | `page_seen.marker` | binary | byte search |
+| 17 | The `files` row itself: attached to a page that stays, or a template's copy | `files.page_id`, `files.template_id` | foreign key | such a file is never a candidate |
+
+All of these are searched **in every workspace**, with no access filter: a file pasted into a page of another
+workspace, by another person, is kept.
+
+The list lives in code as `REFERENCE_COLUMNS`. Columns that are not searched are in `REFERENCE_SKIP` with a reason
+(the files tables themselves, the search index, which is a copy of searched text, sign-in and token tables, enums,
+colours), or are skipped by name alone: `id`, `*_id`, `*_at`, `*_hash`, `*_enc`. A test ("every text and binary column
+of the schema is either searched or listed as skipped") reads the schema and fails when a text or binary column is in
+neither list, so a new column forces a decision. When unsure, the column is searched.
+
+A match is any window of 32 hex characters, also inside a longer run of hex, so an id that sits next to other hex
+still counts.
+
+Not checkable from this server, so not protected (see §8): content outside this database (the Docs, Sheets and Slides
+apps, other sites, a browser's clipboard, an offline device that has not synced yet).
+
+## 2. Which files a deletion may remove (candidates)
+
+Two groups, read before anything is deleted (`purgeCandidates`):
+
+- **(a)** files attached to a deleted page (`files.page_id` is one of the pages);
+- **(b)** files with no page (`page_id IS NULL`) that carry the mark **`files.detached_at`** and whose id appears in
+  the content that goes with the deleted pages (documents, text, saved versions, comments, the tasks deleted with
+  them).
+
+The mark (migration 048, a nullable column; nothing is deleted or rewritten by the migration) is set by this code
+only: when a deletion under this rule looked at a file and kept it (because something else used it, or because the
+search failed), the file gets `detached_at`. So the mark means "this file was attached to a page that was deleted
+forever after this feature went live". Group (b) is what lets a shared file go with its **last** page: the first
+deletion keeps and marks it, the second finds it through the content.
+
+Whose files can go through (b): only a file that was once attached to a page that has since been deleted forever under
+this rule. Its uploader may be anybody, and the page that names it now may be in another workspace: that page is the
+last place that uses it, which is the approved rule.
+
+Never candidates, whatever links to them:
+
+- a file attached to a page that stays;
+- a page-less file **without** the mark. That covers every file orphaned by a deletion before this feature (their
+  rows have `page_id NULL` and no mark, and nothing sets the mark for them), files uploaded without a page (workspace
+  icons and the like, `/api/uploads`), and files whose page went while the kill switch was off or through the daily
+  job with its setting off. **So "new deletions only" holds:** a file orphaned by an old deletion cannot be removed
+  merely because its link is in a page deleted now. Tested ("files without a page are never removed because their link
+  is in a deleted page");
+- a template's copy (`template_id`);
+- a pre-042 file whose bytes are on the server's disk and not in the object store (`sha256 IS NULL`).
+
+## 3. The deletion
+
+"Delete forever" (`purgeItem`), in this order. Steps 0 to 2 are the purge transaction; step 3 runs after it has
+committed, in a transaction of its own, so the search (up to its time limit) never runs while an entry's row locks are
+held:
+
+0. claim the Trash entry (a no-op `UPDATE ... WHERE id = ? AND trash_id = id AND deleted_at IS NOT NULL`, the first
+   statement of the transaction; a section or notebook purge then locks its sections, then their pages, before it
+   touches a task or a file, so every purge locks top-down and two purges of nested entries cannot deadlock). An entry that was restored
+   meanwhile is not claimed: nothing of it is changed, **no candidate is collected and no file is looked at**;
+   "Delete forever" answers 404, "Empty Trash" and the daily job skip it. A restore claims the same way, so a restore
+   and a purge of one entry never both go on;
+1. (before) collect the candidates, from the pages read after the claim and the locks;
+2. the steps that existed: tasks, search index, `UPDATE files SET workspace_id = NULL`, delete the page / section /
+   notebook. The cascades remove the deleted pages' own versions, comments and shares, and set `files.page_id` to
+   NULL, so what is left in the database is exactly "everything else";
+3. `deleteUnreferenced`, after the purge transaction, in its own:
+   1. keep only candidates that are still page-less (nothing attached them elsewhere meanwhile);
+   2. read the **open rooms first** (all except the deleted pages' own), **then the database**, then the open rooms
+      **a second time** (§4, §5);
+   3. `DELETE FROM files` for the candidates nobody references (`... AND page_id IS NULL`);
+4. mark what was kept (`detached_at`).
+
+"Empty Trash" and the daily job delete entry by entry as before (each entry its own transaction), collect the
+candidates of each entry, and run step 3 **once at the end** for all of them: one search, however many entries.
+
+The decision and the row deletion are one transaction (step 3's own, not the one that deleted the pages: a crash
+between the two leaves the files stored, page-less and private to the uploader, exactly as with the kill switch off;
+nothing is lost, and no later deletion removes them). Deleting a `files` row lowers `file_blobs.refs` through the
+existing trigger **in the same transaction**. The object is only removed by the storage sweep, after commit
+(`sweepSoon` right away, then hourly and at start-up), and only for blobs with `refs <= 0`: another `files` row with
+the same content (an identical upload, a template's copy) keeps the object. So:
+
+- the transaction rolls back → nothing changed, row and object stay;
+- crash after commit, before the object is removed → the `file_blobs` row with `refs = 0` is the durable record; the
+  sweep at start-up removes the object;
+- object removal fails → the `file_blobs` row stays, a warning is logged, the next sweep retries (tested with a store
+  that refuses deletes).
+
+No `files` record is left for a removed file, so the backup job, which keeps what the database names, stops keeping
+it. The uploader's storage usage (`file_usage`) drops with the row, through the existing trigger. A file uploaded less
+than an hour ago is pinned (existing rule): its object goes at the first sweep after the pin.
+
+Removal is from live storage, not from backups. A file deleted from the bucket stays restorable from backups for
+about 132 days when the backup job runs every night, and longer after failed nights or a hold. Nothing here, in the
+app or in its texts, may promise immediate removal from backups.
+
+### The sweep: check, object, row
+
+The sweep used to delete the `file_blobs` row first and the object second, putting the row back on failure: a crash
+in between lost track of the object. Now, per blob, **inside the per-hash lock**:
+
+1. **claim**: `UPDATE file_blobs SET pinned_until = NULL WHERE sha256 = ? AND refs <= 0 AND (pinned_until IS NULL OR
+   pinned_until < now)`. No row changed → skip. This is the re-check of refs and pin right before the object goes;
+2. delete the object (idempotent). Failure → warning, the row stays, retried by the next sweep;
+3. `DELETE FROM file_blobs` with the same condition. If it deletes nothing, a reference appeared in between: logged as
+   an error (`storage: blob in use after its object was deleted`). The writers below show why that cannot happen
+   through the lock.
+
+A crash between 2 and 3 repeats a harmless delete at the next start (tested through a hook that stops the sweep
+there).
+
+Every path that inserts or updates a `files` row with a `sha256`, and what happens if it runs during a sweep:
+
+| Writer | Lock | During a sweep of the same content |
+|---|---|---|
+| Upload (`server/data/files/core.ts`), import (`server/data/export/repo.ts`), OneNote import (`server/data/onenote/repo.ts`): all through `storeBlob` | per-hash lock; pins the blob for 1 h, then `head()` and, if missing, `put()` | Waits for the sweep, then finds the object missing and stores it again; or runs first, and its pin makes the sweep's claim fail. A crash between pin and put leaves a pinned blob with `refs 0` and no object: no `files` row names it, the sweep later deletes nothing and drops the row. Harmless (confirmed). Tested: "the same content uploaded again while its object is being removed is not lost" |
+| Staged upload promotion (`promoteStaged`) | same lock and pin | same |
+| Storage migration (`server/storage/migrate.ts`) | lock + pin, then `UPDATE files SET sha256` | same |
+| Moving a workspace (`moveWorkspace.ts`) | none | changes `workspace_id` only; `refs` does not move. No effect |
+| Demo content, BDD fixture | none | rows without `sha256`. No effect |
+| **Template copy** (`server/data/templates/core.ts`, `copyFile`): a new `files` row that reuses the source row's `sha256`, no upload | none (it runs inside a database transaction, where the in-process lock can't be held across) | **Was open:** if the source row was deleted (refs 0) and the sweep ran between the copy's read and its insert, the insert would bring `refs` back to 1 for an object that is gone. **Closed:** right before the insert the copy runs `UPDATE file_blobs SET pinned_until = pinned_until WHERE sha256 = ? AND refs > 0` and stops with a 409 if no row matched. On Postgres that statement takes the row lock, so it and the sweep's claim are serialised: either the claim sees `refs > 0` afterwards and skips, or the copy sees `refs <= 0` / no row and stops. On SQLite a transaction does not interleave with the sweep at all |
+| Workspace deletion, account erasure, org retention | – | only delete or re-own rows; they add no reference |
+
+Left as it was (not made worse by this change): a `files` insert that commits more than an hour after its `storeBlob`
+pin (a request stuck for an hour) is not protected by the pin.
+
+## 4. Order of the search, and rooms
+
+**Rooms first, database second.** A reference can move from a room to the database (a save) but never the other way
+without passing through a room. With rooms read first:
+
+- the paste is in a room when the rooms are read → seen there;
+- it was saved before that → the save committed before the database read that follows → seen there (Postgres reads
+  committed data per statement; the driver sets no other isolation level);
+- it is saved and its room closed *after* the room read → we already saw it in the room.
+
+The other order (database, then rooms) could miss it in both, which is why it was changed.
+
+**A room counts as open until its save has committed.** In `server/collab.ts` a room is dropped only after a
+successful save (`persist` → `persistNow`); a failed save keeps the room and retries after 5 s. `liveDocStates`
+returns, for every room in the map, the document, its plain text and any update the room still holds, so a closing
+room with a save in flight or failed is still read.
+
+Tests that force the order: "rooms are read before the database: a paste saved while the search runs is seen" (a hook
+between the two reads saves and closes the room there), "a paste in an open room that is saved while the search runs
+is seen", "a room whose save failed counts as open until the save has gone through" (SQLite only: the failing save is
+made with a trigger), "used on a page somebody has open, not saved yet: stays", and "the deleted page itself still
+open in a browser does not keep its files".
+
+## 5. Races and failures
+
+- **SQLite:** a transaction runs without yielding, so nothing interleaves.
+- **Postgres:** see §4 for pastes. A reference that reaches the server only after the rooms were read **and** is saved
+  after its table was read is missed: the same case as a paste right after the deletion. Not closed (§8).
+- **Restore before deletion:** a restored page is not in the Trash, so it cannot be purged; its files are untouched.
+  A restore that commits while a purge of another page runs is simply "another page".
+- **Restore during the deletion of the same entry** (Postgres, two sessions; or between the entries of "Empty Trash"
+  and the daily job): the claim (§3, step 0) decides. The side that claims first goes on; the other waits for the row,
+  finds it no longer a Trash entry and changes nothing. A restored entry's files are never candidates, with either
+  setting. Tests: `tests/trash-restore-race.test.ts`, `tests/trash-restore-race-pg.test.ts` (two real Postgres
+  sessions), and "RESTORE" in `tests/trash-expiry-files.test.ts`.
+- **A paste while the tables are read:** a link pasted into an open page after the first room read and saved after
+  that page's row was read is caught by the second room read, as long as the room is still open then. Still missed:
+  the same paste when its room also closes before the second read (§8).
+- **Two pages sharing a file**, deleted one after the other in either order: the file survives the first deletion
+  (and is marked) and goes with the second. At the same moment on Postgres: either the same result, or both
+  transactions still see the other page and the file is kept for good (an orphan: the safe side). Never half gone.
+- **A file attached elsewhere meanwhile:** the delete carries `AND page_id IS NULL`.
+- **The search cannot be completed** (a table or room that can't be read, a Flow snapshot that can't be unpacked, more
+  than `PURGE_FILES_SEARCH_MS`): the savepoint is rolled back, **every candidate is kept and marked, the page deletion
+  still succeeds**, and a warning is logged (`trash: file search failed, files kept`, with the count and
+  `reason: timeout | error`). Because they are marked, they can still go with a later deletion of a page that names
+  them. Tested for a table error, a room error, a timeout and a bad gzip.
+- **Empty Trash / daily job stopped half-way** (crash or error between the page deletions and the single file
+  decision): the pages deleted so far are gone, their files stay, unmarked: orphans, the safe side.
+
+## 6. Triggers and settings
+
+| Trigger | Files removed? |
+|---|---|
+| "Delete forever" on a page, section or notebook (`DELETE /api/trash/:kind/:id`) | yes |
+| "Empty Trash" (`DELETE /api/workspaces/:id/trash`) | yes |
+| The daily job that purges Trash after 60 days (`purgeExpired`) | only when `TRASH_EXPIRY_DELETES_FILES=1` (default off: the pages go, their files stay, as before) |
+| "Delete forever" on a task trashed on its own | no (unchanged; not part of the approval) |
+| Deleting a workspace, erasing an account, org retention | unchanged: they have their own code and do not go through the Trash purge. They do go through the same storage sweep, whose order changed (§3) |
+
+Settings (in `docs/DEPLOY_CONTRACT.md`), read at each deletion, so a restart with the new value is enough.
+
+How the two on/off settings are read, so that a value nobody planned for can never switch deletion **on**:
+
+| Value | Meaning |
+|---|---|
+| unset, or empty | the default (`PURGE_DELETES_FILES` on, `TRASH_EXPIRY_DELETES_FILES` off) |
+| `1`, `true`, `on`, `yes` | on |
+| `0`, `false`, `off`, `no` | off |
+| anything else (`disabled`, `never`, `none`, `n`, a typo) | **off**, and one warning `trash: setting not understood, treated as off` with the setting's name |
+
+Spaces around the value, upper or lower case and one pair of surrounding quotes (`"0"`, as some env files pass them on)
+do not matter. The server writes one line at start, `trash: file deletion settings`, with the values in force
+(`deleteForeverRemovesFiles`, `trashExpiryRemovesFiles`, `warnAt`, `searchMs`): check it after changing a setting.
+
+
+- `PURGE_DELETES_FILES`: kill switch. Default on. `0` restores the behaviour before this change: rows and objects
+  stay, nothing is marked.
+- `TRASH_EXPIRY_DELETES_FILES`: default off. `1` makes the daily 60-day purge remove files by the same rule: one search
+  per run, for everything that expired that day. No effect while the kill switch is `0`. Pages that expired while it
+  was off keep their files for good.
+- `PURGE_FILES_WARN`: default `20`. Every deletion that looked at files writes one line with counts only
+  (`trash: files removed`: `trigger`, `kind` or `entries`, `pages`, `candidates`, `removed`, `kept`, `searchFailed`,
+  `warnAt`); when `removed` reaches the threshold the line is a **warning** (`trash: many files removed`). No ids,
+  names or user data. An Empty Trash or one run of the daily job is one deletion. The deletion is not stopped. 20 is
+  the floor below which the backup side does not alert, so every deletion the backup could miss is at least a warning
+  here.
+  The backup job has its own stop: when 20 or more files and over 25 % of the files it knows vanish in one run, it
+  holds until a person releases it. A large Empty Trash in a small installation can trip that hold; our warning line
+  is then the explanation.
+- `PURGE_FILES_SEARCH_MS`: default `30000`. The longest one search may take before the files are kept instead.
+
+## 7. Cost and locks
+
+The search is a **single pass**: every searched table is read once, in pages by key (20 rows at a time for tables with
+whole documents, 500 for short text), and each value is scanned once for all candidates together. Cost grows with the
+size of the content, not with the number of files. It stops early when every candidate has been found in use. A
+deletion without candidate files does no search at all.
+
+Measured by the test "timing: Empty Trash with 50 files to decide, among 1,000 pages and 1,000 saved versions of
+20 KB each" (synthetic data, about 40 MB of documents):
+
+- SQLite, Work PC: the whole Empty Trash (50 entries, 50 files) about 0.19 s; search and row deletes about 0.1 s.
+- Postgres: there is no Postgres on the development machine; the same test prints its `[timing]` line in the CI job
+  `check (postgres)`. The number is in the pull request.
+
+How long locks are held:
+
+- "Delete forever", "Empty Trash" and the daily job alike: the page deletions commit first (each entry its own
+  transaction, which holds the entry's row locks for milliseconds). The search then runs in its own transaction
+  holding no row locks until the final `DELETE FROM files` statements (milliseconds). On SQLite the single writer is
+  blocked for the search.
+- One database connection is held for the length of the search; the time limit bounds it.
+
+## 8. What is not covered (risks left)
+
+Could remove a file that is still wanted:
+
+- A reference outside this database: a URL copied to another site or app, a browser clipboard, an offline device that
+  pastes or syncs later, an editor's undo of a removed picture that no saved version holds. The picture is then broken.
+- The Postgres window in §5, narrowed by the second room read: a paste that arrives after the first room read, is
+  saved after its table was read, and whose room closes before the second room read.
+- A file URL typed as plain text in an **older saved version** of another page, split over several edits: the version
+  is searched as bytes and a split id is not found. Current content is safe (`pages.text`); pictures and attachments
+  are attribute values and are never split.
+- When row-level security is switched on for Postgres, this search must run with a system scope, or it would not see
+  other workspaces. The code carries a note.
+- More than one server process on one database: the room check sees only this process's rooms. Today each environment
+  runs one process.
+
+Keeps a file nobody uses (harmless, but they stay stored; no clean-up exists):
+
+- files whose last use was a template, a task, a comment or a Flow graph that is deleted later;
+- files of a task deleted forever on its own;
+- pre-042 disk files; files of pages purged by the daily job while its setting is off, or while the kill switch is off;
+- the simultaneous case and the half-way Empty Trash in §5;
+- a search that keeps failing (a damaged Flow snapshot, a database too large for the time limit): every deletion then
+  keeps its files. The warning line is the signal.
