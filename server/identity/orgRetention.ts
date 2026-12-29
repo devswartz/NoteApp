@@ -38,7 +38,7 @@ export async function runClosedOrgRetention(at = Date.now()): Promise<string[]> 
           // (server/data/files/workspaceFiles.ts).
           const held = await holdWorkspaceFiles(tx, [d.workspace_id]);
           await wsRepo.deleteWorkspace(tx, d.workspace_id);
-          const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, held.pageIds, 'closed org')).removed];
+          const gone = [...held.templateFiles, ...(await settleHeldFiles(tx, held.files, held.pageIds, 'closed org', held.budget)).removed];
           return { members, files: [...templateFiles, ...gone.map((f) => path.join(FILES_DIR, f.id + f.ext))] };
         }),
       );

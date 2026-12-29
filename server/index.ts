@@ -13,7 +13,7 @@ import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification
 import { startReminderScheduler } from './reminders/scheduler.ts';
 import { TRASH_DAYS } from './trash.ts';
 import { purgeExpired } from './data/trash/repo.ts';
-import { decideFilesAgain } from './data/files/decide.ts';
+import { startFileDecisions } from './data/files/decide.ts';
 import { logFileDeletionSettings } from './data/files/purge.ts';
 import { withSystemScope } from './data/db.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
@@ -105,10 +105,7 @@ setInterval(() => void housekeeping(), 6 * 3600_000).unref();
 console.log(`file storage: ${fileStorage().provider} (${fileStorage().store.kind}, prefix ${fileStorage().prefix})`);
 startBlobSweeper();
 // Files whose "delete or keep" decision was lost (a failed search, or a stop right after their pages went) are
-// decided here: at start and hourly (server/data/files/purge.ts decideAgain).
-const decideFiles = () => decideFilesAgain().catch((e) => console.error('file decisions crashed', e));
-void decideFiles();
-setInterval(() => void decideFiles(), 3600_000).unref();
+// decided by a job (server/data/files/decide.ts): started below, after the server listens.
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();
@@ -123,6 +120,8 @@ const stopRetention = startClosedOrgRetention(); // core only: content of closed
 logFileDeletionSettings(); // the values in force for removing files with deleted pages, once per start
 // The bound port, not PORT: with PORT=0 (tests) the OS picks a free one and this line names it.
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${(server.address() as AddressInfo).port} (data: ${DATA_DIR}; database: ${dbDescription()})`));
+// After listen, and a little later still: the first run searches every document and must not hold up the start.
+const stopFileDecisions = startFileDecisions();
 
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
 // connections, save open documents, close sockets and the database.
@@ -147,6 +146,7 @@ async function shutdown(signal: string) {
     stopInbox();
     stopErasure();
     stopRetention();
+    stopFileDecisions();
     saved = shutdownCollab(); // false: a page couldn't be saved (logged); exit non-zero so it shows
     closeAllEvents();
     server.closeAllConnections();
