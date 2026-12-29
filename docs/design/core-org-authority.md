@@ -392,7 +392,9 @@ orgs by hand, without a schema change.
   protects too much.
 - *Side effect to know:* a held org can still be erased by `account.deleted` (the hold does not stop that). Its
   mapping row goes with the workspace, so its id, still in the list, then matches no org and **holds everything**
-  until it is taken out of the list. The error line and the status page say which id.
+  until it is taken out of the list. The error line and the status page say which id. So **after an erasure, check
+  the hold list**: when an `account.deleted` was carried out (log line `core account erased`), look at
+  `closedOrgRetention.hold.unknownIds` in `GET /admin/workspace-authority` and take out any id listed there.
 - *Remove:* take the id out of the variable (or unset it) and restart.
 - *After removal when the 30 days have already passed:* the hold does not move the clock. The next hourly run
   treats the org like any other due org: it is read again at the core and deleted if the answer is `closed` (and,
