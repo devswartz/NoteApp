@@ -230,6 +230,23 @@ test('a package that finishes loading after the modules were ended is disposed a
 });
 
 // From here on the page leaves: freshPage.ts is one copy for the whole file.
+test('a module that says "unstored" for good (Slides: a kept deck that was trashed or unshared): asked each time, ended once, never waited for', async () => {
+  const m = await host();
+  let disposed = 0;
+  // Slides 0.1.10 answers false after dispose(); this one keeps saying true, which the host must survive as well.
+  m.moduleLoaded('slides')({ hasUnstoredWork: () => true, dispose: async () => void disposed++ });
+  assert.deepEqual(m.workToLose(), ['slides']);
+  assert.deepEqual(m.workToLose(), ['slides'], 'the same answer on the next try: the user is asked again, nothing else happens');
+  assert.equal(disposed, 0, 'asking disposes nothing');
+  assert.equal(m.modulesClosed(), false);
+  // The user said "Sign out": the modules are ended whatever they still say; nothing asks hasUnstoredWork again.
+  assert.ok((await took(m.endModules())) < m.DISPOSE_WAIT_MS);
+  assert.equal(disposed, 1);
+  assert.equal(m.modulesClosed(), true);
+  await m.endModules();
+  assert.equal(disposed, 1);
+});
+
 test('leavePage: nothing loaded: the page goes at once, and the modules are closed for good', async () => {
   const m = await host();
   const fresh = (await import('../src/lib/freshPage.ts')) as FreshPage;
