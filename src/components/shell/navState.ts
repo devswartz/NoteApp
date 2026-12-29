@@ -59,7 +59,10 @@ function notesPlaceExists(path: string): boolean {
   if (sec) return flat.some((t) => t.sections.some((x) => x.id === sec));
   const nb = q.get('nb');
   if (nb) return flat.some((t) => t.notebooks.some((x) => x.id === nb));
-  return true;
+  // The bare overview of a workspace: there while the workspace is one of this account's. The device remembers the last
+  // Notes place of whoever used it; another account's overview would send the app there, back to / and round again.
+  const ws = path.match(/^\/w\/([^/?#]+)/)?.[1];
+  return !!ws && useStore.getState().workspaces.some((w) => w.id === ws);
 }
 
 function existence(): Existence {
