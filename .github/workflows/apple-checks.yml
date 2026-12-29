@@ -177,7 +177,7 @@ jobs:
 
   checks:
     name: checks (look, typing and Mac screenshots)
-    # Only with `looks`: the UI tests incl. the scroll test are job `sim-tests` below.
+    # Only with `looks`: the UI tests incl. the scroll test are job `sim-tests` above.
     if: ${{ inputs.looks && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 200 # older Intel Mac at most: builds ~15, Mac shots 30, look 70, typing 45, uploads/cleanup
