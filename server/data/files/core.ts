@@ -60,7 +60,7 @@ export function* fileName(id: string): Q<string | undefined> {
  * it (canReadFile). Otherwise an uploader who had lost access (removed from the workspace, or from the notebook)
  * would get the file back the moment its page or workspace is deleted. This takes away "I uploaded it" only: whoever
  * still has the file's link and puts it on a page they can open is shown the file, as for every file
- * (referencedInVisiblePage; docs/design/delete-forever-files.md ง7, known limit).
+ * (referencedInVisiblePage; docs/design/delete-forever-files.md ยง7, known limit).
  */
 export function* fileVisible(row: FileMeta, userId: string): Q<boolean> {
   // A file on a locked page (server/locks.ts): its owner only, on a sign-in that has it unlocked (pageAccess checks the

@@ -285,7 +285,9 @@ still show one of them (a picture copied there), so all four now go through `ser
 
 1. `holdWorkspaceFiles`, before the workspace's `DELETE`: the uploads are taken out of the workspace
    (`workspace_id = NULL`; the column is `ON DELETE CASCADE`). Template copies are not held: they go with their
-   template as before.
+   template as before. Also held: files kept earlier (marked, no page, no workspace), whoever uploaded them, that
+   the workspace's pages, their versions, comments or tasks name (`purgeCandidates`, as for a page deleted from the
+   Trash). Such a file may have been kept only for one of these pages, and nothing else would look at it again;
 2. the workspace is deleted (its pages go, which sets the held files' `page_id` to NULL);
 3. `settleHeldFiles`, in the same transaction: the search of Â§3 over everything that is left (the deleted workspace's
    own pages and their open rooms excluded). A file nothing names is deleted. A file that is still named stays, with
@@ -307,12 +309,12 @@ What this does and does not do:
   after an undo puts the picture back. They lose it when no page or version they can open shows it; it is then also
   left out of their personal export (`server/userExport.ts` lists the uploads the person can still open).
 - When a search failed, files are marked although nothing may use them. Their uploader no longer opens them, and
-  nothing deletes them later (§8).
+  nothing deletes them later (Â§8).
 - **Known limit, unchanged from before this change:** the link of a file is the key to it. Somebody who kept a file's
   link, for example a removed member, is shown the file again once they put that link on a page they can open. That
   is the rule that keeps a picture working after it is copied to another notebook or workspace, and it holds for
   every file, marked or not, also while its workspace exists. So this change does not mean a removed member can never
-  open the file; it means being the uploader gives nothing. Test: "known limit, as on main: …" in
+  open the file; it means being the uploader gives nothing. Test: "known limit, as on main: â€¦" in
   `tests/account-deletion-files.test.ts`.
 - Other places that read files: a template made from a page copies only files of that workspace (a marked file has
   none, so it is not copied); the workspace export lists files by workspace (a marked file is in none).
