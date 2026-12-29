@@ -2,6 +2,7 @@
 // Rules and after-commit work (files, sockets, events) stay in server/accounts.ts. Same SQL and order as before.
 import { all, column, first, run } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
+import { notebookVisibleTo } from '../../access.ts';
 import { runAsync } from '../../platform/db/dual.ts';
 import { filesStillUsed as searchFilesStillUsed } from '../files/purge.ts';
 
@@ -63,8 +64,68 @@ export const workspacesNotOwned = (exec: Db, userId: string) =>
     [userId],
   );
 
-export const privateNotebookCount = async (exec: Db, userId: string) =>
-  (await first<{ n: number }>(exec, "SELECT COUNT(*) AS n FROM notebooks WHERE created_by = ? AND visibility = 'private'", [userId]))!.n;
+/** A private notebook the user created, and whether it stays when their account is deleted (privateNotebookPlan). */
+export interface PrivateNotebookPlan {
+  id: string;
+  workspaceId: string;
+  /** Someone else can open it: it stays for them. Otherwise it is deleted with the account. */
+  kept: boolean;
+}
+
+/**
+ * The private notebooks `userId` created, each with what an account deletion does to it: kept when another member of
+ * its workspace can open it, deleted when nobody else can. "Can open" is the app's own rule (notebookVisibleTo in
+ * server/access.ts: a personal grant, a grant to a group they are in, or to the whole workspace), asked for every
+ * other member; an invitation nobody accepted, an access request, a single-page share and a public link open no
+ * notebook, so they don't keep one. Read by the preview and by the deletion, so the two can't differ.
+ */
+export async function privateNotebookPlan(exec: Db, userId: string): Promise<PrivateNotebookPlan[]> {
+  const rows = await all<{ id: string; workspace_id: string; kept: number | boolean }>(
+    exec,
+    `SELECT n.id, n.workspace_id,
+            EXISTS (SELECT 1 FROM workspace_members om WHERE om.workspace_id = n.workspace_id AND om.user_id != @userId
+                      AND ${notebookVisibleTo('om.user_id')}) AS kept
+     FROM notebooks n WHERE n.created_by = @userId AND n.visibility = 'private' ORDER BY n.id`,
+    { userId },
+  );
+  return rows.map((r) => ({ id: r.id, workspaceId: r.workspace_id, kept: !!r.kept }));
+}
+
+/**
+ * Notebooks someone else created on which `userId` holds a personal Manage grant. Read before the user's grants go:
+ * with them gone, one of these may have nobody left who can manage it (the same case as leaving a workspace).
+ */
+export const notebooksManagedBy = async (exec: Db, userId: string) =>
+  (
+    await all<{ id: string; workspace_id: string }>(
+      exec,
+      `SELECT n.id, n.workspace_id FROM notebook_grants g JOIN notebooks n ON n.id = g.notebook_id
+       WHERE g.principal_kind = 'user' AND g.principal_id = ? AND g.role = 'manage' AND n.created_by <> ? ORDER BY n.id`,
+      [userId, userId],
+    )
+  ).map((r) => ({ id: r.id, workspaceId: r.workspace_id }));
+
+/**
+ * Postgres only: hold the user's private notebooks' rows until the deletion's transaction ends. Giving someone access
+ * to a notebook inserts a notebook_grants row, whose foreign key needs the notebook's row; with it held here, such a
+ * grant waits for the deletion instead of landing between "nobody else can open it" and the delete. (SQLite has one
+ * writer at a time.) Not covered: someone joining a group or the workspace that already holds a grant.
+ */
+export const lockPrivateNotebooks = (exec: Db, userId: string) =>
+  all<{ id: string }>(exec, "SELECT id FROM notebooks WHERE created_by = ? AND visibility = 'private' ORDER BY id FOR UPDATE", [userId]);
+
+/** Pages in these notebooks that are shared singly with someone else (page_shares): they go with their notebook. */
+export const sharedPagesIn = async (exec: Db, notebookIds: string[], userId: string): Promise<number> =>
+  notebookIds.length
+    ? Number(
+        (await first<{ n: number }>(
+          exec,
+          `SELECT COUNT(DISTINCT p.id) AS n FROM pages p JOIN sections s ON s.id = p.section_id JOIN page_shares ps ON ps.page_id = p.id
+           WHERE s.notebook_id IN (${marks(notebookIds.length)}) AND ps.user_id <> ?`,
+          [...notebookIds, userId],
+        ))!.n,
+      )
+    : 0;
 
 export const userEmail = async (exec: Db, userId: string) => (await first<{ email: string }>(exec, 'SELECT email FROM users WHERE id = ?', [userId]))?.email;
 
@@ -82,9 +143,6 @@ export const memberWorkspaceIds = (exec: Db, userId: string) => column<string>(e
 
 export const otherMembersOf = (exec: Db, workspaceIds: string[], userId: string) =>
   column<string>(exec, `SELECT DISTINCT user_id FROM workspace_members WHERE workspace_id IN (${marks(workspaceIds.length)}) AND user_id <> ?`, [...workspaceIds, userId]);
-
-export const privateNotebooksOf = (exec: Db, userId: string) =>
-  all<{ id: string; workspace_id: string }>(exec, "SELECT id, workspace_id FROM notebooks WHERE created_by = ? AND visibility = 'private'", [userId]);
 
 export const pagesInNotebooks = (exec: Db, notebookIds: string[]): Promise<string[]> =>
   notebookIds.length

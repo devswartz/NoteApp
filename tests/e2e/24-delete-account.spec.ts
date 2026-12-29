@@ -8,6 +8,10 @@ test('delete account: wrong password is refused, the right one deletes, signs ou
   const helper = await createUser(request, 'Hal Helper');
   const handedOver = await createTeam(request, owner, [{ user: admin, role: 'admin' }], 'Handed Over Team');
   const plain = await createTeam(request, owner, [{ user: helper, role: 'member' }], 'Plain Members Team');
+  // A private notebook the owner shared with one person, and one nobody else can open.
+  const sharedNb = (await api<{ id: string }>(request, 'POST', `/workspaces/${plain}/notebooks`, owner.token, { name: 'Shared With Hal', visibility: 'private' })).id;
+  await api(request, 'POST', `/notebooks/${sharedNb}/grants`, owner.token, { principalKind: 'user', principalId: helper.id, role: 'edit' });
+  const ownNb = (await api<{ id: string }>(request, 'POST', `/workspaces/${plain}/notebooks`, owner.token, { name: 'Only Olga', visibility: 'private' })).id;
 
   await signInContext(context, owner);
   await page.goto(`/w/${owner.wsId}/settings`);
@@ -20,6 +24,8 @@ test('delete account: wrong password is refused, the right one deletes, signs ou
   await expect(card.getByTestId('transfer-ws-list')).toContainText('Plain Members Team');
   await expect(card.getByTestId('transfer-ws-list')).toContainText('Hal Helper');
   await expect(card).not.toContainText('for everyone'); // a workspace others are in is never deleted
+  await expect(card.getByTestId('kept-notebooks')).toHaveText('Notebooks you shared: 1 private notebook that other people can open stays for them.');
+  await expect(card.getByTestId('shared-pages-deleted')).toHaveCount(0);
 
   await card.getByRole('button', { name: 'Delete account…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete your account?' });
@@ -46,4 +52,8 @@ test('delete account: wrong password is refused, the right one deletes, signs ou
   expect(helperWorkspaces.some((w) => w.id === plain)).toBe(true);
   const plainMembers = await api<{ members: { id: string; role: string }[] }>(request, 'GET', `/workspaces/${plain}/members`, helper.token);
   expect(plainMembers.members.find((m) => m.id === helper.id)?.role).toBe('owner');
+  // The notebook shared with Hal is still his to open, and he manages it now; the unshared one is gone.
+  const grants = await api<{ grants: { principalId: string; role: string }[] }>(request, 'GET', `/notebooks/${sharedNb}/grants`, helper.token);
+  expect(grants.grants.find((g) => g.principalId === helper.id)?.role).toBe('manage');
+  expect((await request.get(`/api/notebooks/${ownNb}/grants`, { headers: { authorization: `Bearer ${helper.token}` } })).status()).toBe(404);
 });

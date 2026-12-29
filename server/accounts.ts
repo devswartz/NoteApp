@@ -11,11 +11,12 @@ import { DELETED_USER_ID } from './db.ts';
 import { inTx } from './platform/db/index.ts';
 import { withAccountScope, type Db } from './data/db.ts';
 import * as repo from './data/accounts/repo.ts';
+import * as grantsRepo from './data/grants/repo.ts';
 import { holdWorkspaceFiles, settleHeldFiles } from './data/files/workspaceFiles.ts';
 import { rowToTask } from './data/tasks/repo.ts';
 import type { TaskRow } from './data/tasks/core.ts';
 import { log } from './log.ts';
-import { FILES_DIR } from './config.ts';
+import { DB_DRIVER, FILES_DIR } from './config.ts';
 import { accessChanged, HttpError } from './access.ts';
 import { closeRoom, closeUserCollab } from './collab.ts';
 import { closeUserEvents, publish } from './events.ts';
@@ -122,7 +123,14 @@ export async function deletionPreview(userId: string, opts: { coreErasure?: bool
   return withAccountScope(userId, async (db) => {
     const plan = await repo.planOwned(db, userId);
     const left = await repo.workspacesNotOwned(db, userId);
-    const n = await repo.privateNotebookCount(db, userId);
+    // Private notebooks: the ones nobody else can open go; the ones shared with people or a group stay for them.
+    const notebooks = await repo.privateNotebookPlan(db, userId);
+    const going = notebooks.filter((n) => !n.kept).map((n) => n.id);
+    const nbFacts = {
+      privateNotebooks: going.length,
+      keptNotebooks: notebooks.length - going.length,
+      sharedPagesDeleted: await repo.sharedPagesIn(db, going, userId),
+    };
     const ref = (p: { id: string; name: string }) => ({ id: p.id, name: p.name });
     if (opts.coreErasure) {
       const owned = await coreErasurePlan(db, userId, plan);
@@ -135,7 +143,7 @@ export async function deletionPreview(userId: string, opts: { coreErasure?: bool
         sharedOwnership: owned.filter((p) => p.outcome === 'keep' && !soleOwnerTeam(p) && !p.ownerless).map(ref),
         // An unmapped workspace with only viewers left stays without an owner: for this person it is one they leave.
         leftWorkspaces: [...left, ...owned.filter((p) => p.ownerless).map(ref)],
-        privateNotebooks: n,
+        ...nbFacts,
       };
     }
     // Core-first writes only (additive): workspaces that block the deletion until handed over (coreBlockedWorkspaces).
@@ -148,7 +156,7 @@ export async function deletionPreview(userId: string, opts: { coreErasure?: bool
       sharedOwnership: plan.filter((p) => p.outcome === 'keep' && !p.ownerless).map(ref),
       // Only viewers left: it stays without an owner; for this person it is a workspace they leave.
       leftWorkspaces: [...left, ...plan.filter((p) => p.ownerless).map(ref)],
-      privateNotebooks: n,
+      ...nbFacts,
     };
   });
 }
@@ -268,6 +276,7 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   let deletedWorkspaceMembers: string[] = [];
   const coreWrites = coreWritesActive();
   let ownerless: string[] = [];
+  let unmanaged: string[] = []; // notebooks that stay for other people with nobody who can manage them
 
   const attempt = () => inTx(db, async (tx) => {
     // A fresh start for every attempt: the one before was rolled back.
@@ -276,7 +285,10 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     for (const a of [goneTasks, pageIds, filePaths]) a.length = 0;
     unassigned = [];
     deletedWorkspaceMembers = [];
+    unmanaged = [];
     await repo.ensureTombstone(tx, DELETED_USER_ID);
+    // Before anything is planned: nobody is given access to one of these notebooks while this runs (Postgres).
+    if (DB_DRIVER === 'postgres') await repo.lockPrivateNotebooks(tx, userId);
     let plan = await repo.planOwned(tx, userId);
     // Mapped workspaces: never a local handover; deleted only when nobody else is in them (coreErasurePlan).
     if (opts.coreErasure) plan = await coreErasurePlan(tx, userId, plan);
@@ -291,10 +303,17 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     for (const w of await repo.memberWorkspaceIds(tx, userId)) if (!doomed.includes(w)) memberWorkspaces.add(w);
     if (doomed.length) deletedWorkspaceMembers = await repo.otherMembersOf(tx, doomed, userId);
 
-    // 1. Private notebooks the user created, and the pages in them (and the pages of workspaces that go).
-    const nbs = await repo.privateNotebooksOf(tx, userId);
-    const nbIds = nbs.map((n) => n.id);
-    for (const n of nbs) if (!doomed.includes(n.workspace_id)) treeWorkspaces.add(n.workspace_id);
+    // 1. Private notebooks the user created that nobody else can open, and the pages in them (and the pages of
+    //    workspaces that go). A private notebook someone else can open stays for them (repo.privateNotebookPlan).
+    const nbs = await repo.privateNotebookPlan(tx, userId);
+    const nbIds = nbs.filter((n) => !n.kept).map((n) => n.id);
+    const kept = nbs.filter((n) => n.kept);
+    // "Someone else can open it" means someone else is in its workspace, and such a workspace is never deleted. If the
+    // two plans ever disagree, stop before anything other people use is lost.
+    if (kept.some((n) => doomed.includes(n.workspaceId))) throw new Error('account deletion: a notebook other people can open is in a workspace planned for deletion');
+    for (const n of nbs) if (!doomed.includes(n.workspaceId)) treeWorkspaces.add(n.workspaceId);
+    // Other people's notebooks the user could manage, read while their grants still exist (step 9).
+    const managed = (await repo.notebooksManagedBy(tx, userId)).filter((n) => !doomed.includes(n.workspaceId));
     const doomedNbIds = await repo.notebooksInWorkspaces(tx, doomed);
     // Pages they locked (server/locks.ts) go with them wherever they are: nobody else may ever open them.
     const lockedPages = await repo.pagesLockedBy(tx, userId);
@@ -404,6 +423,18 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
         else await repo.keepFileDetached(tx, id, at);
       }
     }
+
+    // 11. The notebooks that stay and the ones of other people the user could manage: the user's grants went with
+    //    them, so one of these may have nobody left who can manage it. The app's rule for that, the same as when
+    //    someone leaves a workspace (grants.ensureManagers), makes the people with a personal Edit grant managers;
+    //    with none, an owner or admin of the workspace can take the notebook over. Only these notebooks are looked
+    //    at, never the workspace's others.
+    const affected = [...kept, ...managed];
+    for (const ws of new Set(affected.map((n) => n.workspaceId))) {
+      const ids = affected.filter((n) => n.workspaceId === ws).map((n) => n.id);
+      await grantsRepo.ensureManagers(tx, ws, ids);
+      for (const id of ids) if (await grantsRepo.orphaned(tx, id, ws)) unmanaged.push(id);
+    }
   });
   for (let n = 1; ; n++) {
     try {
@@ -442,5 +473,7 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   if (newOwners.size) publish({ type: 'workspaces' }, { userIds: [...newOwners] });
   // Kept with only viewers in it: nobody can manage it until the operator assigns an owner (id only, no names).
   for (const id of ownerless) log.warn('account deletion left a workspace without an owner', { workspaceId: id });
+  // Left to people who can only read it, or to a group: an owner or admin of the workspace can take it over.
+  for (const id of unmanaged) log.warn('account deletion left a notebook without a manager', { notebookId: id });
   return counts;
 }

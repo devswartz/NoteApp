@@ -85,9 +85,12 @@ export async function memberLeft(exec: Db, workspaceId: string, userId: string) 
   await ensureManagers(exec, workspaceId);
 }
 
-/** A notebook keeps a Manage holder among the members (see server/grants.ts ensureManagers). */
-export async function ensureManagers(exec: Db, workspaceId: string): Promise<string[]> {
-  const orphans = await column<string>(
+/**
+ * A notebook keeps a Manage holder among the members (see server/grants.ts ensureManagers). `only`: look at these
+ * notebooks alone (an account deletion: the notebooks that stay behind it, not every notebook of the workspace).
+ */
+export async function ensureManagers(exec: Db, workspaceId: string, only?: string[]): Promise<string[]> {
+  const found = await column<string>(
     exec,
     `SELECT n.id FROM notebooks n WHERE n.workspace_id = @ws
        AND NOT EXISTS (SELECT 1 FROM notebook_grants g JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = g.principal_id
@@ -95,6 +98,7 @@ export async function ensureManagers(exec: Db, workspaceId: string): Promise<str
        AND NOT EXISTS (SELECT 1 FROM notebook_grants g WHERE g.notebook_id = n.id AND g.principal_kind = 'workspace')`,
     { ws: workspaceId },
   );
+  const orphans = only ? found.filter((id) => only.includes(id)) : found;
   const promoted: string[] = [];
   for (const id of orphans) {
     const n = await run(
