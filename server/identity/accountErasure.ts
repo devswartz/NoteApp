@@ -811,9 +811,12 @@ export const keptList = () =>
 /** The operator's decision was not carried out; `code` says why (admin route: 404 for not_kept, else 409). */
 export class KeptRefused extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** Does a deletion task with the id that was given exist (whatever its status)? For the log: see routes/admin.ts. */
+  readonly taskKnown: boolean;
+  constructor(code: string, message: string, taskKnown = true) {
     super(message);
     this.code = code;
+    this.taskKnown = taskKnown;
   }
 }
 
@@ -855,7 +858,7 @@ export async function decideKept(deletionId: string, target: string, decision: '
   const find = async (db: Parameters<Parameters<typeof withSystemScope>[1]>[0]) => {
     const row = await repo.deletion(db, deletionId);
     const entries = row?.status === 'erased' ? repo.taskFacts(row).kept.filter((k) => k.target === target) : [];
-    if (!row || !entries.length) throw new KeptRefused('not_kept', 'No unconfirmed deletion task keeps this workspace');
+    if (!row || !entries.length) throw new KeptRefused('not_kept', 'No unconfirmed deletion task keeps this workspace', !!row);
     return { row, entries };
   };
   const drop = async (tx: Parameters<typeof find>[0], entries: repo.KeptEntry[]) => {

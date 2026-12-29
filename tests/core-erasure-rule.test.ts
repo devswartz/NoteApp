@@ -1441,6 +1441,43 @@ test('a workspace with no org ("ws:") a task keeps: no decision is open, it stay
   assert.ok(!(await keptRows()).ownerless.some((o) => o.workspaceId === w2), 'named by a task: on the kept list, not the ownerless one');
 });
 
+test('the log of a refused decision has the typed target and deletion id only when they named an entry or have the form of an id; anything else is "invalid"', async () => {
+  const { p, id } = await keptShared('Logged target');
+  const refusal = async (deletionId: string, target: string) => {
+    const run = await logged(() => decide(deletionId, target, 'delete'));
+    const line = run.lines.split('\n').find((l) => l.includes('decision refused')) ?? '';
+    return { status: run.out.status, code: run.out.data.code as string, line, all: run.lines, answer: JSON.stringify(run.out.data) };
+  };
+  const email = 'someone.private@example.org';
+  for (const typed of [email, 'Jane Q. Person', `ws:${email}`, 'x'.repeat(250), 'no-such-org', `${p.org} or 1=1`]) {
+    const r = await refusal(id, typed);
+    assert.deepEqual([r.status, r.code], [404, 'not_kept']);
+    assert.ok(r.line.includes('"target":"invalid"') && r.line.includes(id), `logged as invalid: ${typed.slice(0, 20)}`);
+    assert.ok(!r.all.includes(typed) && !r.answer.includes(typed), 'the typed text is in no log line and not in the answer');
+  }
+  {
+    const r = await refusal(email, p.org);
+    assert.deepEqual([r.status, r.code], [404, 'not_kept']);
+    assert.ok(r.line.includes('"deletionId":"invalid"') && !r.all.includes(email), 'the same for the deletion id');
+    const real = await refusal(id, 'no-such-org');
+    assert.ok(real.line.includes(`"deletionId":"${id}"`), 'the id of a task that exists is logged, also when the target named nothing');
+  }
+  // The form of an id, matching nothing: logged as typed.
+  const unknown = crypto.randomUUID();
+  for (const typed of [unknown, `ws:${unknown}`]) {
+    const r = await refusal(unknown, typed);
+    assert.equal(r.code, 'not_kept');
+    assert.ok(r.line.includes(`"target":"${typed}"`) && r.line.includes(`"deletionId":"${unknown}"`));
+  }
+  // An entry the task holds: logged as typed, whatever its form.
+  const all = entries(id);
+  setTask(id, 'org_ids = ?', JSON.stringify([...all, 'kept:shared:ws:legacy_ws_1']));
+  const known = await refusal(id, 'ws:legacy_ws_1');
+  assert.equal(known.code, 'shared_undecided');
+  assert.ok(known.line.includes('"target":"ws:legacy_ws_1"'));
+  setTask(id, 'org_ids = ?', JSON.stringify(all));
+});
+
 test('the hold is set between the checks of a delete and its transaction: read again there, refused (held), nothing deleted', async () => {
   const e = await erasure();
   const { p, id } = await keptUnknown('Hold in between');

@@ -133,6 +133,13 @@ adminRoutes.put(
 
 // Workspaces an account erasure kept (docs/design/core-account-erasure.md, "The operator's decision"): the list, and a
 // decision on one of them. Every call is logged with who made it; no line and no answer carries a sub.
+//
+// `deletionId` and `target` are text an operator types or pastes. The log gets them as typed only when they named
+// something (a deletion task with that id exists; the task holds that entry: every outcome but not_kept) or have the
+// form of an id (a UUID, for the target also "ws:<UUID>"). Anything else is logged as "invalid": a pasted email or
+// name must not end up in the log.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const typedId = (value: string, found: boolean) => (found || UUID.test(value.startsWith('ws:') ? value.slice(3) : value) ? value : 'invalid');
 adminRoutes.get(
   '/admin/account-deletions/kept',
   h(async (req) => {
@@ -154,7 +161,14 @@ adminRoutes.post(
       return { decision, ...out };
     } catch (err) {
       if (!(err instanceof KeptRefused)) throw err;
-      log.info('kept workspace of an account deletion: decision refused', { by: req.user.id, deletionId, target, decision, code: err.code });
+      const found = err.code !== 'not_kept';
+      log.info('kept workspace of an account deletion: decision refused', {
+        by: req.user.id,
+        deletionId: err.taskKnown || UUID.test(deletionId) ? deletionId : 'invalid',
+        target: typedId(target, found),
+        decision,
+        code: err.code,
+      });
       throw new HttpError(err.code === 'not_kept' ? 404 : 409, err.message, err.code);
     }
   }),

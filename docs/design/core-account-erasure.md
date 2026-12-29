@@ -310,7 +310,9 @@ was the only member of is not retained data of the account: it is org content th
 
 Two admin routes (the existing admin sign-in; `server/routes/admin.ts`, `keptList` and `decideKept` in
 `server/identity/accountErasure.ts`). Every call writes a log line with who made it, the deletion id, the entry and
-the decision, a refusal included. No answer and no log line carries a sub.
+the decision, a refusal included. No answer and no log line carries a sub. The deletion id and the entry are text
+the operator typed: the log has them as typed only when they named a task or an entry it holds, or have the form of an id
+(a UUID, or `ws:<UUID>`); anything else is logged as `invalid`, so a pasted email or name does not reach the log.
 
 `GET /api/admin/account-deletions/kept` returns
 
