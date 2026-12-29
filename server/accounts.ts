@@ -342,6 +342,9 @@ export async function deleteAccountWith(db: Db, userId: string, opts: DeleteAcco
   return deleteAccountIn(db, userId, opts);
 }
 
+/** Test seam: runs between the full check (d) made before a deletion's transaction and that transaction. */
+export const accountDeletionHooks: { beforeTransaction?: () => void | Promise<void> } = {};
+
 /** The planned new owner was no longer a member at the handover (they left or deleted their own account meanwhile). */
 class HeirGone extends Error {}
 /** A workspace to delete that the full check before the transaction did not look at: planned again. */
@@ -532,7 +535,9 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
   for (let n = 1; ; n++) {
     try {
       // The core's erasure brings its own full answer (opts.erasure); every other deletion asks before each attempt.
-      await attempt(opts.coreErasure && opts.erasure ? undefined : await othersBefore(db, userId, !!opts.coreErasure));
+      const before = opts.coreErasure && opts.erasure ? undefined : await othersBefore(db, userId, !!opts.coreErasure);
+      await accountDeletionHooks.beforeTransaction?.();
+      await attempt(before);
       break;
     } catch (err) {
       if (!(err instanceof HeirGone)) throw err;

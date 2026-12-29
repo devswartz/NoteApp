@@ -144,6 +144,8 @@ async function recheck(d: Seen, noAnswer: () => void): Promise<OrgRecheck | null
   try {
     const r = await recheckOrg(d.org_id);
     if (r.found && r.status === null) throw new Error('answer without a status the core has');
+    // "Closed" with no kind we know says nothing about team or personal: never taken as a team org's answer.
+    if (r.found && r.status === 'closed' && r.kind === null) throw new Error('answer without a kind the core has');
     return r;
   } catch (err) {
     noAnswer();
