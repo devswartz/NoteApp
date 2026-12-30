@@ -2,17 +2,21 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.129
+
+A web and server release; the desktop and App Store apps are unchanged.
 
 ### Added
-- Server: an administrator can list the workspaces that an account deletion kept (`GET /api/admin/account-deletions/kept`) and decide on each one (`POST`, with `delete` or `not_theirs`). `delete` is refused for a workspace that was kept because other people were in it or had work in it, also after those people have deleted their accounts. For a workspace kept because its owner was unknown, `delete` goes through only if the organization was shown to be the deleted person's, the deletion recorded that nobody else was in the workspace or had work in it, the organization is not on hold (`CLOSED_ORG_RETENTION_HOLD`), the account service says on a fresh request that it is a personal organization and closed, and nobody who still has an account is in the workspace, has a share in it or has work in it; otherwise it is refused with the reason, and there is no override. `not_theirs` leaves the workspace as it is, and is accepted only for a workspace that was kept because its owner was unknown and that was never shown to be the deleted person's; for a workspace recorded as that person's own it is refused. The list says for each workspace which of the two decisions is possible; where neither is, the workspace stays and the deletion is not reported as complete. Once nothing is kept any more, the deletion is reported to the account service. The list also shows workspaces left with nobody in them by a deletion made in Notivelo itself. Every call is logged with who made it.
+- An administrator can list the workspaces that an account deletion kept and decide on them (`/api/admin/account-deletions/kept`). A workspace kept because of other people's work can't be deleted this way (#689).
 
 ### Changed
-- Server: when the account service has an account deleted, Notivelo deletes that person's personal workspace only when four things hold: the account service's own record shows the organization to be that person's, the account service says on a fresh request that it is a personal organization and that it is closed, and nobody else is in the workspace, has a page or notebook shared with them in it, or has work in it. If the account service doesn't answer or says the organization is still open, nothing is deleted and Notivelo asks again for up to 24 hours (one alert when the wait begins, which says whether the account service answered "not closed" or gave no usable answer; the wait doesn't count as failed attempts). The account service is asked again on every attempt, also after a restart or a failure, so a workspace is never deleted on an answer from an earlier attempt. An answer that doesn't say whether the organization is personal or a team counts as unknown: the workspace stays, and the 30-day deletion of closed organizations leaves it too. A workspace that stays because it isn't clear whose it is, or because of other people, is not reported to the account service as erased: the account is deleted, the deletion stays open on Notivelo's side, an alert is raised at most once a day, and an administrator sees the number of such cases on the status page. Nothing deletes such a workspace automatically.
-- Server: deleting an account in Notivelo itself (no shared account, or the shared deletion switched off) and the clean-up of unverified accounts keep a workspace in which someone else has a share or work, with nobody in it, and raise an alert with the workspace's id. The preview of the deletion dialog lists such a workspace among the ones you leave, not among the ones deleted.
-- Server: the account service's notices may be up to 256 KB (before: 64 KB), so that a deletion notice for someone who was in very many organizations is accepted; a larger one is refused, logged with its size, and picked up from the account service's list within 15 minutes.
-- Server: when the account service ends a membership Notivelo never recorded, the stored note no longer says "guest" where nothing says so; it says whose membership it was when the notice says it or the organization is a personal one, and "unknown" otherwise.
-- Server: the job that deletes a workspace 30 days after its organization closed no longer deletes a personal workspace at all. Whether a deleted person's personal workspace goes is decided by the account deletion itself (above), and an administrator decides on the ones it kept. A personal workspace that is still there after its 30 days is counted on the administrator's status page and an alert is logged at most once a day; when the owner's deletion is on record and someone else is a member, has a page or notebook of it shared with them, or has work in it (notebooks, pages, page versions, recorded edits, tasks, comments, files, templates, Flow graphs), the alert names that reason. Closed team organizations are unchanged.
+- When the account service has an account deleted, the person's personal workspace is deleted only if the service confirms it was theirs and is closed, and nobody else is in it, shares it or has work in it. Otherwise it is kept (#688, #689).
+- The 30-day deletion of closed organizations no longer deletes personal workspaces (#684, #689).
+- Slides: text typed and not yet sent, such as a comment, is kept when its field closes, and signing out asks first (#686).
+- Sheets: signing out, or reloading for a new version, asks first if work isn't stored yet (#687).
+
+### Fixed
+- Sheets: text is no longer lost when the same new workbook is opened in Notivelo and in standalone Sheets at the same moment (#687).
 
 ## v1.5.128
 
