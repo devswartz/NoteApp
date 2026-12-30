@@ -10,6 +10,7 @@ import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, UnnamedAvatar, us
 import { describeDue, dueTone, formatTime, initials } from '../lib/format.ts';
 import { MiniCalendar } from './MiniCalendar.tsx';
 import { useWsPeople } from '../pages/tasks/wsPeople.ts';
+import { t } from '../i18n/index.ts';
 
 export const PRIORITY_COLORS: Record<number, string> = {
   1: 'var(--p1)',
@@ -281,7 +282,7 @@ export function AssigneeChip({ task, onChange, readOnly }: { task: Task; onChang
   // left the workspace): say so, rather than show the task as unassigned.
   const someone = !!task.assigneeId && !member;
   // The accessible name starts with the visible initials ("label in name", WCAG 2.5.3).
-  const label = member ? `${initials(member.name)} – assigned to ${member.name}` : someone ? 'Assigned to someone else' : 'Unassigned';
+  const label = member ? `${initials(member.name)} – assigned to ${member.name}` : someone ? t('tasks.assignedToSomeoneElse') : 'Unassigned';
   const avatar = someone ? <UnnamedAvatar size={20} title={label} /> : <Avatar user={member} size={20} title={label} />;
   if (readOnly) return task.assigneeId ? avatar : null;
   return (

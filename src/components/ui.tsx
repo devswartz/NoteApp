@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Check, Loader2, UserRound, X } from 'lucide-react';
 import { initials } from '../lib/format.ts';
+import { t } from '../i18n/index.ts';
 import { isPrinting, onPrintDone } from '../lib/printing.ts';
 import { menuTarget, trapTarget } from './focusNav.ts';
 
@@ -307,8 +308,7 @@ export function initialsColor(bg: string): string {
 }
 
 /** Shown for a person a task names (its assignee) when this viewer is not given who it is: no name, no colour. */
-export const SOMEONE_ELSE = 'Someone else';
-export function UnnamedAvatar({ size = 22, title = SOMEONE_ELSE }: { size?: number; title?: string }) {
+export function UnnamedAvatar({ size = 22, title = t('tasks.someoneElse') }: { size?: number; title?: string }) {
   return (
     <span className="avatar avatar-unnamed" style={{ width: size, height: size }} title={title}>
       <UserRound size={Math.round(size * 0.6)} aria-hidden />
