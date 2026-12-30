@@ -176,7 +176,7 @@ test('unconfirmed workbook changes: sign-out asks what the module itself says, C
 
   // With the editor open: the app asks; Cancel leaves the editor as it was.
   await clickSignOut(page);
-  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes will be lost.');
+  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes may be lost.');
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(sheets(page).getByTestId('workbook-grid')).toBeVisible();
 
@@ -261,7 +261,7 @@ test('new version with a closed workbook unconfirmed: Reload asks; Cancel change
   await expect(page.getByText('A new version is available')).toBeVisible();
   const sent = await counted(page, 'beforeunload'); // the page loads so far
   await reload.click();
-  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Reload anyway? It will be lost.');
+  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Reload anyway? It may be lost.');
   expect(await counted(page, 'beforeunload')).toBe(sent); // the module answered; the host's own check sent no event
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await page.waitForTimeout(4_500); // longer than the take-over limit and the close-down limit
@@ -305,7 +305,7 @@ test('text typed into a cell that is still open: sign-out asks before anything i
   await openBook(page, user, bff, false);
   await typeInCell(page, false);
   await clickSignOut(page);
-  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes will be lost.');
+  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes may be lost.');
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(sheets(page).getByTestId('workbook-grid')).toBeVisible();
   expect([await counted(page, 'closed'), bff.conns[0]!.closedByPage]).toEqual([0, false]);
