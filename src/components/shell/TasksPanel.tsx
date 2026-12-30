@@ -1,5 +1,5 @@
 // The Tasks view's panel: Add task, the built-in task views with counts (over the workspaces shown), saved views
-// ("My views", then "Shared in <Workspace>" for each shown workspace: docs/rewrite/tasks-workspaces-calendar.md §2.4),
+// ("My views", then "Shared in <Workspace>" for each workspace that has some: docs/rewrite/tasks-workspaces-calendar.md §2.4),
 // and, while Tasks shows as a calendar, a small month to jump to a day.
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -14,7 +14,6 @@ import { SavedViewActions, saveViewAs, useIsWsAdmin } from '../../pages/tasks/Vi
 import { currentSetup, presentationChanged, useTaskView } from '../../pages/tasks/taskViewState.ts';
 import { useCanAddTasks } from '../../pages/tasks/rights.ts';
 import { useMyWorkspaces } from '../../pages/tasks/WorkspaceChips.tsx';
-import { useUnified } from '../../store/unified.ts';
 import { t } from '../../i18n/index.ts';
 import { MiniMonth } from './MiniMonth.tsx';
 import { sameSetup } from '../../pages/tasks/viewSetup.ts';
@@ -26,9 +25,8 @@ export function TasksPanel({ wsId }: { wsId: string; canEdit?: boolean }) {
   const user = useStore((s) => s.user!);
   const canEdit = useCanAddTasks();
   const views = useSavedViews(wsId);
-  const chips = useUnified((s) => s.taskWorkspaceFilter);
   const order = useMyWorkspaces();
-  const groups = viewGroups(views, chips, order.map((w) => w.id));
+  const groups = viewGroups(views, order.map((w) => w.id));
   const { pathname, search } = useLocation();
   const showsCalendar = useTaskView((s) => s.presentation === 'calendar');
   const calendar = showsCalendar && /\/tasks\/(today|my|upcoming|all|team)\/?$/.test(pathname);
@@ -106,7 +104,7 @@ export function TasksPanel({ wsId }: { wsId: string; canEdit?: boolean }) {
   );
 }
 
-/** The views shared in one workspace, under "Shared in <Workspace>" (listed while that workspace is shown). */
+/** The views shared in one workspace, under "Shared in <Workspace>" (whichever workspaces are shown). */
 function SharedGroup({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
   const name = useMyWorkspaces().find((w) => w.id === workspaceId)?.name ?? '';
   return (

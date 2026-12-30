@@ -219,15 +219,12 @@ test('account-level views: scope, presentation and shared workspace from GET /sa
   assert.deepEqual(q.order, ['t9']);
 });
 
-test('views panel: My views always; shared views only while their workspace is shown, in workspace order', () => {
+test('views panel: My views always; every shared view whatever is ticked, in workspace order', () => {
   const v = (id: string, sharedWorkspaceId: string | null): SavedView => ({ ...fromAccountView({ id, ownerId: 'me', sharedWorkspaceId, workspaces: sharedWorkspaceId ? [sharedWorkspaceId] : 'all', presentation: 'list', calendarMode: null, name: id, query: { filters: {}, sort: 'due', group: 'none' }, position: 0, createdAt: '', updatedAt: '', canEdit: true }) });
   const views = [v('p1', null), v('s2', 'w2'), v('s1', 'w1'), v('p2', null)];
-  const all = viewGroups(views, [], ['w1', 'w2']);
+  const all = viewGroups(views, ['w1', 'w2']);
   assert.deepEqual(all.mine.map((x) => x.id), ['p1', 'p2']);
   assert.deepEqual(all.shared.map((g) => [g.workspaceId, g.views.map((x) => x.id)]), [['w1', ['s1']], ['w2', ['s2']]]);
-  const narrowed = viewGroups(views, ['w2'], ['w1', 'w2']);
-  assert.deepEqual(narrowed.mine.map((x) => x.id), ['p1', 'p2'], 'personal views stay listed');
-  assert.deepEqual(narrowed.shared.map((g) => g.workspaceId), ['w2']);
   assert.ok(chipsDiffer(['w1'], []) && !chipsDiffer(['w1', 'w2'], ['w2', 'w1']) && !chipsDiffer(undefined, ['w1']));
 });
 
