@@ -255,14 +255,28 @@ export function DueChip({ task, onChange, readOnly }: { task: Task; onChange: (d
   );
 }
 
-export function AssigneeChip({ task, onChange, readOnly }: { task: Task; onChange: (id: string | null) => void; readOnly?: boolean }) {
-  const people = useAssignable(task);
-  const member = people.find((m) => m.id === task.assigneeId);
-  // Assigned to someone outside the workspace (a page share): learn their name from the page.
-  const unknown = !!task.assigneeId && !member && !!task.pageId;
+/**
+ * A person named on a task (its assignee, or who assigned it), for showing rather than picking: a member of the
+ * task's workspace, or anyone who can open the page it is on, whatever they may do there. The picker's list
+ * (useAssignable) is narrower: it leaves out people who cannot be given the task.
+ */
+export function useTaskPerson(task: { pageId: string | null; workspaceId: string } | null | undefined, id: string | null | undefined): { id: string; name: string; color: string } | undefined {
+  const wsId = useStore((s) => s.wsId);
+  const memberOfTaskWs = useStore((s) => !!task && s.workspaces.some((w) => w.id === task.workspaceId));
+  const { members } = useWsPeople(task && memberOfTaskWs ? task.workspaceId : wsId);
+  const pageId = task?.pageId ?? null;
+  const people = useShared((s) => (pageId ? s.people[pageId] : undefined));
+  const person = id ? (members.find((m) => m.id === id) ?? people?.find((p) => p.id === id)) : undefined;
+  // Not a member here (someone the page is shared with, or I am the one it is shared with): learn the name from the page.
+  const unknown = !!id && !person && !!pageId;
   useEffect(() => {
-    if (unknown) void loadPagePeople(task.pageId!);
-  }, [unknown, task.pageId]);
+    if (unknown) void loadPagePeople(pageId!);
+  }, [unknown, pageId]);
+  return person;
+}
+
+export function AssigneeChip({ task, onChange, readOnly }: { task: Task; onChange: (id: string | null) => void; readOnly?: boolean }) {
+  const member = useTaskPerson(task, task.assigneeId);
   // The accessible name starts with the visible initials ("label in name", WCAG 2.5.3).
   const label = member ? `${initials(member.name)} – assigned to ${member.name}` : 'Unassigned';
   const avatar = <Avatar user={member} size={20} title={label} />;
