@@ -523,6 +523,17 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
   the cookie session; it sends the sign-out again when the network returns and at growing intervals (5 s to 5 min),
   without reloading. Pressing "Sign in" finishes it first and, when the core's own sign-out could not follow, asks
   the core for a fresh login (`fresh=1`). See `src/lib/signOutPending.ts` and `src/api.ts`.
+* Which session a sign-out names: when Sign out is pressed the client asks `GET /api/me` (4 s at most) for the name
+  of the session the cookie holds at that moment and names that one (`sure` in the entry), whatever the tab believed;
+  another tab may have signed in again. Without an answer it names the newest one the browser's tabs stored
+  (`noteapp.webSession` is shared). On `session: "other"` the entry is finished only when the name was sure or a
+  sign-in was started since (then the other session is the newer sign-in, and it stays). Otherwise nobody can tell:
+  the entry becomes one for a session without a name, the app stays signed out, nothing is ended unasked, and
+  pressing "Sign in" ends whatever the cookie holds first.
+* Only the server's own JSON finishes a sign-out: 2xx with `ok: true` and `session` one of `ended`, `none`,
+  `other` (or, from a server before sessions had names, `ok: true` with an `endSessionUrl` key), or a 404 with the
+  server's `error` body (no web sessions here). A page, an empty answer or a 204 from something on the way leaves it
+  unfinished. An entry in another format (`v`) counts as a sign-out for a session without a name.
 * `/oauth/consent` (connector consent) works unchanged: it uses whatever session the SPA has.
 
 #### oidc-only sign-in pages (AUTH_MODE=oidc; `local` and `both` are unchanged)
