@@ -30,14 +30,15 @@
 //       (repo.othersInWorkspace), asked before any of the sub's accounts is deleted and again where it is deleted.
 // Otherwise the workspace stays:
 //   - someone else's (not (a), and the mirror names another owner, a living account that is not the sub's created the
-//     workspace, or the event names another personal org), or a team org at the core: kept and logged, the task is
-//     confirmed as normal. It is not a kept record of this person.
+//     workspace, or the event names another personal org): kept and logged, the task is confirmed as normal. It is not
+//     a kept record of this person. A workspace mapped here as a team org is never looked at by the erasure: it stays,
+//     and the task is confirmed as normal.
 //   - the core does not answer, or says the org is not closed: the whole task waits (nothing is deleted or confirmed)
 //     and is looked at again after 1 to 60 minutes, for 24 hours from when it was recorded (one alert,
 //     core_deletion_waiting, which says "not closed" or "no usable answer" and with what; a 403 also raises
 //     core_deletion_scope_missing; not counted as failed attempts). After that: unknown.
-//   - unknown (nothing names an owner, the evidence conflicts, the core answers 404 or names no kind we know) or shared
-//     ((d) fails): the
+//   - unknown (nothing names an owner, the evidence conflicts, the core answers 404, names no kind we know, or calls
+//     an org that is mapped here as personal a team org) or shared ((d) fails): the
 //     accounts and the sub's own rows are erased, the workspace is kept with a kept: entry on the task, and the task
 //     is NOT confirmed: the core's confirmation can't be taken back and the task never returns. It stays `erased`
 //     with a far-future retry time (repo.KEPT_UNTIL), is alerted (core_deletion_kept, at most once a day) and waits
@@ -337,8 +338,11 @@ async function decide(id: string, sub: string): Promise<Decided> {
     if (said === 'closed') closed.push(e);
     else if (said === 'waiting') waiting.push(e.org_id);
     else if (said === 'team') {
-      notClear(e.org_id);
-      log.warn('core account erasure: a team org at the core, workspace kept', { deletionId: id, orgId: e.org_id });
+      // Every org asked about is mapped here as a personal one (repo.ownershipEvidence reads only such rows) and was
+      // shown to be the sub's own by (a). The core calling it a team org contradicts our own record: kept as unknown,
+      // with an entry, so the task is not confirmed while the person's workspace is still here.
+      unknown(e.org_id);
+      log.warn('core account erasure: mapped as personal here, a team org at the core: workspace kept, task not confirmed', { deletionId: id, orgId: e.org_id });
     } else unknown(e.org_id);
   }
   const wait = waiting.length > 0 && Date.now() - Date.parse(p.row.received_at) < WAIT_FOR_CORE_MS;

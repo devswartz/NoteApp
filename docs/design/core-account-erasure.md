@@ -107,7 +107,8 @@ personal" without (a). What happens otherwise:
 | case | workspace | task |
 |---|---|---|
 | not (a), and something names someone else: the mirror names another sub as owner, a living account that is not the sub's created the workspace, or the event names a different `personal_org_id` | stays, logged | confirmed as normal: not a kept record of this person |
-| the core says the org is of kind `team` | stays, logged | confirmed as normal |
+| (a) holds, and the core says the org is of kind `team` (every org asked about is mapped here as `personal`, so the two records disagree) | stays: `kept:unknown:<org>`, logged | accounts erased, **not confirmed**, alerted |
+| the org is mapped here as a team org | never looked at: stays | confirmed as normal |
 | nothing names an owner (no key, no mirror owner, no `personal_org_id`, no other creator), or the evidence conflicts (a key, but the mirror names another owner or the event another personal org) | stays: `kept:unknown:<org>` | accounts erased, **not confirmed**, alerted |
 | the core answers 404 for the org | stays: `kept:unknown:<org>` (404 never means closed) | the same |
 | the core's answer names no kind, or one we do not know (anything but `personal` and `team`) | stays: `kept:unknown:<org>` (a missing kind is never read as `team`) | the same |
@@ -142,8 +143,8 @@ back, records `kept:shared` and decides everything again (at most three times pe
 
 **(a) to (c) and time.** The same holds for the core's answer. "Fresh" means read in the attempt that deletes: in
 every attempt each org that is not already kept, a stored `clear:<org>` included, goes through (a) again and is read
-again at the core, and the answer is taken as for a new org (open or no answer: the task waits; 404, no kind, or
-conflicting ownership: `kept:unknown`; `team`: stays). A stored `clear:` that no longer holds is removed. The stored
+again at the core, and the answer is taken as for a new org (open or no answer: the task waits; 404, no kind, `team`
+or conflicting ownership: `kept:unknown`). A stored `clear:` that no longer holds is removed. The stored
 entry only remembers that (d) was asked before an account was deleted; no attempt deletes an org's workspace without
 its own "personal and closed" read. If the reads of one attempt took longer than 30 seconds together (one org
 answered slowly), all of them are made once more before anything is deleted; slow a second time, the attempt fails
@@ -380,6 +381,12 @@ Which decision is open, by what the task recorded (`decisions` in the list; `dec
 Codes of the `POST` (409 unless said): `not_kept` (404), `shown_owned`, `shared_undecided`, `not_shown_owned`,
 `others_not_ruled_out`, `held`, `not_personal_here`, `core_unreachable`, `core_not_found`, `core_not_personal`,
 `core_not_closed`, `others_member`, `others_share`, `others_work`, `changed`.
+
+An `unknown` entry written because the core called an org `team` that is mapped here as `personal` is always "shown
+as the person's own". While the core goes on saying `team`, `delete` is refused with `core_not_personal` and
+`not_theirs` with `shown_owned`: no decision goes through, the task stays unconfirmed and alerts daily. It needs
+someone to settle which record is right; once the core says `personal` and `closed` again, `delete` is open as in the
+table.
 
 A task with a `shared` entry therefore stays unconfirmed, and alerts daily, until the product decision about other
 people's work is made (or its workspace is gone by another path, which drops the entry).
