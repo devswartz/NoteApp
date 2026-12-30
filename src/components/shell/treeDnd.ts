@@ -31,7 +31,7 @@ export const usePageSel = create<{ ids: string[]; anchor: string | null }>(() =>
 export const clearPageSel = () => {
   if (usePageSel.getState().ids.length) usePageSel.setState({ ids: [], anchor: null });
 };
-const openPageId = () => /\/p\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null;
+export const openPageId = () => /\/p\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null;
 /** Page ids of the rows on screen, top to bottom, in the list `from` sits in. */
 function visiblePageIds(from: HTMLElement): string[] {
   const scope = from.closest('[role=tree]') ?? document;
