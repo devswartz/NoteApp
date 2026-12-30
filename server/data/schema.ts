@@ -228,6 +228,22 @@ export interface CoreWebhookEventsTable {
 }
 
 /** Migration 044: core account erasure tasks (server/identity/accountErasure.ts). */
+/** Migration 051: requests to delete an account, on record (server/identity/deletionRequests.ts). Holds a sub. */
+export interface CoreDeletionRequestsTable {
+  deletion_id: string;
+  sub: string;
+  account_version: number | null;
+  requested_at: Iso | null;
+  /** The account service's final_at. Can lie in the past while the request is still pending. */
+  planned_at: Iso | null;
+  status: 'pending' | 'cancelled' | 'ended';
+  source: string;
+  received_at: Iso;
+  closed_at: Iso | null;
+  checked_at: Iso | null;
+  check_error: string | null;
+}
+
 /** MCP gateway D′ grants (migration 046; server/mcpGateway/). One per user; the refresh token is sealed. */
 export interface McpGatewayGrantsTable {
   user_id: string;
@@ -357,6 +373,7 @@ export interface Schema {
   core_revocations: CoreRevocationsTable;
   core_webhook_events: CoreWebhookEventsTable;
   core_account_deletions: CoreAccountDeletionsTable;
+  core_deletion_requests: CoreDeletionRequestsTable;
   mcp_gateway_grants: McpGatewayGrantsTable;
   oidc_login_states: OidcLoginStatesTable;
   org_workspaces: OrgWorkspacesTable;

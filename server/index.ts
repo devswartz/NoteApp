@@ -21,6 +21,7 @@ import { APP_NAME } from '../shared/config.ts';
 import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
 import { refreshJwks } from './identity/core.ts';
 import { pruneIdentity, settleRefreshes } from './identity/sessions.ts';
+import { checkPendingRequests, pruneDeletionRequests } from './identity/deletionRequests.ts';
 import { startMembershipSweep } from './identity/memberships.ts';
 import { checkAuthorityConfig, workspaceAuthority } from './identity/authority.ts';
 import { startDeltaSweep } from './identity/orgSync.ts';
@@ -63,6 +64,14 @@ const housekeeping = async () => {
     await pruneWebhookDeliveries();
   } catch (e) {
     console.error('identity cleanup crashed', e);
+  }
+  try {
+    // Requests to delete an account, on record (server/identity/deletionRequests.ts): closed rows go after 90 days
+    // whatever the switch says; the account reads are made only while it is on.
+    await pruneDeletionRequests();
+    await checkPendingRequests();
+  } catch (e) {
+    console.error('deletion request cleanup crashed', e);
   }
   try {
     await pruneOAuth();

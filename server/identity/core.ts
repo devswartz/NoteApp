@@ -651,6 +651,8 @@ export async function fetchEntitlements(orgs: string[]): Promise<CoreEntitlement
  * GET /v1/accounts/{sub} (core patch v1.13.x; service scope core:accounts.read, email only with core:members.email):
  * {sub, display_name, status, email, email_verified} for an unknown sub (access tokens carry neither). Null on 404:
  * an older core without the endpoint, or an account with no membership in an installed org and no grant to the app.
+ * `deletion` is there only while the account waits to be deleted or is on hold: the id of the request and the day the
+ * core plans to delete (`final_at`; it can move, and it can lie in the past while the status is still `deleting`).
  */
 export interface CoreAccount {
   sub: string;
@@ -659,6 +661,14 @@ export interface CoreAccount {
   email_verified: boolean;
   verified_by: string | null;
   name: string | null;
+  deletion: { id: string; final_at: string | null } | null;
+}
+
+function accountDeletion(v: unknown): CoreAccount['deletion'] {
+  if (!v || typeof v !== 'object') return null;
+  const d = v as Record<string, unknown>;
+  if (typeof d.id !== 'string' || !d.id) return null;
+  return { id: d.id, final_at: typeof d.final_at === 'string' && !Number.isNaN(Date.parse(d.final_at)) ? d.final_at : null };
 }
 
 export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
@@ -672,6 +682,7 @@ export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
       email_verified: r.email_verified === true,
       verified_by: typeof r.verified_by === 'string' ? r.verified_by : null,
       name: typeof r.display_name === 'string' ? r.display_name : typeof r.name === 'string' ? r.name : null,
+      deletion: accountDeletion(r.deletion),
     };
   } catch (err) {
     if (err instanceof CoreError && err.status === 404) return null;

@@ -2,6 +2,7 @@
 // and the purge of what Notivelo keeps about a core `sub` outside the user row (mirrors, logs, sessions, feed rows).
 import { all, column, first, run } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
+import { deleteForSub as deleteRequestsForSub } from '../deletionRequests/repo.ts';
 
 export type DeletionStatus = 'open' | 'erased' | 'confirmed' | 'closed' | 'failed';
 
@@ -633,7 +634,8 @@ export const otherMemberIn = async (exec: Db, workspaceId: string, userIds: stri
 /**
  * The sub's rows outside the user row (which deleteAccount removes, with its cascades): the membership mirror and its
  * sweep bookkeeping, revocations, sessions, the core write log, shadow mismatches, the frozen pre-core members, the
- * webhook inbox rows about the sub, and (for the erased personal orgs) the org's cached entitlements, ignored marker
+ * webhook inbox rows about the sub, the requests to delete the account that were put on record (migration 051), and
+ * (for the erased personal orgs) the org's cached entitlements, ignored marker
  * and processed inbox rows. Returns how many rows went, per class. Idempotent.
  */
 export async function purgeSub(exec: Db, sub: string, userIds: string[], orgs: string[]): Promise<Record<string, number>> {
@@ -655,6 +657,7 @@ export async function purgeSub(exec: Db, sub: string, userIds: string[], orgs: s
     : await run(exec, 'DELETE FROM workspace_authority_mismatches WHERE sub = ?', [sub]);
   out.pre_core_members = ph ? await run(exec, `DELETE FROM workspace_members_pre_core WHERE user_id IN (${ph})`, userIds) : 0;
   out.webhook_events = await run(exec, 'DELETE FROM core_webhook_events WHERE subject = ?', [sub]);
+  out.deletion_requests = await deleteRequestsForSub(exec, sub);
   if (oph) {
     out.webhook_events += await run(exec, `DELETE FROM core_webhook_events WHERE (org_id IN (${oph}) OR subject IN (${oph})) AND (status IS NULL OR status <> 'received')`, [...orgs, ...orgs]);
     out.org_entitlements = await run(exec, `DELETE FROM core_entitlements WHERE org_id IN (${oph})`, orgs);

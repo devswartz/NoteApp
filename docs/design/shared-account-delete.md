@@ -58,9 +58,11 @@ By the core's events, [core-account-erasure.md](core-account-erasure.md) (`serve
 
 * The `account.deleted` webhook (every authority mode), plus a poll of `GET /v1/deletions?status=open` at start-up and
   every 15 minutes. Access is revoked on receipt; then the data is erased and the erasure confirmed to the core.
-* `account.deletion_requested` and a cancel event are not handled: the webhook answers 202 and nothing changes. During
-  the wait Notivelo erases nothing, so there is nothing to undo on a cancel. Nothing counts days here: the core's
-  `final_at` is 30 days by default, an operator can bring it forward and a legal hold makes it later, so only the
+* `account.deletion_requested` and `account.deletion_cancelled` are not acted on: by default the webhook answers 202
+  and nothing changes; with `SHARED_SPACE_WARNING=record` they are stored and nothing else happens (*Deletion requests
+  on record*, below). During the wait Notivelo erases nothing, so there is nothing to undo on a cancel. Nothing counts
+  days here: the core's `final_at` is 30 days by default, it can be brought forward down to "now" without an event, and
+  it can lie in the past while the account still reads `deleting` (a legal hold, an erasure that failed), so only the
   `account.deleted` event (or an open entry in `/v1/deletions`) starts the erasure.
 * During the wait the core sets the organisations the person is alone in, the personal one included, to `closing`
   (`org.updated`); a cancel sets them back to `active`. In local authority these events are stored and not applied. In
@@ -101,6 +103,56 @@ Notes, reported and not changed here:
    block, and it removes more (the core subject's rows: grants, feed and metrics rows).
 3. The app shows no "deletion pending" notice during the wait, and raises no alert when a deletion is overdue while
    `CORE_ACCOUNT_ERASURE=off`.
+
+## Deletion requests on record
+
+`server/identity/deletionRequests.ts`, table `core_deletion_requests` (migration 051, SQLite and Postgres),
+`tests/core-deletion-requests.test.ts`. A first step towards telling people that a shared space is about to lose its
+owner; it only remembers the request. It deletes nothing, shows nothing and sends nothing, and nothing reads the rows
+yet.
+
+**Switch.** `SHARED_SPACE_WARNING=record` stores. Unset, `off` or any other value is off (the default): the two events
+are answered `202 {ok, ignored}` exactly as before, no account is read, and nothing is written. The variable is read on
+every use.
+
+**What is stored.** One row per request, keyed by the core's `deletion_id`: the person (`sub`), `account_version`,
+`requested_at`, the planned day (`final_at`), a status (`pending`, `cancelled`, `ended`), where it came from (`webhook`
+or `poll`) and when it was last checked. The events are taken in every authority mode.
+
+| Case | Result |
+|---|---|
+| Request for a new id | stored `pending`; other pending requests of the person become `ended` |
+| The same event again | nothing changes |
+| Cancel | its own id becomes `cancelled`, in either order: a cancel that arrives first leaves a `cancelled` row and the late request changes nothing |
+| Request with an `account_version` at or below the highest stored for the person | an old event: ignored |
+| New request after a cancel (new id, higher version) | stored `pending` |
+| Either event once an erasure task exists for the person (`account.deleted` was received) | ignored |
+| Nobody here has that `sub`, or the event has no usable `deletion_id` | 202, nothing stored |
+| The id is another person's row | ignored, the row is not changed |
+
+The answer is always 202 (`recorded: true` when a row was written or changed, else `ignored: true`); only a database
+failure answers 503, so the core retries. `account_version` is compared only between one person's account events,
+never with organisation or membership events. A moved `final_at` and a hold do not raise it and send no event, so the
+planned day is never decided by the version: see the next paragraph.
+
+**The planned day is read, not counted.** While the switch is on, the 6-hourly housekeeping reads
+`GET /v1/accounts/{sub}` for people with a pending row (up to 50 a pass). A read that says `deleting` and names the
+request sets the planned day as read, earlier or in the past, whatever the version; a request it names that is not on
+record is stored (`poll`). A day in the past changes no status. A read that names no request changes no status either
+(closing a row from a read is left for a later change); a failed read is written on the row (`check_error`) and
+changes nothing else. Reading the account needs `core:accounts.read` in `CORE_SERVICE_SCOPES`. It is not in the
+default and must not be added before the core's owners confirmed the grant for that environment: an ungranted scope
+fails the whole service-token request (`invalid_scope`), which stops every core read, not just this one. Without it
+the events are still stored and the planned day stays as the request event said.
+
+**Personal data.** The row holds the person's id at the core. The erasure removes every row of the person (`purgeSub`,
+counted in the confirmation as part of `core_records_deleted`). `cancelled` and `ended` rows are deleted 90 days after
+they closed, switch on or off. A `pending` row is never pruned, however old its planned day: it goes with the erasure
+or when it is cancelled or replaced.
+
+**Rollback.** Migration 051 only adds a table; an older version starts and runs with it. An older version does not
+remove request rows at an erasure, so if rows were stored (the switch was on), empty the table before running the older
+version for any length of time. Events received by an older version are answered 202 and are not stored.
 
 ## Native
 
