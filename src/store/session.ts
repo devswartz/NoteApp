@@ -1,6 +1,20 @@
 // Signing in and out.
 import { taskHistory } from './taskHistory.ts';
-import { endSession, get, migrateToWebSession, migrationPending, post, refreshSession, setSessionUser, startSession, takeEndSessionUrl } from '../api.ts';
+import {
+  endSession,
+  get,
+  migrateToWebSession,
+  migrationPending,
+  post,
+  refreshSession,
+  setSessionUser,
+  setSignOutFinishedHandler,
+  signOutUnfinished,
+  startSession,
+  takeEndSessionUrl,
+  webSessionRef,
+} from '../api.ts';
+import { SIGN_OUT_PENDING_KEY } from '../lib/signOutPending.ts';
 import { emptyTree, set, useStore } from './state.ts';
 import { clearLocalUserData, isNetworkError, offlineCache } from '../lib/offlineCache.ts';
 import { LAST_USER_KEY } from './cache.ts';
@@ -42,13 +56,51 @@ async function dropOthersData(user: User): Promise<boolean> {
   return true;
 }
 
+/** Is a sign-out another tab wrote down (src/lib/signOutPending.ts) for the session this tab is on? Unnamed counts. */
+function signOutIsOurs(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const ref = (JSON.parse(raw) as { ref?: unknown } | null)?.ref;
+    const mine = webSessionRef();
+    return typeof ref !== 'string' || !ref || !mine || ref === mine;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Another tab ended this session or signed in as someone else. This tab starts over (src/lib/freshPage.ts). Without a
+ * network the reload may not come back, so the tab is signed out as it stands, at once: sockets closed, modules
+ * unmounted and disposed, the sign-in screen shown; the reload follows when the network returns.
+ */
+function endedElsewhere() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    disconnectEvents();
+    stopSyncingUnsynced();
+    forgetSession();
+    void endModules();
+    startOver();
+  } else void leavePage();
+}
+
 // Another tab signed out or signed in as someone else: this tab would go on with the previous account's pages, and on
-// the new session once there is one. It starts over instead (src/lib/freshPage.ts).
+// the new session once there is one. A sign-out is seen as soon as the other tab has written it down, before its
+// request to the server, so this tab stops also when that request cannot be sent.
 if (typeof window !== 'undefined')
   window.addEventListener?.('storage', (e) => {
     const me = useStore.getState().user?.id;
-    if (e.key === SIGNED_IN_KEY && me && e.newValue !== me) void leavePage();
+    if (!me) return;
+    if (e.key === SIGNED_IN_KEY && e.newValue !== me) endedElsewhere();
+    else if (e.key === SIGN_OUT_PENDING_KEY && e.newValue && signOutIsOurs(e.newValue)) endedElsewhere();
   });
+
+// A sign-out that was pending is finished (src/api.ts finishSignOut) and the core's own sign-out is due: go there,
+// as a sign-out does (it comes back to /login). The entry is gone by now, so this happens once.
+setSignOutFinishedHandler(() => {
+  if (useStore.getState().user) return void takeEndSessionUrl(); // signed in otherwise meanwhile: that stays
+  const to = takeEndSessionUrl();
+  if (to && typeof window !== 'undefined') void leavePage(() => window.location.assign(to));
+});
 
 /**
  * Restore a session from the stored refresh token. If the server can't be
@@ -218,7 +270,8 @@ export function unsavedMessage(modules: readonly string[], leaving: 'signOut' | 
 interface SignOutOptions {
   ask?: boolean;
   discard?: boolean;
-  leaveTo?: string;
+  /** Where to go instead of loading this page afresh. `fresh`: the sign-out has not reached the server (a core sign-in then asks for a fresh login). */
+  leaveTo?: (fresh: boolean) => string;
 }
 
 let signingOut: Promise<boolean> | null = null;
@@ -258,7 +311,7 @@ async function doSignOut({ ask = true, discard = false, leaveTo }: SignOutOption
     // Signed in through the Universal Core: end its session too (it comes back to /login). Otherwise go where the
     // caller said, or load this page afresh: either way nothing of this session stays in memory for the next one
     // (src/lib/freshPage.ts).
-    const to = takeEndSessionUrl() ?? (detectPlatform() === 'web' ? leaveTo : undefined);
+    const to = takeEndSessionUrl() ?? (detectPlatform() === 'web' ? leaveTo?.(signOutUnfinished()) : undefined);
     if (to) void leavePage(() => window.location.assign(to));
     else startOver();
   }

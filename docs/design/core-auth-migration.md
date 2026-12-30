@@ -374,8 +374,8 @@ GET  /auth/callback  (also /api/auth/oidc/callback for dev)
        → validate state (single use, 10 min), exchange code with client secret + verifier,
          validate ID token, map/link user (5.4), sync orgs (5.5),
          create bff_sessions row, Set-Cookie (HttpOnly, Secure, SameSite=Lax, Path=/), 302 return path
-POST /api/auth/oidc/logout                  → revoke core refresh token (best effort), delete session, clear cookie,
-                                              return {endSessionUrl} for RP-initiated logout
+POST /api/auth/oidc/logout  {for?}          → revoke core refresh token (best effort), delete session, clear cookie,
+                                              return {endSessionUrl, session} for RP-initiated logout
 POST /api/auth/oidc/backchannel-logout      → logout_token (JWT, JWKS-validated, events claim, no nonce) → kill sessions + sockets
 ```
 
@@ -383,6 +383,16 @@ POST /api/auth/oidc/backchannel-logout      → logout_token (JWT, JWKS-validate
 `refresh_enc` (core refresh token, AES-256-GCM under a key derived from `JWT_SECRET`),
 `access_expires_at` (5 min), `claims` (latest `sid`, `acr`, `amr`), `created_at`,
 `last_seen_at`, `expires_at`, `revoked_at`.
+
+A sign-out names the session it is meant for. `GET /api/me` gives a web session's name (`sessionRef`: a hash of
+the session's row id, so it stays the same for the whole session, opens nothing and needs no column). The logout
+request carries it as `for`. The server ends the browser's session only when its name is that one; otherwise it
+answers `session: "other"`, ends nothing and leaves the cookies alone. So a sign-out that arrives late (it was made
+without a network) never ends a session that started after it. `session` is `"ended"` or `"none"` otherwise. For
+a session that has already ended, the answer carries `endSessionUrl` again only when the request comes with that
+session's own cookie, its own valid CSRF token and its name (a sign-out whose answer was lost). A request without
+`for` ends the browser's session as before (older clients). `GET /api/auth/oidc/login?fresh=1` asks the core for
+a fresh login (`prompt=login`, `max_age=0`) and comes back as an ordinary sign-in.
 
 `requireAuth` accepts the cookie when no `Authorization` header is present. When the session's
 core access token is older than its 5-minute lifetime, the request first refreshes it at the core
@@ -507,6 +517,12 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
 * App start: if no stored refresh token, try `GET /api/me` with cookies; success → cookie session.
   API calls in cookie mode send no `Authorization`, `credentials: 'same-origin'`.
 * Sign out: `POST /api/auth/oidc/logout`, then navigate to the returned end-session URL.
+* A sign-out that got no certain answer (no network, a timeout, an error) is written down on the device before the
+  request goes out (`noteapp.signOutPending`: a random id and the session's name) and removed only on a certain
+  answer. While it is there the app stays on the login screen, sends no cookies with its API calls and does not adopt
+  the cookie session; it sends the sign-out again when the network returns and at growing intervals (5 s to 5 min),
+  without reloading. Pressing "Sign in" finishes it first and, when the core's own sign-out could not follow, asks
+  the core for a fresh login (`fresh=1`). See `src/lib/signOutPending.ts` and `src/api.ts`.
 * `/oauth/consent` (connector consent) works unchanged: it uses whatever session the SPA has.
 
 #### oidc-only sign-in pages (AUTH_MODE=oidc; `local` and `both` are unchanged)

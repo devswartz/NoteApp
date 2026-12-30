@@ -32,6 +32,7 @@ import { authMode, coreSignup, corePasswordResetUrl, localEnabled, oidcEnabled, 
 import { promptCreateKnown } from '../identity/core.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { connectorReconnect } from '../oauth/routes.ts';
+import { sessionRef } from '../identity/sessions.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
 import { REAUTH_LOGIN_PATH, deleteConfirmMethod, reauthMaxAgeS, reauthValidUntil, refuseSharedDelete, requireRecentReauth, sharedDeleteUrl } from '../identity/accountDelete.ts';
@@ -314,7 +315,16 @@ publicAuthRoutes.get(
 );
 
 // + connectorReconnect (ADR-082, server/oauth/routes.ts): whether to ask this user to reconnect their AI connectors.
-authRoutes.get('/me', h(async (req) => ({ ...req.user, connectorReconnect: await connectorReconnect(req) })));
+// + sessionRef (web sessions only, server/identity/sessions.ts): the name of this session, which the web app sends back
+// with its sign-out so that a late one cannot end a newer session.
+authRoutes.get(
+  '/me',
+  h(async (req) => ({
+    ...req.user,
+    connectorReconnect: await connectorReconnect(req),
+    ...(req.identity?.kind === 'bff' && req.identity.bffSessionId ? { sessionRef: sessionRef(req.identity.bffSessionId) } : {}),
+  })),
+);
 
 // Confirm with the 6-digit code from the email (signed in, unverified). Wrong codes count; after CODE_MAX_ATTEMPTS
 // the code and link end and a new email is needed (server/verification.ts). Per-IP limited like /auth/verify-email.
