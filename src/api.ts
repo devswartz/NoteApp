@@ -32,7 +32,7 @@ import { detectPlatform, platform } from './platform/index.ts';
 import { mobileServerUrl, REFRESH_TOKEN_KEY, serverBuild } from './platform/serverUrl.ts';
 import { mayTryMigration, type MigrateTries } from './lib/authMigration.ts';
 import { isLeaving, leavePage, startOverPending } from './lib/freshPage.ts';
-import { createSignOutPending, type LogoutAnswer, type Settled } from './lib/signOutPending.ts';
+import { createSignOutPending, FRESH_LOGIN_KEY, type LogoutAnswer, type SessionName, type Settled } from './lib/signOutPending.ts';
 
 // The desktop shell injects its configured server before any script runs. Only
 // trusted inside Tauri and only as a string, so a DOM element with that id
@@ -175,10 +175,44 @@ async function sendSignOut(ref: string | null): Promise<LogoutAnswer | null> {
       body: JSON.stringify(ref ? { for: ref } : {}),
       signal: stop.signal,
     });
-    const body = (r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null) as Omit<LogoutAnswer, 'status'> | null;
-    return { status: r.status, code: body?.code, session: body?.session, endSessionUrl: body?.endSessionUrl };
+    // Only our server's own JSON counts as an answer (signOutPending.ts `certain`): not a page that something on the
+    // way put in its place.
+    const json: unknown = r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null;
+    const body = (json && typeof json === 'object' && !Array.isArray(json) ? json : {}) as Record<string, unknown>;
+    const url = body.endSessionUrl;
+    return {
+      status: r.status,
+      ok: body.ok === true,
+      error: typeof body.error === 'string',
+      code: typeof body.code === 'string' ? body.code : undefined,
+      session: typeof body.session === 'string' ? body.session : undefined,
+      endSessionUrl: typeof url === 'string' || url === null ? url : undefined,
+    };
   } catch {
     return null; // no network, or no answer in time
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long the question "which session is this?" may take when Sign out is pressed. */
+const SESSION_NAME_TIMEOUT_MS = 4_000;
+
+/** Which session the browser's cookie holds right now, from the server. Null: no certain answer. */
+async function sessionName(): Promise<SessionName | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), SESSION_NAME_TIMEOUT_MS);
+  try {
+    const r = await fetch(apiUrl('/me'), { credentials: 'same-origin', signal: stop.signal });
+    const json: unknown = r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null;
+    const body = (json && typeof json === 'object' && !Array.isArray(json) ? json : null) as Record<string, unknown> | null;
+    if (!body) return null;
+    if (r.status === 401) return { signedIn: false, ref: null };
+    if (!r.ok || typeof body.id !== 'string') return null;
+    return { signedIn: true, ref: typeof body.sessionRef === 'string' && body.sessionRef ? body.sessionRef : null };
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -187,6 +221,7 @@ async function sendSignOut(ref: string | null): Promise<LogoutAnswer | null> {
 const signOutPending = createSignOutPending({
   kv: platform.kv,
   send: sendSignOut,
+  name: sessionName,
   // Its own lock: finishing runs inside the refresh lock (refreshSession), and these locks don't nest.
   lock: (fn) => platform.withLock('noteapp-sign-out', fn),
   newId: () => newActionKey(),
@@ -272,13 +307,35 @@ export async function beforeSignIn(): Promise<{ goTo: string | null; fresh: bool
   if (!sameOriginApi()) return { goTo: null, fresh: false };
   const s = await finishSignOut({ asked: true }).catch((): Settled => ({ outcome: 'unfinished', done: false, endSessionUrl: null }));
   if (s.endSessionUrl) return { goTo: takeEndSessionUrl() ?? s.endSessionUrl, fresh: false };
+  return { goTo: null, fresh: signInFollows() };
+}
+
+/**
+ * A sign-in is about to start and nothing more is tried for a pending sign-out (it was tried a moment ago: by
+ * beforeSignIn, or by the sign-out this sign-in follows at once). Returns whether the sign-in should ask the core for
+ * a fresh login.
+ */
+export function signInFollows(): boolean {
+  if (!sameOriginApi()) return false;
   const fresh = signOutPending.freshLoginOwed();
+  const entry = signOutPending.pending();
   // Still pending for a session nobody can name: it can never be finished unasked, and it must not keep the new
   // sign-in out. (One for a named session stays: the server tells it apart from the new session.)
-  if (!s.done && signOutPending.pending()?.ref === null) signOutPending.drop();
+  if (entry && entry.ref === null) signOutPending.drop();
   // For a named session it stays, marked: the new session is told apart by its name (cookieUser).
-  else if (!s.done) signOutPending.markSignIn();
-  return { goTo: null, fresh };
+  else if (entry) signOutPending.markSignIn();
+  return fresh;
+}
+
+/**
+ * Before a sign-in with a password (a token session, not the cookie): a pending sign-out of the cookie session is
+ * tried once more, as the sign-in page's other button does. The core's own sign-out is not gone to from here; if it
+ * was due, the next sign-in through the core asks for a fresh login instead.
+ */
+export async function beforePasswordSignIn(): Promise<void> {
+  if (!sameOriginApi() || !signOutPending.pending()) return;
+  const { goTo } = await beforeSignIn().catch(() => ({ goTo: null }));
+  if (goTo) platform.kv.set(FRESH_LOGIN_KEY, '1');
 }
 
 /** The signed-in user of a cookie session, or null. Only tried on the API's own origin and without a stored refresh token. */
@@ -423,7 +480,7 @@ export async function endSession() {
   if (sameOriginApi() && (cookieSession || (!refreshToken && detectPlatform() === 'web'))) {
     cookieSession = false;
     // Whatever asks for the session meanwhile (a request answered 401) waits for this attempt and sends no second one.
-    const first = signOutPending.begin(signOutPending.session()).then((s) => {
+    const first = signOutPending.begin().then((s) => {
       if (!s.done) lastUnfinishedAt = Date.now();
       return s;
     });

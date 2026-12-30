@@ -228,3 +228,65 @@ test('the server keeps answering the sign-out with an error: the login screen st
   expect(await pendingEntry(page)).toBeNull();
   await ctx.close();
 });
+
+// A tab can hold an older name for the session than the browser's cookie: every sign-in makes a new session, and a tab
+// that was open meanwhile is not told. Signing out there must still end the session the browser is on.
+for (const offline of [false, true])
+  test(`signing out ${offline ? 'offline' : 'online'} in a tab that was open while another tab signed in again: the session the browser holds is ended`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const ctx = await browser.newContext();
+    const setOffline = await network(ctx);
+    const one = await ctx.newPage();
+    await signIn(one);
+    const refOf = async () => ((await (await ctx.request.get(`${origin}/api/me`)).json()) as { sessionRef?: string }).sessionRef;
+    const first = await refOf();
+    await one.waitForTimeout(2_000); // the first tab is idle from here on
+    const two = await ctx.newPage();
+    await signIn(two); // the same person again: a new session replaces the cookie
+    expect(await refOf()).not.toBe(first);
+    await two.close();
+
+    if (offline) await setOffline(true);
+    await accountMenu(one).click();
+    await one.getByRole('menuitem', { name: 'Sign out' }).click();
+    if (offline) {
+      await expect(loginCard(one)).toBeVisible({ timeout: 15_000 });
+      expect(await me(ctx)).toBe(200); // the server has not heard yet
+      await setOffline(false);
+    }
+    await expect.poll(() => me(ctx), { timeout: 20_000 }).toBe(401);
+    await confirmAtCore(one);
+    await expect(loginCard(one)).toBeVisible({ timeout: 15_000 });
+    await expect(accountMenu(one)).toHaveCount(0);
+    expect(await pendingEntry(one)).toBeNull();
+    await ctx.close();
+  });
+
+// Something between the browser and the server answers in its place (a captive portal, a proxy, a maintenance page).
+for (const kind of ['200 html', '404 html', '204 empty'] as const)
+  test(`an answer to the sign-out that is not the server's own (${kind}) leaves it unfinished`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await signIn(page);
+    await ctx.route('**/api/auth/oidc/logout', (r) =>
+      kind === '204 empty'
+        ? r.fulfill({ status: 204, body: '' })
+        : r.fulfill({ status: kind === '200 html' ? 200 : 404, contentType: 'text/html', body: '<html><body>Sign in to the network</body></html>' }),
+    );
+    await signOut(page);
+    const seen = signedInAnswers(page);
+    await page.waitForTimeout(3_000);
+    expect(await pendingEntry(page)).not.toBeNull();
+    expect(await me(ctx)).toBe(200); // the server never heard of it
+    await expect(loginCard(page)).toBeVisible();
+    // The server can be reached again: the next load finishes the sign-out and is signed out.
+    await ctx.unroute('**/api/auth/oidc/logout');
+    await page.reload();
+    await expect.poll(() => me(ctx), { timeout: 20_000 }).toBe(401);
+    await confirmAtCore(page);
+    await expect(loginCard(page)).toBeVisible({ timeout: 15_000 });
+    await expect(accountMenu(page)).toHaveCount(0);
+    expect(seen).toEqual([]);
+    await ctx.close();
+  });

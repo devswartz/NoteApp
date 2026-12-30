@@ -1,6 +1,7 @@
 // Signing in and out.
 import { taskHistory } from './taskHistory.ts';
 import {
+  beforePasswordSignIn,
   endSession,
   get,
   migrateToWebSession,
@@ -9,7 +10,7 @@ import {
   refreshSession,
   setSessionUser,
   setSignOutFinishedHandler,
-  signOutUnfinished,
+  signInFollows,
   startSession,
   takeEndSessionUrl,
   webSessionRef,
@@ -177,6 +178,8 @@ export async function signIn(mode: 'login' | 'register', body: Record<string, un
   // network, signing in can't work either: say so and keep waiting (an offline reload may not come back).
   if (startOverWaitsForNetwork()) throw new Error(t('signIn.offline'));
   if (startOverPending()) await leavePage();
+  // A sign-out of a web session that has not reached the server is tried again first (src/api.ts).
+  await beforePasswordSignIn();
   const s = await post<AuthSession>(`/auth/${mode}`, body);
   // A different person signing in on this device must not inherit the previous
   // user's cached notes and files (they survive if that session ended without a
@@ -311,7 +314,9 @@ async function doSignOut({ ask = true, discard = false, leaveTo }: SignOutOption
     // Signed in through the Universal Core: end its session too (it comes back to /login). Otherwise go where the
     // caller said, or load this page afresh: either way nothing of this session stays in memory for the next one
     // (src/lib/freshPage.ts).
-    const to = takeEndSessionUrl() ?? (detectPlatform() === 'web' ? leaveTo?.(signOutUnfinished()) : undefined);
+    // Going straight on to a sign-in (`leaveTo`) while this sign-out has not reached the server: the entry is marked
+    // as beforeSignIn does, so that the session of that sign-in is the one used when it comes back.
+    const to = takeEndSessionUrl() ?? (detectPlatform() === 'web' && leaveTo ? leaveTo(signInFollows()) : undefined);
     if (to) void leavePage(() => window.location.assign(to));
     else startOver();
   }
