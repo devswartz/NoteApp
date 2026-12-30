@@ -81,7 +81,12 @@ async function standInSheets(page: Page): Promise<Bff> {
     const bump = (key: string) => sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key) ?? 0) + 1));
     const real = WebSocket.prototype.close;
     WebSocket.prototype.close = function (...args: [number?, string?]) {
-      if (this.url.includes('/x/sheets/ws/')) bump('e2e.closed');
+      if (this.url.includes('/x/sheets/ws/')) {
+        bump('e2e.closed');
+        // Kept for this page: the socket and the state close() found it in (see the offline sign-out test).
+        const w = window as unknown as { __e2eClosed?: { ws: WebSocket; from: number }[] };
+        (w.__e2eClosed ??= []).push({ ws: this, from: this.readyState });
+      }
       return real.apply(this, args);
     };
     window.addEventListener('beforeunload', () => bump('e2e.beforeunload'), true);
@@ -309,4 +314,48 @@ test('text typed into a cell that is still open: sign-out asks before anything i
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(sheets(page).getByTestId('workbook-grid')).toBeVisible();
   expect([await counted(page, 'closed'), bff.conns[0]!.closedByPage]).toEqual([0, false]);
+});
+
+// The Sheets team's check for a sign-out without a network (sheets-web 0.1.16): after dispose() the module sends
+// nothing more and has called close() on the workbook's socket. So behind the login screen that socket must be closing
+// or closed (readyState 2 or 3) with one close() call that found it open; still open (1) would mean dispose() never
+// ran and edits would keep being sent. What the browser was handed before that may still arrive when the network
+// returns: nothing here claims it is gone.
+test('signing out without a network: the workbook is closed (dispose) before the login screen, and stays closed when the network returns', async ({ page, request, context }) => {
+  test.setTimeout(90_000);
+  const user = await createUser(request, 'Off Sheets');
+  const bff = await standInSheets(page);
+  await login(page, user);
+  await openBook(page, user, bff);
+  await mark(page);
+  const sockets = () =>
+    page.evaluate(() => ((window as unknown as { __e2eClosed?: { ws: WebSocket; from: number }[] }).__e2eClosed ?? []).map((c) => ({ from: c.from, now: c.ws.readyState })));
+  expect(await sockets()).toEqual([]); // open and in use
+
+  await context.setOffline(true);
+  await clickSignOut(page);
+  // The order stays: the module is asked, the person is asked, then unmount, dispose, sign out.
+  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes may be lost.');
+  expect(await sockets()).toEqual([]); // nothing is closed before the answer
+  await question(page).getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Email')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.suite-module')).toHaveCount(0);
+
+  // Behind the login screen, still the same page (it waits for the network before it loads afresh).
+  expect(await marked(page)).toBe(true);
+  const closed = await sockets();
+  expect(closed).toHaveLength(1);
+  expect(closed[0]!.from).toBe(1); // close() found it open: dispose() closed it, not a dropped line
+  expect([2, 3]).toContain(closed[0]!.now); // CLOSING or CLOSED, never OPEN
+  expect(await counted(page, 'closed')).toBe(1);
+
+  // The network returns: a fresh page on the login screen, and nothing of the workbook connects again.
+  const before = bff.calls.length;
+  await context.setOffline(false);
+  await expect.poll(() => marked(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByLabel('Email')).toBeVisible();
+  await page.waitForTimeout(8_000); // longer than the provider's first reconnects
+  expect(bff.calls.slice(before).filter((c) => c.startsWith('WS '))).toEqual([]);
+  expect(await counted(page, 'closed')).toBe(1);
 });
