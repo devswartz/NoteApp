@@ -15,7 +15,7 @@ import type { Tree } from '../../../shared/types.ts';
 import { canNestUnder, sectionDescendants } from '../../../shared/sections.ts';
 import { sidebar } from './sidebarState.ts';
 import { byPos, positionAt } from './treePosition.ts';
-import { pagesToMove } from './pageSelection.ts';
+import { pagesToMove, selectedOnScreen } from './pageSelection.ts';
 
 import { useDnd, usePanePin, clearPanePin, installDndSafetyNet, clearDnd, type DragKind, type Where, type DndState } from './dndState.ts';
 export { useDnd, usePanePin, clearPanePin, installDndSafetyNet, clearDnd };
@@ -26,10 +26,19 @@ const MIME = 'application/x-noteapp-tree';
 
 // ───────────── Multi-page selection (Ctrl/Cmd-click, Shift-click) ─────────────
 
-/** The selected pages of the page list. Empty = just the open page (a plain click resets to that). */
+/**
+ * The selected pages of the page list. Empty = just the open page (a plain click resets to that). The selection
+ * belongs to the list on screen: a page whose row leaves it (another section is shown, its section is folded away, it
+ * was moved or deleted) leaves the selection too (`dropFromPageSel`, called by the row).
+ */
 export const usePageSel = create<{ ids: string[]; anchor: string | null }>(() => ({ ids: [], anchor: null }));
 export const clearPageSel = () => {
   if (usePageSel.getState().ids.length) usePageSel.setState({ ids: [], anchor: null });
+};
+/** Take a page out of the selection: its row is no longer in the list on screen. */
+export const dropFromPageSel = (id: string) => {
+  const cur = usePageSel.getState();
+  if (cur.ids.includes(id)) usePageSel.setState({ ids: cur.ids.filter((x) => x !== id), anchor: cur.anchor === id ? null : cur.anchor });
 };
 export const openPageId = () => /\/p\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null;
 /** Page ids of the rows on screen, top to bottom, in the list `from` sits in. */
@@ -38,8 +47,8 @@ function visiblePageIds(from: HTMLElement): string[] {
   return [...scope.querySelectorAll<HTMLElement>('[data-page-id]')].map((r) => r.dataset.pageId!);
 }
 /**
- * The pages a move that starts on page `id` takes: the whole selection when `id` is one of several selected pages
- * (top to bottom), else just `id`. `row` is the page's row, when the caller has it.
+ * The pages a move or delete that starts on page `id` takes: the selected pages in the list on screen when `id` is one
+ * of several (top to bottom), else just `id`. `row` is the page's row, when the caller has it.
  */
 export function pagesFor(id: string, row?: HTMLElement | null): string[] {
   const sel = usePageSel.getState().ids;
@@ -60,7 +69,9 @@ export function selectPageClick(e: { ctrlKey: boolean; metaKey: boolean; shiftKe
     const range = a < 0 || b < 0 ? [id] : order.slice(Math.min(a, b), Math.max(a, b) + 1);
     usePageSel.setState({ ids: range, anchor });
   } else {
-    const base = cur.ids.length ? cur.ids : openPageId() && openPageId() !== id ? [openPageId()!] : [];
+    // Only pages of the list on screen: not an open page of another section, nor a page that has left the list.
+    const order = visiblePageIds(e.currentTarget as HTMLElement);
+    const base = selectedOnScreen(cur.ids.length ? cur.ids : openPageId() && openPageId() !== id ? [openPageId()!] : [], order);
     usePageSel.setState({ ids: base.includes(id) ? base.filter((x) => x !== id) : [...base, id], anchor: id });
   }
   return true;

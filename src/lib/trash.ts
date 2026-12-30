@@ -76,7 +76,7 @@ export async function movePagesToTrash(ids: string[], after?: () => void): Promi
   try {
     const r = await post<{ pages: number; tasks: number; kept: number }>('/pages/trash', { pageIds: ids, keepOpenTasks });
     after?.();
-    toast(pagesTrashedText(count, r.tasks, r.kept), { action: { label: t('common.undo'), run: () => void restorePagesFromTrash(ids) } });
+    toast(pagesTrashedText(r.pages ?? count, r.tasks, r.kept), { action: { label: t('common.undo'), run: () => void restorePagesFromTrash(ids) } });
   } catch (e) {
     errorToast(e);
   }

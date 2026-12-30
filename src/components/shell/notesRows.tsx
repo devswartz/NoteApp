@@ -39,7 +39,7 @@ import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { useUnified } from '../../store/unified.ts';
 import { moveTargets, openMoveNotebook } from './MoveNotebookDialog.tsx';
-import { byPos, clearPageSel, dragProps, dropClass, dropPages, dropProps, moveSection, openPageId, pagesFor, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
+import { byPos, clearPageSel, dragProps, dropFromPageSel, dropClass, dropPages, dropProps, moveSection, openPageId, pagesFor, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { movePagesToTrash, moveToTrash } from '../../lib/trash.ts';
 import { importPdfAsPage } from '../../printout/importPdf.ts';
@@ -399,6 +399,9 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
   });
   const drop = useDnd((s) => s.drop);
   const multi = usePageSel((s) => !favorite && !flat && s.ids.includes(page.id));
+  // The selection belongs to the list on screen: when this row leaves it, the page leaves the selection.
+  const listed = !favorite && !flat;
+  useEffect(() => (listed ? () => dropFromPageSel(page.id) : undefined), [listed, page.id]);
   const navigate = useNavigate();
   const rowId = favorite ? `fav-${page.id}` : flat ? `recent-${page.id}` : page.id;
   const menu = useContextMenu(() => (
