@@ -8,6 +8,16 @@
 > **2026-12-29, deploy contract (v1.5.128):** new optional variable `CLOSED_ORG_RETENTION_HOLD` (unset = no hold;
 > `docs/DEPLOY_CONTRACT.md`). The homelab owner is to be told. Rollback: v1.5.127 ignores the hold.
 
+> **2026-12-30, deploy contract (v1.5.129):** the homelab owner is to be told. **Before rolling back to v1.5.128**, set
+> both `CLOSED_ORG_RETENTION_HOLD=*` and `CORE_ACCOUNT_ERASURE=off`, restart, and leave both set until v1.5.129 or
+> newer runs again (from reading v1.5.128's code; not run). Without them v1.5.128 would delete kept workspaces that
+> other people are in once their organization has been closed 30 days, possibly also workspaces kept because their
+> owner was unknown, and would erase open deletion tasks by the old rule, without asking the account service again.
+>
+> **Operator, before using `not_theirs`** on a kept workspace: check who created it. If the erased account did (or the
+> creator is now "Deleted user"), leave the entry kept: `not_theirs` would report the deletion as erased while that
+> person's pages are still stored. The kept list does not show the creator yet.
+
 ## ▶ CURRENT STATE (2026-11-06 13:25 UTC) — read this first
 - **Product name:** Notivelo (`APP_NAME`); internal ids (image, DB file, storage keys) stay `noteapp`.
 - **Prod:** app.notiveloapp.com runs `v0.1.2` (tag at 3d44a4b) with `SIGNUP_MODE=open`. **Staging** follows `main`.
