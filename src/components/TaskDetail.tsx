@@ -15,7 +15,7 @@ import { resolveMember } from './TaskRow.tsx';
 import type { Task } from '../../shared/types.ts';
 import { get } from '../api.ts';
 import { renderInline } from '../lib/markdown.tsx';
-import { Avatar, Dropdown, Modal } from './ui.tsx';
+import { Avatar, Dropdown, Modal, SOMEONE_ELSE, UnnamedAvatar } from './ui.tsx';
 import { AssigneeMenu, DueMenu, PRIORITY_COLORS, PriorityMenu, TaskCheckbox, useTaskPerson } from './TaskControls.tsx';
 import { RecurrencePicker, ReminderPicker } from './notifications/index.ts';
 import { describeDue, dueTone, PRIORITY_LABEL, relativeTime } from '../lib/format.ts';
@@ -135,7 +135,7 @@ export function TaskDetail() {
             <Dropdown
               disabled={!canEdit}
               buttonClass="prop-btn"
-              trigger={assignee ? <><Avatar user={assignee} size={18} /> {assignee.name}</> : <span className="muted">Unassigned</span>}
+              trigger={assignee ? <><Avatar user={assignee} size={18} /> {assignee.name}</> : task.assigneeId ? <><UnnamedAvatar size={18} /> {SOMEONE_ELSE}</> : <span className="muted">Unassigned</span>}
             >
               <AssigneeMenu value={task.assigneeId} teamId={task.teamId} task={task} onChange={(assigneeId) => void updateTask(task.id, { assigneeId })} />
             </Dropdown>

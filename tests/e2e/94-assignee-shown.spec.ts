@@ -143,3 +143,57 @@ test('someone with a view-only share of the page sees who its tasks are assigned
   await o.context.close();
   await a.context.close();
 });
+
+test('an assignee whose name the viewer is not given shows as someone else, not as unassigned', async ({ browser, request }) => {
+  const alice = await createUser(request, 'Alice Host');
+  const nora = await createUser(request, 'Nora Elsewhere');
+  const gary = await createUser(request, 'Gary Gone');
+  const eddie = await createUser(request, 'Eddie Outside');
+  // Nora is in the workspace but cannot open the private notebook; Gary leaves after his task is completed.
+  const teamId = await createTeam(request, alice, [{ user: nora, role: 'member' }, { user: gary, role: 'member' }], 'Host Team');
+  const { pageId } = await createPage(request, alice, { wsId: teamId, notebook: 'Host notebook', page: 'Joint draft', visibility: 'private' });
+  await api(request, 'POST', `/pages/${pageId}/shares`, alice.token, { email: eddie.email, canEdit: true });
+
+  const a = await userPage(browser, alice);
+  await openPage(a.page, teamId, pageId);
+  await writeTasks(a.page, request, alice, teamId, [
+    { title: 'For Nora', assigneeId: nora.id },
+    { title: 'For Gary', assigneeId: gary.id },
+  ]);
+  const idOf = async (title: string) => (await listTasks(request, alice, teamId)).find((t) => t.title === title)!;
+  await api(request, 'PATCH', `/tasks/${(await idOf('For Gary')).id}`, alice.token, { status: 'done' });
+  await api(request, 'DELETE', `/workspaces/${teamId}/members/${gary.id}`, alice.token);
+
+  const someoneElse = (page: Page, title: string) => expect.soft(lineAssignee(page, title)).toHaveAttribute('title', 'Assigned to someone else');
+  /** Opening the assignee picker and closing it again leaves the task with the same assignee. */
+  const pickerLeavesIt = async (page: Page, title: string, assigneeId: string) => {
+    await taskRef(page, title).locator('.avatar-btn').click();
+    const menu = page.locator('.menu', { hasText: 'Unassigned' });
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('.menu-check')).toHaveCount(0); // nobody is ticked, Unassigned neither
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await someoneElse(page, title);
+    expect((await idOf(title)).assigneeId).toBe(assigneeId);
+  };
+
+  // The person the page is shared with: both tasks are assigned, to nobody they are told the name of.
+  const e = await userPage(browser, eddie);
+  await e.page.goto(`/shared/${pageId}`);
+  await expect(taskRef(e.page, 'For Nora')).toBeVisible({ timeout: 15_000 });
+  await someoneElse(e.page, 'For Nora');
+  await someoneElse(e.page, 'For Gary');
+  await pickerLeavesIt(e.page, 'For Nora', nora.id);
+  await expect(e.page.getByText(/Nora Elsewhere|Gary Gone/)).toHaveCount(0);
+  await e.context.close();
+
+  // The owner knows the teammate by name; the one who left is someone else, on the line and in the task panel.
+  await a.page.reload();
+  await expect(taskRef(a.page, 'For Nora')).toBeVisible({ timeout: 15_000 });
+  await expectAssignee(a.page, 'For Nora', 'Nora Elsewhere');
+  await someoneElse(a.page, 'For Gary');
+  await expect.soft(await panelAssignee(a.page, 'For Gary')).toHaveText('Someone else');
+  await closePanel(a.page);
+  await pickerLeavesIt(a.page, 'For Gary', gary.id);
+  await a.context.close();
+});

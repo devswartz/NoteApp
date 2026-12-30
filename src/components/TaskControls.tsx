@@ -6,7 +6,7 @@ import { groupAssignees } from '../lib/assigneeGroups.ts';
 import { loadPagePeople, useShared } from './sharing/sharedPages.ts';
 import { addDays, parseISODate, today, toISODate, describeRecurrence } from '../../shared/dates.ts';
 import type { Priority, Recurrence, Task } from '../../shared/types.ts';
-import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, useClosePopover } from './ui.tsx';
+import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, UnnamedAvatar, useClosePopover } from './ui.tsx';
 import { describeDue, dueTone, formatTime, initials } from '../lib/format.ts';
 import { MiniCalendar } from './MiniCalendar.tsx';
 import { useWsPeople } from '../pages/tasks/wsPeople.ts';
@@ -277,12 +277,15 @@ export function useTaskPerson(task: { pageId: string | null; workspaceId: string
 
 export function AssigneeChip({ task, onChange, readOnly }: { task: Task; onChange: (id: string | null) => void; readOnly?: boolean }) {
   const member = useTaskPerson(task, task.assigneeId);
+  // Assigned, but this viewer is not given the name (a member who cannot open the shared page, or someone who has
+  // left the workspace): say so, rather than show the task as unassigned.
+  const someone = !!task.assigneeId && !member;
   // The accessible name starts with the visible initials ("label in name", WCAG 2.5.3).
-  const label = member ? `${initials(member.name)} – assigned to ${member.name}` : 'Unassigned';
-  const avatar = <Avatar user={member} size={20} title={label} />;
-  if (readOnly) return member ? avatar : null;
+  const label = member ? `${initials(member.name)} – assigned to ${member.name}` : someone ? 'Assigned to someone else' : 'Unassigned';
+  const avatar = someone ? <UnnamedAvatar size={20} title={label} /> : <Avatar user={member} size={20} title={label} />;
+  if (readOnly) return task.assigneeId ? avatar : null;
   return (
-    <Dropdown trigger={avatar} buttonClass={`avatar-btn ${member ? '' : 'avatar-btn-empty'}`} title={member ? label : 'Assign'} placement="bottom-end">
+    <Dropdown trigger={avatar} buttonClass={`avatar-btn ${task.assigneeId ? '' : 'avatar-btn-empty'}`} title={task.assigneeId ? label : 'Assign'} placement="bottom-end">
       <AssigneeMenu value={task.assigneeId} onChange={onChange} task={task} />
     </Dropdown>
   );
