@@ -576,15 +576,19 @@ for (const state of ['offline, line back after the other person signed in', 'off
 test('unsaved notes, the whole browser offline when the second tab signs out: they do not come back', async ({ page, context, request }) => {
   test.setTimeout(150_000);
   const ada = await createUser(request, 'Ada Plane');
-  const bff = await typeUnsent(page, ada);
+  // With the Slides socket still open, so that the page closing it can be seen.
+  const bff = await typeUnsent(page, ada, true);
   const other = await secondTab(page, ada);
   await mark(page);
   await context.setOffline(true);
   await clickSignOut(other);
-  await expect.poll(() => marked(page).catch(() => false), { timeout: 15_000 }).toBe(false); // left, though offline
-  await page.waitForTimeout(2_000);
+  // Offline, the first tab may start over at once or sign out where it stands and load again later. Either way it
+  // closes its modules and leaves the deck now, and is a fresh page once the network is back.
+  await expect.poll(() => bff.conns.at(-1)!.closedByPage).toBe(true);
+  await expect(notes(page)).toHaveCount(0);
   await context.setOffline(false);
-  bff.offline = false;
+  bff.deaf = false;
+  await expect.poll(() => marked(page).catch(() => true)).toBe(false);
   // Whatever the second tab's sign-out managed offline, the first person signs in (again) and opens the deck.
   await page.goto('/login');
   if (await page.getByLabel('Email').isVisible({ timeout: 5_000 }).catch(() => false)) await signInHere(page, ada);
