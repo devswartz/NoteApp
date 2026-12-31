@@ -27,10 +27,21 @@ fun AppState.openedView(): SavedViewInfo? = savedViews.firstOrNull { it.id == op
 
 /**
  * The one condition behind every Reset (the tablet ribbon's button and the ⋯ menu's "Reset view"); null: nothing to reset.
+ * Filters, sort, group or Completed differ from how the view opened; on a saved view also its list or calendar, or its
+ * workspaces (or the ones it picked are all gone). A built-in view's ticks and list or calendar are the person's own.
  * [sort] is the sort on screen (a built-in view's Manual is kept on the device).
  */
 fun AppState.taskReset(sort: TaskSort = taskView.sort): TaskReset? {
     // What Reset goes back to: the opened saved view, else the list as it starts.
-    val start = openedView()?.let { ViewQuery.decode(it.queryJson) } ?: TaskView.of(taskList)
-    return if (ViewQuery.same(taskView.copy(sort = sort), start)) null else TaskReset(start)
+    val saved = openedView()
+    val start = saved?.let { ViewQuery.decode(it.queryJson) } ?: TaskView.of(taskList)
+    val setup = !ViewQuery.same(taskView.copy(sort = sort), start)
+    if (saved == null) return if (setup) TaskReset(start) else null
+    // Compared as scopes, so every workspace ticked and none ticked are the same (also for a shared view in the only workspace).
+    val ticks = TasksAcross.filterOf(saved, workspaces)
+        ?.takeIf { TasksAcross.scopeOf(it, workspaces) != TasksAcross.scopeOf(taskWorkspaces, workspaces) }
+    val presentation = TasksAcross.presentationDiffers(saved, tasksCalendar, calendar.mode)
+    if (!setup && ticks == null && !presentation && !saved.scopeGone) return null
+    val asCalendar = saved.presentation == SavedViewPresentation.CALENDAR
+    return TaskReset(start, ticks, asCalendar, if (asCalendar) with(TasksAcross) { saved.calendarMode.toMode() } else null)
 }

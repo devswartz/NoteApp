@@ -170,7 +170,7 @@ fun MoreFiltersMenu(state: AppState, actions: ShellActions, expanded: Boolean, o
 
 /**
  * The Tasks ribbon's Organise and Filter groups (`SectionRibbons.tsx`): Group, Sort, Completed, Status,
- * Assignee (not where the list is yours anyway), Tags, Team, Priority, More filters, Clear filters. [button] draws a ribbon button.
+ * Assignee (not where the list is yours anyway), Tags, Team, Priority, More filters, Reset. [button] draws a ribbon button.
  */
 @Composable
 fun TaskRibbonFilters(
@@ -183,6 +183,7 @@ fun TaskRibbonFilters(
     val v = state.taskView
     var open by remember { mutableStateOf<String?>(null) }
     val dismiss = { open = null }
+    val order = rememberTaskOrder(state, actions)
     Box {
         button(Ic.layers, true, false, true) { open = "group" }
         Menu(open == "group", dismiss) {
@@ -193,7 +194,6 @@ fun TaskRibbonFilters(
         }
     }
     Box {
-        val order = rememberTaskOrder(state, actions)
         button(Ic.arrowUpDown, true, false, true) { open = "sort" }
         Menu(open == "sort", dismiss) {
             for (s in TaskSort.entries) MenuRow(s.label, s == order.sort, icon = if (s == order.sort) Ic.check else null) {
@@ -215,7 +215,8 @@ fun TaskRibbonFilters(
         button(Ic.slidersHorizontal, true, MORE_FILTERS.any { v.isOn(it) }, true) { open = "more" }
         MoreFiltersMenu(state, actions, open == "more", dismiss)
     }
-    button(Ic.funnelX, v.activeKinds.isNotEmpty(), false, false) { actions.setTaskView(v.clearedAll()) }
+    // Reset (the web ribbon's): back to how the view opens, offered as "Reset view" is.
+    button(Ic.funnelX, order.reset != null, false, false) { order.reset?.invoke() }
 }
 
 /**
