@@ -35,6 +35,7 @@ import { requestLog } from '../requests.ts';
 import { workspaceAuthority } from './authority.ts';
 import { INBOX_TYPES, enqueue, webhookSecrets } from './webhookInbox.ts';
 import { deletionNotice, recordDeletion } from './accountErasure.ts';
+import { isRequestEvent, recordRequestEvent, requestRecording } from './deletionRequests.ts';
 
 const LOGIN_TTL_S = 10 * 60;
 const BROWSER_COOKIE = 'nv_oidc';
@@ -389,6 +390,10 @@ oidcRoutes.post(
 //                                                                     the verified address (data.email is not used)
 //   account.deleted                                                   subject = sub → erasure task, erase, confirm
 //                                                                     (every mode; server/identity/accountErasure.ts)
+//   account.deletion_requested | account.deletion_cancelled           subject = sub: the request is put on record, only
+//                                                                     while SHARED_SPACE_WARNING=record (every mode;
+//                                                                     server/identity/deletionRequests.ts). Otherwise
+//                                                                     202, ignored, like any unknown type.
 // Events whose data.membership_version / data.version is at or below what we hold are acknowledged and skipped.
 // Unknown types: 202, ignored.
 
@@ -492,6 +497,19 @@ oidcRoutes.post('/core/webhooks', requireHonoured, coreWebhookBody, async (req, 
       return void res.status(r === 'queued' ? 202 : 200).json({ ok: true, ...(r === 'duplicate' ? { duplicate: true } : { queued: true }) });
     } catch (err) {
       log.warn('core account.deleted not recorded; the core will retry', { err: err instanceof Error ? err.message : String(err) });
+      return void res.status(503).json({ error: 'Temporarily unavailable' });
+    }
+  }
+  // A request to delete an account, or its cancel (every mode): put on record, nothing else. Answered 202 whatever was
+  // done with it (stored, a repeat, an old one, nobody here with that id): the core has nothing to retry. A
+  // database failure answers 503, and so does an account read that is needed and cannot be made or applied just now.
+  // With the switch off these two types fall through and are ignored as before.
+  if (isRequestEvent(ev.type) && requestRecording() === 'record') {
+    try {
+      const outcome = await recordRequestEvent(ev.type, ev.subject, ev.data && typeof ev.data === 'object' ? ev.data : {});
+      return void res.status(202).json({ ok: true, ...(outcome === 'stored' ? { recorded: true } : { ignored: true }) });
+    } catch (err) {
+      log.warn('core deletion request not recorded; the core will retry', { type: ev.type, err: err instanceof Error ? err.message : String(err) });
       return void res.status(503).json({ error: 'Temporarily unavailable' });
     }
   }

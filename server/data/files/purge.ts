@@ -132,6 +132,7 @@ export const REFERENCE_SKIP: Record<string, '*' | string[]> = {
   refresh_tokens: '*',
   // Core identity sync, membership and bookkeeping: ids, roles, states.
   core_account_deletions: '*',
+  core_deletion_requests: '*',
   core_entitlements: '*',
   core_ignored_orgs: '*',
   core_invite_grants: '*',

@@ -12,6 +12,7 @@ import { inTx } from './platform/db/index.ts';
 import { withAccountScope, type Db } from './data/db.ts';
 import * as repo from './data/accounts/repo.ts';
 import * as grantsRepo from './data/grants/repo.ts';
+import * as requestsRepo from './data/deletionRequests/repo.ts';
 import { holdWorkspaceFiles, settleHeldFiles } from './data/files/workspaceFiles.ts';
 import { rowToTask } from './data/tasks/repo.ts';
 import type { TaskRow } from './data/tasks/core.ts';
@@ -494,8 +495,11 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     // 8. Re-point authorship in what stays, then delete the user. Memberships, notebook shares, sessions, push and device
     //    tokens, notifications, reminders and settings cascade; assignee, activity actor and version author become NULL.
     await repo.clearAssignedBy(tx, userId); // losing their assignee below
+    const requestIds = await requestsRepo.idsOfUser(tx, userId);
     for (const d of USER_FK_DECISIONS) await repo.repointUser(tx, d.table, d.column, DELETED_USER_ID, userId);
     await repo.deleteUser(tx, userId);
+    // The record of a request to delete the account (deletionRequests.ts) holds the person's id: it goes with them.
+    await requestsRepo.deleteWithoutPerson(tx, requestIds);
 
     // 9. What the caller removes in the same transaction (core erasure: the account's closed personal workspaces).
     //    Before step 10, so that the search there sees the final state: a file that only a page of such a workspace

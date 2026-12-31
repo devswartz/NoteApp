@@ -58,9 +58,11 @@ By the core's events, [core-account-erasure.md](core-account-erasure.md) (`serve
 
 * The `account.deleted` webhook (every authority mode), plus a poll of `GET /v1/deletions?status=open` at start-up and
   every 15 minutes. Access is revoked on receipt; then the data is erased and the erasure confirmed to the core.
-* `account.deletion_requested` and a cancel event are not handled: the webhook answers 202 and nothing changes. During
-  the wait Notivelo erases nothing, so there is nothing to undo on a cancel. Nothing counts days here: the core's
-  `final_at` is 30 days by default, an operator can bring it forward and a legal hold makes it later, so only the
+* `account.deletion_requested` and `account.deletion_cancelled` are not acted on: by default the webhook answers 202
+  and nothing changes; with `SHARED_SPACE_WARNING=record` they are stored and nothing else happens (*Deletion requests
+  on record*, below). During the wait Notivelo erases nothing, so there is nothing to undo on a cancel. Nothing counts
+  days here: the core's `final_at` is 30 days by default, it can be brought forward down to "now" without an event, and
+  it can lie in the past while the account still reads `deleting` (a legal hold, an erasure that failed), so only the
   `account.deleted` event (or an open entry in `/v1/deletions`) starts the erasure.
 * During the wait the core sets the organisations the person is alone in, the personal one included, to `closing`
   (`org.updated`); a cancel sets them back to `active`. In local authority these events are stored and not applied. In
@@ -101,6 +103,114 @@ Notes, reported and not changed here:
    block, and it removes more (the core subject's rows: grants, feed and metrics rows).
 3. The app shows no "deletion pending" notice during the wait, and raises no alert when a deletion is overdue while
    `CORE_ACCOUNT_ERASURE=off`.
+
+## Deletion requests on record
+
+`server/identity/deletionRequests.ts`, table `core_deletion_requests` (migration 051, SQLite and Postgres),
+`tests/core-deletion-requests.test.ts`. It only remembers the request. A shared workspace carries on with its remaining
+members when someone deletes their account; the handover is the account service's and is not part of this. It deletes
+nothing, shows nothing and sends nothing, and nothing reads the rows yet.
+
+**Switch.** `SHARED_SPACE_WARNING=record` stores. Unset, `off` or any other value is off (the default): the two events
+are answered `202 {ok, ignored}` exactly as before, no account is read, and nothing is written. The variable is read on
+every use.
+
+**What is stored.** One row per request, keyed by the core's `deletion_id`: the person (`sub`), `account_version`,
+`requested_at`, the planned day (`final_at`), a status, where it came from (`webhook` or `poll`) and when it was last
+checked. The events are taken in every authority mode. What the core does is described here per core 1.18.1 code; it
+has not been tested against a core.
+
+**The three statuses.**
+
+* `pending`: the request stands. One person never has two pending rows (a unique index refuses a second one).
+* `cancelled`: the person's own cancel event arrived. Nothing makes the row pending again: a new request has a new id,
+  and a cancelled id is not used again.
+* `ended`: this server's own conclusion that the request is over: a newer request arrived, or an account read named
+  another request or said none is open. Because it is a conclusion, it can be corrected: an account read that names
+  the row makes it pending again, and its cancel event makes it `cancelled`.
+
+That is how the two are told apart when a read names a closed row: `cancelled` came from the person and stays;
+`ended` came from us and gives way to the read.
+
+| Case | Result |
+|---|---|
+| Request for a new id, with a version above every stored one | stored `pending`; the person's pending row with a lower version becomes `ended` |
+| The same event again | nothing changes |
+| Cancel, with or without a version | its own id becomes `cancelled`, in either order: a cancel that arrives first leaves a `cancelled` row and the late request changes nothing |
+| Request with an `account_version` at or below the highest stored for the person | an old event: ignored |
+| New request after a cancel (new id, higher version) | stored `pending` |
+| Request without a usable `account_version` (missing, not a whole number, negative, too large), or while the person's pending row has no version | not ordered: the account is read, and only what the read says is stored (below) |
+| Either event once an erasure task exists for the person (`account.deleted` was received) | ignored |
+| Nobody here has that `sub`, or the event has no usable `deletion_id` | 202, nothing stored |
+| The id is another person's row | ignored, the row is not changed |
+
+`account_version` is compared only between one person's account events, never with organisation or membership
+events. A moved `final_at` and a hold do not raise it and send no event, so the planned day is never decided by the
+version.
+
+**A request that cannot be ordered.** The core always sends a version, so this is a guard. Such an event triggers
+`GET /v1/accounts/{sub}`. If the read names this request, the row is stored (or confirmed) with the event's dates. If
+it names another one or none, nothing is stored from the event and it is answered 202. So too when `/v1/accounts`
+itself refuses the read of this account (403, 404). Every other failed read answers 503 and the core sends the event
+again: a 401, any refusal by the token endpoint (also `invalid_client` and `invalid_scope`), 408, 429, 5xx, no answer.
+When something of the person was stored or closed during the read, the account is read once more; if that happens
+during the second read too, the webhook answers 503.
+
+**The answer.** 202 with `recorded: true` when a row was written or changed, else `ignored: true`. 503 on a database
+failure or when a needed account read could not be made or applied, so the core retries. Neither the log line of such
+a failure nor an alert holds the person's id.
+
+**The account read.** While the switch is on, the 6-hourly housekeeping reads `GET /v1/accounts/{sub}` for people with
+a pending row (up to 50 a pass, the longest unchecked first; every read writes `checked_at`, whatever it found). The
+read is taken by its status, never by a missing request alone:
+
+| The read says | Result |
+|---|---|
+| `deleting` and a request that is pending here | the planned day becomes the one read, also at the same version, earlier or in the past. A day in the past changes nothing else: an account on hold reads like this |
+| `deleting` and a request that is not on record | stored `pending` (`poll`, with the read's version); the person's other pending row becomes `ended` |
+| `deleting` and a request that is `ended` here | pending again; the other pending row becomes `ended` |
+| `deleting` and a request that is `cancelled` here | nothing changes |
+| `active` or `suspended`, and no request | nothing is open: the pending row becomes `ended` and takes the read's version when that is higher (this is also how a cancel that was missed, for example while the switch was off, is caught up) |
+| `deleting` or `deleted` with no request, no status, an unknown status | no status changes. `deleted` with no request means the final erasure has begun; it is not a cancel |
+| 404, an error, no answer | written on the row (`check_error`), nothing else. A 404 is not proof of an erasure or of a cancel |
+| a version below one already stored for the person | the read is from an earlier time: ignored |
+| a row of the person was stored or closed after the read was begun | the read may be from before that change: ignored. For an event that is waiting for it the account is read once more; housekeeping reads again on a later pass |
+
+Reading the account needs `core:accounts.read` in `CORE_SERVICE_SCOPES`. It is not in the default and must not be
+added before the core's owners confirmed the grant for that environment: an ungranted scope fails the whole
+service-token request (`invalid_scope`), which stops every core read, not just this one. Without it the events that
+carry a version are still stored and the planned day stays as the request event said.
+
+**Several processes.** Every transaction that changes a person's requests first locks that person's account rows
+(`lockPerson`; on Postgres a row lock, SQLite has one writer). Two events, an event and a read, or an event and the
+deletion of the account then run one after the other, and the second sees what the first wrote. Without it a cancel
+could run while the request's row was not yet committed, write nothing and be lost
+(`tests/core-deletion-requests-pg.test.ts`, two real connections).
+
+**Personal data.** The row holds the person's id at the core. The erasure removes every row of the person (`purgeSub`,
+counted in the confirmation as part of `core_records_deleted`), and so does deleting the account here
+(`server/accounts.ts`), pending rows too. `cancelled` and `ended` rows are deleted 90 days after they closed, and rows
+of any status whose person has no account here are deleted by the same housekeeping, switch on or off. A `pending`
+row of a person who is still here is never pruned, however old its planned day.
+
+**Known gap.** 90 days after a cancel nothing here remembers it. If the core then replays the request event, it is
+stored as pending again, until the next account read (`active`, no request) ends it. Without `core:accounts.read` it
+would stay pending. Nothing acts on the rows yet; a later change that does must not rely on a row older than the
+last successful read.
+
+**Switched off after rows were stored.** No account is read and no event or read changes a row. The rows stay as they
+were (a cancel sent meanwhile is not stored; the first read after the switch is on again catches it up). The prune,
+the erasure and the deletion of an account here still remove rows.
+
+**Requests that are never found later.** A request made while the switch was off, or while an older version was
+running, is answered 202 and not stored, and nothing finds it afterwards: only people who already have a pending row are
+read. So the rows are not a complete list of open requests. Before anything relies on them, a catch-up is needed (a
+one-time read of the accounts here, or a list from the account service).
+
+**Rollback.** Migration 051 only adds a table; an older version starts and runs with it. An older version does not
+remove request rows at an erasure, so if rows were stored (the switch was on), empty the table before running the older
+version for any length of time. Events received by an older version are answered 202 and are not stored, and need the
+catch-up above.
 
 ## Native
 
