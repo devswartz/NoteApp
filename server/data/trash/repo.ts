@@ -7,6 +7,8 @@ import type { Db } from '../db.ts';
 
 export const trashPage = (exec: Db, pageId: string, workspaceId: string, userId: string, at = now(), opts: { keepOpenTasks?: boolean } = {}): Promise<core.Trashed> =>
   runAsync(exec, core.trashPage(pageId, workspaceId, userId, at, opts));
+export const trashPages = (exec: Db, pageIds: string[], workspaceId: string, userId: string, at = now(), opts: { keepOpenTasks?: boolean } = {}): Promise<core.TrashedPages> =>
+  runAsync(exec, core.trashPages(pageIds, workspaceId, userId, at, opts));
 export const trashSection = (exec: Db, sectionId: string, workspaceId: string, userId: string, at = now()): Promise<core.Trashed> =>
   runAsync(exec, core.trashSection(sectionId, workspaceId, userId, at));
 export const trashNotebook = (exec: Db, notebookId: string, workspaceId: string, userId: string, at = now()): Promise<core.Trashed> =>

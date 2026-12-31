@@ -320,3 +320,74 @@ test('deleting a page with "keep the open tasks": its open tasks stay (without a
   assert.equal(after.find((x) => x.id === openSub)?.pageId, p);
   assert.equal(after.find((x) => x.id === done)?.pageId, p, 'and the done one is back from Trash');
 });
+
+test('several pages go to Trash at once (POST /pages/trash): one entry each, their tasks with them, and each restores on its own', async () => {
+  const t = await team();
+  const [a, b, c, stay] = [await newPage(t.owner, t.general, 'Batch A'), await newPage(t.owner, t.general, 'Batch B'), await newPage(t.owner, t.general, 'Batch C'), await newPage(t.owner, t.general, 'Stays')];
+  const onA = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'On A', pageId: a })).data.id as string;
+  const onB = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'On B', pageId: b })).data.id as string;
+
+  const del = await app.call('POST', '/pages/trash', t.member.token, { pageIds: [a, b, c, a] });
+  assert.equal(del.status, 200);
+  assert.equal(del.data.pages, 3, 'a page named twice counts once');
+  assert.equal(del.data.tasks, 2);
+  assert.equal(del.data.kept, 0);
+
+  assert.deepEqual((await tree(t.owner, t.ws)).pages.filter((p) => p.sectionId === t.general).map((p) => p.id), [stay]);
+  assert.deepEqual(await search(t.owner, t.ws, 'batch'), []);
+  assert.ok(!(await tasks(t.owner, t.ws)).some((x) => x.id === onA || x.id === onB));
+  const items = await trash(t.owner, t.ws);
+  assert.deepEqual(items.map((i) => `${i.kind} ${i.name}`).sort(), ['page Batch A', 'page Batch B', 'page Batch C'], 'three entries, as after three single deletes');
+  assert.ok(items.every((i) => i.deletedByName === 'Trash Member'));
+
+  // One comes back alone; the others stay in the Trash.
+  assert.equal((await app.call('POST', `/trash/page/${b}/restore`, t.member.token)).data.movedTo, '');
+  assert.deepEqual((await trash(t.owner, t.ws)).map((i) => i.name).sort(), ['Batch A', 'Batch C']);
+  assert.equal((await tasks(t.owner, t.ws)).find((x) => x.id === onB)?.pageId, b);
+  for (const id of [a, c]) assert.equal((await app.call('POST', `/trash/page/${id}/restore`, t.member.token)).status, 200);
+  assert.deepEqual(await trash(t.owner, t.ws), []);
+  assert.equal((await tasks(t.owner, t.ws)).find((x) => x.id === onA)?.pageId, a);
+
+  // "Keep the open tasks" applies to every page of the batch.
+  const keep = await app.call('POST', '/pages/trash', t.member.token, { pageIds: [a, b], keepOpenTasks: true });
+  assert.equal(keep.data.pages, 2);
+  assert.equal(keep.data.tasks, 0);
+  assert.equal(keep.data.kept, 2);
+  const list = await tasks(t.owner, t.ws);
+  assert.equal(list.find((x) => x.id === onA)?.pageId, null);
+  assert.equal(list.find((x) => x.id === onB)?.pageId, null);
+});
+
+test('POST /pages/trash is all or nothing: when one page may not be deleted, none is, and the answer says how many', async () => {
+  const t = await team();
+  const [a, b] = [await newPage(t.owner, t.general, 'Mine A'), await newPage(t.owner, t.general, 'Mine B')];
+  const priv = (await app.call('POST', `/workspaces/${t.ws}/notebooks`, t.owner.token, { name: 'Owner only', visibility: 'private' })).data as { id: string; sectionId: string };
+  const hidden = await newPage(t.owner, priv.sectionId, 'Hidden');
+  const live = async () => (await tree(t.owner, t.ws)).pages.filter((p) => [a, b, hidden].includes(p.id)).length;
+
+  // A page the member cannot see is among them.
+  const mixed = await app.call('POST', '/pages/trash', t.member.token, { pageIds: [a, hidden, b] });
+  assert.equal(mixed.status, 404);
+  assert.equal(mixed.data.error, 'You can’t delete 1 of these 3 pages. Nothing was deleted.');
+  assert.equal(await live(), 3);
+  // A viewer may delete none of them.
+  const viewer = await app.call('POST', '/pages/trash', t.viewer.token, { pageIds: [a, b] });
+  assert.equal(viewer.status, 403);
+  assert.equal(viewer.data.error, 'You can’t delete these pages. Nothing was deleted.');
+  // One page alone answers as DELETE /pages/:id does.
+  const one = await app.call('POST', '/pages/trash', t.viewer.token, { pageIds: [a] });
+  const single = await app.call('DELETE', `/pages/${a}`, t.viewer.token);
+  assert.equal(one.status, single.status);
+  assert.equal(one.data.error, single.data.error);
+  assert.equal(await live(), 3);
+  assert.deepEqual(await trash(t.owner, t.ws), []);
+  // A page that is in the Trash already cannot be deleted again: nothing else goes either.
+  await app.call('DELETE', `/pages/${b}`, t.owner.token);
+  const again = await app.call('POST', '/pages/trash', t.owner.token, { pageIds: [a, b] });
+  assert.equal(again.status, (await app.call('DELETE', `/pages/${b}`, t.owner.token)).status);
+  assert.ok((await tree(t.owner, t.ws)).pages.some((p) => p.id === a));
+  // Bad input.
+  assert.equal((await app.call('POST', '/pages/trash', t.owner.token, { pageIds: [] })).status, 400);
+  assert.equal((await app.call('POST', '/pages/trash', t.owner.token, {})).status, 400);
+  assert.equal((await app.call('POST', '/pages/trash', t.owner.token, { pageIds: Array.from({ length: 501 }, (_, i) => `p${i}`) })).status, 400);
+});
