@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use nv_api::ApiError;
 use serde::{Deserialize, Serialize};
 
-use crate::{Core, CoreError};
+use crate::Core;
 
 /// A list is asked for again when it is older than this.
 const FRESH_FOR: Duration = Duration::from_secs(60);

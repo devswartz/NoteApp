@@ -21,9 +21,6 @@ sealed interface AssigneeState {
 }
 
 object TaskPeopleRules {
-    const val SOMEONE_ELSE_LABEL = "Assigned to someone else"
-    const val SOMEONE_ELSE_NAME = "Someone else"
-
     /**
      * The members of the task's own workspace, then the people the core named for the task's page; the signed-in user is also
      * known from the sign-in (a first start without the network).

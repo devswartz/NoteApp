@@ -97,7 +97,7 @@ fun Avatar(user: User?, size: Dp, modifier: Modifier = Modifier) {
 /** The neutral avatar of "Assigned to someone else" (the web's `UnnamedAvatar`): a person outline, no initials, no colour. */
 @Composable
 fun UnnamedAvatar(p: com.notivelo.app.look.Palette, size: Dp, modifier: Modifier = Modifier) {
-    val label = com.notivelo.app.data.TaskPeopleRules.SOMEONE_ELSE_LABEL
+    val label = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.taskRow_assignedSomeoneElse)
     Box(
         modifier.size(size).background(p.bgActive, CircleShape).border(1.dp, p.borderStrong, CircleShape).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,

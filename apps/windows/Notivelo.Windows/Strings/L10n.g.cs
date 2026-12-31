@@ -454,6 +454,8 @@ public static class L10n
     public static string TaskRowAddTags => Get("taskRow_addTags", "Add tags");
     public static string TaskRowAssign => Get("taskRow_assign", "Assign");
     public static string TaskRowAssignedNamed(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_assignedNamed", "Assigned: {0}"), name);
+    public static string TaskRowAssignedSomeoneElse => Get("taskRow_assignedSomeoneElse", "Assigned to someone else");
+    public static string TaskRowAssignedTo(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_assignedTo", "Assigned to {0}"), name);
     public static string TaskRowClickToRename => Get("taskRow_clickToRename", "Click to rename");
     public static string TaskRowDueNamed(object date) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_dueNamed", "Due {0}"), date);
     public static string TaskRowOpenDetails => Get("taskRow_openDetails", "Open task details");
@@ -462,6 +464,7 @@ public static class L10n
     public static string TaskRowPriorityNamed(object level) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_priorityNamed", "Priority {0}"), level);
     public static string TaskRowSetDue => Get("taskRow_setDue", "Set due date");
     public static string TaskRowSetPriority => Get("taskRow_setPriority", "Set priority");
+    public static string TaskRowSomeoneElse => Get("taskRow_someoneElse", "Someone else");
     public static string TaskRowTitleField => Get("taskRow_titleField", "Task title");
     public static string TaskSelectAll => Get("taskSelect_all", "All");
     public static string TaskSelectClickToSelect => Get("taskSelect_clickToSelect", "Click tasks to select them");

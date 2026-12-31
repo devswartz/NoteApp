@@ -448,8 +448,8 @@ struct TaskRowView: View {
 
     private func assigneeLabel(_ state: AssigneeState) -> String {
         switch state {
-        case let .named(person): return "Assigned to \(person.name)"
-        case .someoneElse: return TaskPeopleRules.someoneElseLabel
+        case let .named(person): return L10n.taskRowAssignedTo(name: person.name)
+        case .someoneElse: return L10n.taskRowAssignedSomeoneElse
         case .unassigned: return "Assign"
         }
     }
