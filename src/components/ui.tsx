@@ -15,8 +15,9 @@ import {
   useContext,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Loader2, X } from 'lucide-react';
+import { Check, Loader2, UserRound, X } from 'lucide-react';
 import { initials } from '../lib/format.ts';
+import { t } from '../i18n/index.ts';
 import { isPrinting, onPrintDone } from '../lib/printing.ts';
 import { menuTarget, trapTarget } from './focusNav.ts';
 
@@ -304,6 +305,15 @@ export function initialsColor(bg: string): string {
   const L = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
   const dark = 0; // black: with white, one of the two always reaches 4.58:1 or more
   return (1.05) / (L + 0.05) >= (L + 0.05) / (dark + 0.05) ? '#ffffff' : '#000000';
+}
+
+/** Shown for a person a task names (its assignee) when this viewer is not given who it is: no name, no colour. */
+export function UnnamedAvatar({ size = 22, title = t('tasks.someoneElse') }: { size?: number; title?: string }) {
+  return (
+    <span className="avatar avatar-unnamed" style={{ width: size, height: size }} title={title}>
+      <UserRound size={Math.round(size * 0.6)} aria-hidden />
+    </span>
+  );
 }
 
 export function Avatar({

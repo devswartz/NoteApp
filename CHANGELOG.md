@@ -5,8 +5,9 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ## Unreleased
 
 ### Fixed
-- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back.
-- Tasks: reloading inside a saved view and then leaving it no longer loses your workspace ticks. A view's workspaces are no longer remembered as your own choice.
+- Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
+- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back (#692).
+- Tasks: reloading inside a saved view and then leaving it no longer loses your workspace ticks. A view's workspaces are no longer remembered as your own choice (#699).
 
 ## v1.5.129
 
