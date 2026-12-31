@@ -110,6 +110,7 @@ export function resetUnified(prefs = false) {
     platform.kv.remove(LAST_TASK_WS_KEY);
     platform.kv.remove(LAST_TASK_AUDIENCE_KEY);
   }
+  tasksWanted = false;
   set({
     unified: null,
     features: null,
@@ -248,21 +249,31 @@ export async function setDefaultWorkspace(workspaceId: string) {
 // D: live task events that arrive while a load is in flight are kept and laid over its result, so a change made
 // between the server's snapshot and its arrival isn't lost (a task created elsewhere right after opening Tasks).
 let tasksLoading = 0;
+// A load was asked for. Until it succeeds, a change of the workspace filter asks again: the first one may have been
+// refused because the remembered ticks named a workspace the person is no longer in (the server answers 404), and
+// nothing else would ever load the list ("Loading tasks…" until a reload).
+let tasksWanted = false;
 let missedEvents: ({ task: Task } | { deleted: string })[] = [];
 
 export async function loadAllTasks(): Promise<void> {
   if (!(await detectUnified())) return;
+  tasksWanted = true;
   const filter = ust().taskWorkspaceFilter;
   const key = `utasks:${filter.length ? [...filter].sort().join(',') : 'all'}`;
   let list: Task[];
   tasksLoading++;
   try {
     list = await cached<Task[]>(key, `/tasks${filter.length ? `?workspace=${filter.map(encodeURIComponent).join(',')}` : ''}`);
+  } catch (e) {
+    // It failed for a filter that isn't the one on show any more: the list for the new one is what counts. Any other
+    // failure is the caller's to see.
+    if (ust().taskWorkspaceFilter !== filter) return loadAllTasks();
+    throw e;
   } finally {
     tasksLoading--;
   }
-  // The filter changed meanwhile: load for the new one (D: setTaskWorkspaceFilter only reloads a list that had loaded,
-  // so returning here left a first load that raced a filter change stuck on "Loading tasks…").
+  // The filter changed meanwhile: load for the new one (D: a change of the filter leaves a load that is on its way
+  // alone, so returning here left a first load that raced a filter change stuck on "Loading tasks…").
   if (ust().taskWorkspaceFilter !== filter) return loadAllTasks();
   const tasks: Record<string, Task> = {};
   for (const t of list) tasks[t.id] = t;
@@ -347,7 +358,9 @@ function applyTaskWorkspaceFilter(workspaceIds: string[]) {
   // D: the same choice again (opening a saved view) changes nothing and doesn't reload.
   if (next.length === cur.length && next.every((id) => cur.includes(id))) return;
   set({ taskWorkspaceFilter: next });
-  if (ust().tasksLoaded) void loadAllTasks().catch(() => {});
+  // A loaded list is loaded again. So is one that was asked for and failed; one still on its way follows the change
+  // itself (loadAllTasks).
+  if (ust().tasksLoaded || (tasksWanted && !tasksLoading)) void loadAllTasks().catch(() => {});
 }
 
 /** Remember where the last standalone task went (and, optionally, who it was for in that workspace). */

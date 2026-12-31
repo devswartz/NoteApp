@@ -10,7 +10,7 @@ import { VIEWS, type Filters, type ViewId } from '../lib/taskViews.ts';
 import { ProductivityLine, ViewBody, useViewModel, type ViewModel } from './tasks/ListViews.tsx';
 import { CalendarView } from './tasks/CalendarView.tsx';
 import '../styles/tasks.css';
-import { chipsDiffer, savedViewPath, setupOf, useSavedViews, type SavedView } from './tasks/savedViews.ts';
+import { savedViewPath, scopeChanged, setupOf, useSavedViews, type SavedView } from './tasks/savedViews.ts';
 import { calendarModeOf, fromOldCalendar, presentationOf, setPresentationParams, type CalendarMode, type Presentation } from './tasks/presentation.ts';
 import { PresentationToggle } from './tasks/PresentationToggle.tsx';
 import { t } from '../i18n/index.ts';
@@ -157,7 +157,7 @@ function ViewHeader({ base, saved, wsId, m }: { base: BaseId; saved: SavedView |
   const words = useFilterWords(saved?.filters ?? useTaskView.getState().filters);
   const showChanged = useTaskView(presentationChanged);
   // A view whose picked workspaces were all deleted asks for new ones: saving stores the chips on screen.
-  const chipsChanged = !!saved && (saved.scopeGone || chipsDiffer(saved.workspaces, chips));
+  const chipsChanged = scopeChanged(saved, chips);
   const modified = !!saved && (m.dirty || chipsChanged || showChanged);
   const subtitle = useMemo(() => {
     if (!saved) return SUBTITLES[base][across ? 1 : 0];

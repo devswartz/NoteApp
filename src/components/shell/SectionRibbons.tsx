@@ -64,7 +64,7 @@ import { today } from '../../../shared/dates.ts';
 import { currentSetup, meOn, presentationChanged, setDensity, subtaskFold, taskView, useDensity, useSubtaskFold, useTaskView } from '../../pages/tasks/taskViewState.ts';
 import { AddFilterMenu, KINDS, activeKinds, type Kind } from '../../pages/tasks/FilterChips.tsx';
 import { GROUP_OPTIONS, SORT_OPTIONS, SavedViewActions, saveOpenView, saveViewAs, useCanSaveOver, useIsWsAdmin } from '../../pages/tasks/ViewActions.tsx';
-import { chipsDiffer, savedViewPath, useSavedViews, viewGroups, type SavedView } from '../../pages/tasks/savedViews.ts';
+import { savedViewPath, scopeChanged, useSavedViews, viewGroups, type SavedView } from '../../pages/tasks/savedViews.ts';
 import { BASE_LABELS, lockedMe, sameSetup } from '../../pages/tasks/viewSetup.ts';
 import { viewFilterCount } from '../../pages/tasks/ListViews.tsx';
 import { actionTargets, selection, useSelection } from '../../pages/tasks/selection.ts';
@@ -328,7 +328,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           title="Only tasks assigned to me"
           onClick={taskView.toggleMe}
         />
-        <RibbonButton label="Reset" icon={<FilterX />} disabled={!dirty && 'Nothing to reset: this is how the view opens'} title="Back to how this view opens" onClick={taskView.reset} />
+        <RibbonButton label="Reset" icon={<FilterX />} disabled={!dirty && !scopeChanged(saved, chips) && 'Nothing to reset: this is how the view opens'} title="Back to how this view opens" onClick={taskView.reset} />
       </Group>
       <Sep />
       <Group label="Views">
@@ -358,7 +358,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         <RibbonMenu label="Save view" text="Save" icon={<BookmarkPlus />}>
           {saved && (
             <MenuItem
-              disabled={!canSaveOver || (!dirty && !saved.scopeGone && !chipsDiffer(saved.workspaces, chips))}
+              disabled={!canSaveOver || (!dirty && !scopeChanged(saved, chips))}
               onSelect={() => void saveOpenView(wsId, saved)}
             >
               {canSaveOver ? `Save “${saved.name}”` : `Only the owner can save “${saved.name}”`}
