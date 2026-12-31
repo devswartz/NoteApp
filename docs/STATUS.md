@@ -18,6 +18,37 @@
 > creator is now "Deleted user"), leave the entry kept: `not_theirs` would report the deletion as erased while that
 > person's pages are still stored. The kept list does not show the creator yet.
 
+> **2026-12-31, rollback v1.5.131 to v1.5.130** (from reading v1.5.130's code against main; not run). No setting has to
+> change and there is normally no database step: set `NOTEAPP_TAG=v1.5.130`, pull and restart. v1.5.131 applies
+> migration 051 (one new table, `core_deletion_requests`); v1.5.130 runs only its own migrations and starts with it in
+> place, so the database is not restored.
+> - **Only if `SHARED_SPACE_WARNING=record` was ever set** (it is off by default): empty `core_deletion_requests` first.
+>   The rows hold people's account ids, and v1.5.130 neither removes them at an account erasure or deletion nor prunes
+>   them. It answers the request and cancel events 202 without storing them, and nothing finds those later
+>   (`docs/design/shared-account-delete.md`, *Deletion requests on record*).
+> - What comes back with v1.5.130: account ids appear again in some server logs and alerts about account service calls,
+>   a 404 from the account service's discovery or token endpoint reads as "no such account", and the two task list
+>   faults of #705.
+> - Going back to **v1.5.129 or older**, the notes below apply as well.
+>
+> **2026-12-31, rollback v1.5.130 to v1.5.129** (from reading v1.5.129's code against main; not run). No migration, so no
+> database step. **First set `CORE_ACCOUNT_ERASURE=off`, restart, and confirm it in the healthy container. Only then**
+> set `NOTEAPP_TAG=v1.5.129`, pull and restart, and leave the setting until v1.5.130 or newer runs again. Without it
+> v1.5.129 can confirm an account erasure although a workspace was kept (below). v1.5.130 writes no
+> new kind of data: kept-workspace entries, deletion tasks and trashed pages have the same form, and v1.5.129 reads them
+> the same way (an entry already written stays kept). No setting is added or changed by v1.5.130. What comes back with
+> v1.5.129:
+> - All account deletions wait while `CORE_ACCOUNT_ERASURE=off`, and may pass their erase-by time. The reason for the
+>   setting: v1.5.129, handling a deletion for a workspace that is personal here but a team at the account service,
+>   keeps the workspace but confirms it as erased with nothing retained, and the confirmation can't be taken back
+>   (#693). Nothing extra is deleted.
+> - A sign-out made without a network and not yet finished is forgotten by the v1.5.129 web app: that browser is signed
+>   in again while its session lasts. After rolling forward such a browser may ask for one more sign-in.
+> - Tabs still running v1.5.130 get an error if they delete several pages at once (nothing is deleted); a reload fixes it.
+> - Slides returns to 0.1.12; the support page to its old account-deletion answer.
+>
+> The v1.5.129 to v1.5.128 note below still applies when going back further.
+
 ## ▶ CURRENT STATE (2026-11-06 13:25 UTC) — read this first
 - **Product name:** Notivelo (`APP_NAME`); internal ids (image, DB file, storage keys) stay `noteapp`.
 - **Prod:** app.notiveloapp.com runs `v0.1.2` (tag at 3d44a4b) with `SIGNUP_MODE=open`. **Staging** follows `main`.

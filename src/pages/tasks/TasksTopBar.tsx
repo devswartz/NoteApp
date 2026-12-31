@@ -7,7 +7,8 @@ import { selection, useSelection } from './selection.ts';
 import { ui } from '../../store.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
 import { NotificationBell } from '../../components/sharing/NotificationBell.tsx';
-import { savedViewPath, useSavedViews, viewGroups } from './savedViews.ts';
+import { savedViewPath, scopeChanged, useSavedViews, viewGroups } from './savedViews.ts';
+import { useUnified } from '../../store/unified.ts';
 import { currentSetup, presentationChanged, subtaskFold, taskView, useSubtaskFold, useTaskView } from './taskViewState.ts';
 import { useMyWorkspaces } from './WorkspaceChips.tsx';
 import { useCanEditSome } from './rights.ts';
@@ -27,6 +28,9 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
   const saved = state.savedId ? views.find((v) => v.id === state.savedId) : undefined;
   const canSave = useCanSaveOver(saved);
   const dirty = !sameSetup(currentSetup(state), state.opened) || presentationChanged(state);
+  // A saved view with only its workspaces changed can be reset too, as by its title and in the ribbon.
+  const chips = useUnified((s) => s.taskWorkspaceFilter);
+  const canReset = dirty || scopeChanged(saved, chips);
   const canEdit = useCanEditSome();
   const workspaces = useMyWorkspaces();
   const groups = viewGroups(views, workspaces.map((w) => w.id));
@@ -136,7 +140,7 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
             <MenuItem checked={subsAll} onSelect={() => subtaskFold.setAll(!subsAll)}>
               Expand subtasks
             </MenuItem>
-            <MenuItem disabled={!dirty} onSelect={taskView.reset}>
+            <MenuItem disabled={!canReset} onSelect={taskView.reset}>
               Reset view
             </MenuItem>
             <MenuItem onSelect={() => void import('../../print/print.ts').then((m) => m.printView())}>Print</MenuItem>

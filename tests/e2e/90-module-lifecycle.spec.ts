@@ -133,7 +133,7 @@ test('an upload still running after Files is left: no question inside the app, t
   // Sign out: the app asks, in its own words. Cancel changes nothing.
   await clickSignOut(page);
   const dialog = page.getByRole('dialog', { name: 'Some changes aren’t saved yet' });
-  await expect(dialog).toContainText('Something you changed or uploaded hasn’t finished saving. Sign out anyway? It will be lost.');
+  await expect(dialog).toContainText('Something you changed or uploaded hasn’t finished saving. Sign out anyway? It may be lost.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page).toHaveURL(/\/tasks/);
   expect([await marked(page), await aborted(page)]).toEqual([true, 0]);

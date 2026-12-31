@@ -2,10 +2,39 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.131
+
+A web and server release; the desktop and App Store apps are unchanged.
+
+### Added
+- Server, off by default: with `SHARED_SPACE_WARNING=record`, the account service's requests to delete an account and their cancels are stored (migration 051). Nothing is deleted, shown or sent because of them (#697).
+
+### Changed
+- Server: logs and alerts about calls to the account service no longer name the person's account id (#697).
+- Server: an account counts as unknown only when the account service itself answers so; a failure on the way there is treated as a failed read (#697).
 
 ### Fixed
-- Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
+- Tasks: the list no longer stays on "Loading tasks…" when your remembered workspace ticks name a workspace you are no longer in (#705).
+- Tasks: a saved view with only its ticked workspaces changed can now be reset from the toolbar and from "Reset view" on phones (#705).
+
+## v1.5.130
+
+A web and server release; the desktop and App Store apps are unchanged.
+
+### Added
+- Pages: when several pages are selected, Delete in the page menu moves all of them to the Trash at once, and one Undo brings them back. If any of them can't be deleted, none is (#696).
+
+### Changed
+- Pages: a selection of pages is cleared when another section is shown, so Delete and Move only act on the highlighted pages (#696).
+- Questions about unsaved changes at sign-out and before a reload now say the changes "may be lost" (#695).
+- Support page: how to delete your account now describes the emailed cancel link and the 30-day wait (#691).
+
+### Fixed
+- Web: signing out without a network now stays signed out, and is finished at the server when the network returns. It never ends a sign-in you made afterwards (#695).
+- Tasks: everyone who can see a task now sees that it is assigned, also on a page shared outside the workspace. When the name can't be shown to you, it says "Assigned to someone else" (#694).
+- Tasks: views shared with a workspace stay in the list when that workspace is unticked, and reloading inside a saved view no longer changes your workspace ticks (#692, #699).
+- Slides: a presentation with unsaved changes opens again offline after you have been elsewhere in the app, as long as the tab stays open. Your changes are never saved under someone else's sign-in (#698).
+- Account deletion through the account service: if its records and ours disagree about whether a workspace is personal, the workspace is kept and the deletion is not reported as complete (#693).
 
 ## v1.5.129
 
@@ -22,9 +51,6 @@ A web and server release; the desktop and App Store apps are unchanged.
 
 ### Fixed
 - Sheets: text is no longer lost when the same new workbook is opened in Notivelo and in standalone Sheets at the same moment (#687).
-
-### Fixed
-- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back.
 
 ## v1.5.128
 
