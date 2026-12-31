@@ -1,5 +1,5 @@
 // Phones (docs/design/tasks-page.md §6): the Tasks views' top bar. ☰ · the view's name ▾ (built-in views, My views,
-// views shared in the shown workspaces, "Save this view") · list/calendar · search · ⋯ (Select tasks, Group, Sort,
+// views shared in your workspaces, "Save this view") · list/calendar · search · ⋯ (Select tasks, Group, Sort,
 // Completed, Reset, Print). Phones have no ribbon.
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, ChevronDown, ClipboardPaste, Menu, MoreHorizontal, Search, SquareCheck, Users } from 'lucide-react';
@@ -9,7 +9,6 @@ import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/u
 import { NotificationBell } from '../../components/sharing/NotificationBell.tsx';
 import { savedViewPath, useSavedViews, viewGroups } from './savedViews.ts';
 import { currentSetup, presentationChanged, subtaskFold, taskView, useSubtaskFold, useTaskView } from './taskViewState.ts';
-import { useUnified } from '../../store/unified.ts';
 import { useMyWorkspaces } from './WorkspaceChips.tsx';
 import { useCanEditSome } from './rights.ts';
 import { PresentationIconButton } from './PresentationToggle.tsx';
@@ -29,9 +28,8 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
   const canSave = useCanSaveOver(saved);
   const dirty = !sameSetup(currentSetup(state), state.opened) || presentationChanged(state);
   const canEdit = useCanEditSome();
-  const chips = useUnified((s) => s.taskWorkspaceFilter);
   const workspaces = useMyWorkspaces();
-  const groups = viewGroups(views, chips, workspaces.map((w) => w.id));
+  const groups = viewGroups(views, workspaces.map((w) => w.id));
   const viewItem = (v: (typeof views)[number], close: () => void) => (
     <MenuItem
       key={v.id}
