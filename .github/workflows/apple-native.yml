@@ -184,8 +184,18 @@ jobs:
           path: target/apple/NotiveloCore
           key: ${{ env.CORE_KEY }}
 
+      # With [iosshot ...] on an Intel Mac the simulator app must be x86_64 (its simulators are): project.yml excludes that
+      # slice, and a command-line EXCLUDED_ARCHS= doesn't lift it for the core's package, so the line is dropped from this
+      # checkout before xcodegen (as apple-checks.yml does; the file in git is unchanged). Other runs are unchanged.
       - name: XcodeGen
-        run: cd apps/apple && xcodegen generate
+        env:
+          IOSSHOT: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ') }}
+        run: |
+          if [ "$IOSSHOT" = true ] && [ "$(uname -m)" = x86_64 ]; then
+            sed -i '' '/EXCLUDED_ARCHS\[sdk=iphonesimulator\*\]: x86_64/d' apps/apple/project.yml
+            ! grep -n 'EXCLUDED_ARCHS\[sdk=iphonesimulator' apps/apple/project.yml || { echo "::error::the simulator exclusion is still in project.yml"; exit 1; }
+          fi
+          cd apps/apple && xcodegen generate
 
       # The Swift unit tests (apps/apple/UnitTests), as a macOS bundle on this Mac: no simulator, no UI test. Before the app
       # builds and every signing / upload step, so a failing test stops the job and nothing reaches TestFlight.
@@ -213,8 +223,13 @@ jobs:
       # the next ones to split. The compiler's own limit is not raised.
       - name: iPad/iPhone simulator build
         working-directory: apps/apple
+        env:
+          IOSSHOT: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ') }}
         run: |
+          # [iosshot ...] on the Intel Mac: the x86_64 slice only, which its simulators run (see XcodeGen above).
+          SIM_ARCH=(); [ "$IOSSHOT" = true ] && [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS= ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO)
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-expression-type-checking=300' \
             -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
@@ -275,6 +290,60 @@ jobs:
         with:
           name: mac-look-shots
           path: ${{ runner.temp }}/mac-look-shots/
+          if-no-files-found: ignore
+          retention-days: 5
+
+      # Optional: "[iosshot a,b]" in the head commit message installs the Debug simulator build on a per-run iPhone simulator,
+      # opens it in corpus mode in those look states (-lookState) and saves the SIMULATOR's own picture (simctl io; artifact
+      # ios-look-shots). That is the simulated iPhone's display, never the Mac's screen. A state without a picture fails the
+      # step. A first simulator boot on the Intel Mac can take about 25 min, later states about 15 s each.
+      - name: iPhone look shots on request
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ')
+        timeout-minutes: 45
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          STATES="$(printf '%s' "$MSG" | sed -n 's/.*\[iosshot \([^]]*\)\].*/\1/p' | head -n 1 | tr ',' ' ')"
+          OUT="$RUNNER_TEMP/ios-look-shots"; rm -rf "$OUT"; mkdir -p "$OUT"
+          UDID=""
+          for t in "iPhone 17" "iPhone 16" "iPhone 16e" "iPhone 15" \
+                   "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPhone")] | last | .name // empty')"; do
+            [ -n "$t" ] || continue
+            UDID="$(bash scripts/ci/apple-sim.sh create "$t" 2>/dev/null)" && { echo "iPhone: $t"; break; }
+          done
+          [ -n "$UDID" ] || { echo "::error::no iPhone simulator could be created"; exit 1; }
+          # No `bootstatus -b` (it hung on this Mac): wait for the Booted state with a limit.
+          xcrun simctl boot "$UDID" || true
+          state=""
+          for _ in $(seq 1 700); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::error::the iPhone simulator did not boot ($state)"; exit 1; }
+          sleep 10
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app"
+          fail=0
+          for state in $STATES; do
+            case "$state" in *[!a-z0-9-]*) echo "::error::not a look state name: $state"; fail=1; continue ;; esac
+            if xcrun simctl launch "$UDID" com.devswartz.notivelo -previewSignedIn YES -theme light -lookState "$state" > /dev/null; then
+              sleep 10
+              xcrun simctl io "$UDID" screenshot "$OUT/$state.png" || true
+            fi
+            xcrun simctl terminate "$UDID" com.devswartz.notivelo 2>/dev/null || true
+            [ -s "$OUT/$state.png" ] || { rm -f "$OUT/$state.png"; echo "::error::$state: no picture"; fail=1; }
+          done
+          ls -l "$OUT"
+          exit "$fail"
+      - name: iPhone look shots cleanup
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ')
+        run: bash scripts/ci/apple-sim.sh cleanup || true
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[iosshot ')
+        with:
+          name: ios-look-shots
+          path: ${{ runner.temp }}/ios-look-shots/
           if-no-files-found: ignore
           retention-days: 5
 
