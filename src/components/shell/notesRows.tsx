@@ -39,9 +39,9 @@ import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { useUnified } from '../../store/unified.ts';
 import { moveTargets, openMoveNotebook } from './MoveNotebookDialog.tsx';
-import { byPos, dragProps, dropClass, dropPages, dropProps, moveSection, pagesFor, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
+import { byPos, clearPageSel, dragProps, dropFromPageSel, dropClass, dropPages, dropProps, moveSection, openPageId, pagesFor, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
-import { moveToTrash } from '../../lib/trash.ts';
+import { movePagesToTrash, moveToTrash } from '../../lib/trash.ts';
 import { importPdfAsPage } from '../../printout/importPdf.ts';
 import { lockPageFlow, removeLockFlow } from '../LockedNotes.tsx';
 
@@ -399,6 +399,9 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
   });
   const drop = useDnd((s) => s.drop);
   const multi = usePageSel((s) => !favorite && !flat && s.ids.includes(page.id));
+  // The selection belongs to the list on screen: when this row leaves it, the page leaves the selection.
+  const listed = !favorite && !flat;
+  useEffect(() => (listed ? () => dropFromPageSel(page.id) : undefined), [listed, page.id]);
   const navigate = useNavigate();
   const rowId = favorite ? `fav-${page.id}` : flat ? `recent-${page.id}` : page.id;
   const menu = useContextMenu(() => (
@@ -447,10 +450,17 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
             icon={<Trash2 size={15} />}
             danger
             onSelect={async () => {
-              void moveToTrash('page', page.id, page.title);
+              // A row of a multi-selection deletes the whole selection, as "Move to…" above moves it.
+              const ids = multi ? pagesFor(page.id) : [page.id];
+              if (ids.length < 2) return void moveToTrash('page', page.id, page.title);
+              void movePagesToTrash(ids, () => {
+                clearPageSel();
+                // The open page was one of them: leave it, as deleting it from its own menu does.
+                if (ids.includes(openPageId() ?? '')) navigate(`/w/${p.wsId}/notes`);
+              });
             }}
           >
-            Delete page
+            {multi && pagesFor(page.id).length > 1 ? t('deletePages.menu', { count: pagesFor(page.id).length }) : 'Delete page'}
           </MenuItem>
         </>
       )}

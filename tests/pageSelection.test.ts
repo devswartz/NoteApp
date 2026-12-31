@@ -2,7 +2,7 @@
 // part of, top to bottom. The same rule for a drag and for "Move to…" in a page's menu.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pagesToMove } from '../src/components/shell/pageSelection.ts';
+import { pagesToMove, selectedOnScreen } from '../src/components/shell/pageSelection.ts';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
 
@@ -17,9 +17,15 @@ test('a page outside the selection moves alone, and so does the only selected pa
   assert.deepEqual(pagesToMove('b', ['b'], order), ['b']);
 });
 
-test('selected pages that are not in the list (off screen) go last, in the order they were picked', () => {
-  assert.deepEqual(pagesToMove('b', ['x', 'd', 'y', 'b'], order), ['b', 'd', 'x', 'y']);
-  assert.deepEqual(pagesToMove('b', ['c', 'b'], []), ['c', 'b']);
+test('selected pages that are not in the list on screen (another section, or gone) are left out', () => {
+  assert.deepEqual(pagesToMove('b', ['x', 'd', 'y', 'b'], order), ['b', 'd']);
+  assert.deepEqual(pagesToMove('b', ['x', 'b'], order), ['b']);
+  assert.deepEqual(pagesToMove('b', ['c', 'b'], []), ['b']);
+});
+
+test('selectedOnScreen keeps the picked order and drops what the list no longer shows', () => {
+  assert.deepEqual(selectedOnScreen(['d', 'x', 'a'], order), ['d', 'a']);
+  assert.deepEqual(selectedOnScreen(['x'], order), []);
 });
 
 test('a page selected twice moves once', () => {
