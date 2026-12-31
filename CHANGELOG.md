@@ -2,10 +2,16 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.131
+
+A web and server release; the desktop and App Store apps are unchanged.
 
 ### Added
 - Server, off by default: with `SHARED_SPACE_WARNING=record`, the account service's requests to delete an account and their cancels are stored (migration 051). Nothing is deleted, shown or sent because of them (#697).
+
+### Changed
+- Server: logs and alerts about calls to the account service no longer name the person's account id (#697).
+- Server: an account counts as unknown only when the account service itself answers so; a failure on the way there is treated as a failed read (#697).
 
 ### Fixed
 - Tasks: the list no longer stays on "Loading tasks…" when your remembered workspace ticks name a workspace you are no longer in (#705).
