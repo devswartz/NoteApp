@@ -227,7 +227,6 @@ export interface CoreWebhookEventsTable {
   next_attempt_at: Iso | null;
 }
 
-/** Migration 044: core account erasure tasks (server/identity/accountErasure.ts). */
 /** Migration 051: requests to delete an account, on record (server/identity/deletionRequests.ts). Holds a sub. */
 export interface CoreDeletionRequestsTable {
   deletion_id: string;
@@ -258,6 +257,7 @@ export interface McpGatewayGrantsTable {
   refresh_lock_until: Iso | null;
 }
 
+/** Migration 044: core account erasure tasks (server/identity/accountErasure.ts). */
 export interface CoreAccountDeletionsTable {
   deletion_id: string;
   sub: string | null;

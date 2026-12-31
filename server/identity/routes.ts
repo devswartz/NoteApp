@@ -501,8 +501,9 @@ oidcRoutes.post('/core/webhooks', requireHonoured, coreWebhookBody, async (req, 
     }
   }
   // A request to delete an account, or its cancel (every mode): put on record, nothing else. Answered 202 whatever was
-  // done with it (stored, a repeat, an old one, nobody here with that id): the core has nothing to retry. Only a
-  // database failure answers 503. With the switch off these two types fall through and are ignored as before.
+  // done with it (stored, a repeat, an old one, nobody here with that id): the core has nothing to retry. A
+  // database failure answers 503, and so does an account read that is needed and cannot be made or applied just now.
+  // With the switch off these two types fall through and are ignored as before.
   if (isRequestEvent(ev.type) && requestRecording() === 'record') {
     try {
       const outcome = await recordRequestEvent(ev.type, ev.subject, ev.data && typeof ev.data === 'object' ? ev.data : {});

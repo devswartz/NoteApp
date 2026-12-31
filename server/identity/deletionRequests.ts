@@ -19,8 +19,9 @@
 //     whose version is at or below the highest one stored for the person is an old one: ignored. A higher one ends
 //     the pending rows below it. The value is never compared with anything about orgs or memberships.
 //   - A request that cannot be ordered (no usable version, or the person's pending row has none) is not trusted: the
-//     account is read and only what the read says is stored. A read that is refused stores nothing; one that cannot
-//     be made just now fails the webhook (503), so the service sends the event again.
+//     account is read and only what the read says is stored. A read of the account that is refused (403, 404) stores
+//     nothing. Any other failure (also a 401, or a refusal by the token endpoint), or a person whose requests changed
+//     during two reads in a row, fails the webhook (503), so the service sends the event again.
 //   - An account read (GET /v1/accounts/{sub}, scope core:accounts.read) is taken by its status, never by a missing
 //     request alone: `deleting` with a request names the person's current one; `active` or `suspended` with none says
 //     nothing is open; `deleting` or `deleted` with none (the final erasure has begun), no status, a 404 and a failed
@@ -40,7 +41,7 @@ import { withSystemScope, type Db } from '../data/db.ts';
 import * as repo from '../data/deletionRequests/repo.ts';
 import { inTx } from '../platform/db/index.ts';
 import { log } from '../log.ts';
-import { CoreError, fetchAccount, type CoreAccount } from './core.ts';
+import { CoreAnswerError, CoreError, fetchAccount, type CoreAccount } from './core.ts';
 
 const SCOPE = 'core deletion requests';
 const ID_RE = /^[\w.:-]{1,200}$/;
@@ -76,8 +77,8 @@ type Request = { id: string; sub: string; v: number | null; requestedAt: string 
 
 /**
  * Store one `account.deletion_requested` or `account.deletion_cancelled`. Throws when the database does, or when a
- * request needs an account read and the account service cannot be reached just now (the webhook then answers 503
- * and the service sends the event again).
+ * request needs an account read that cannot be made or applied just now (the webhook then answers 503 and the
+ * service sends the event again).
  */
 export async function recordRequestEvent(type: 'account.deletion_requested' | 'account.deletion_cancelled', subject: unknown, data: Record<string, unknown>): Promise<RequestOutcome> {
   const id = data.deletion_id;
@@ -136,46 +137,54 @@ async function requestIn(tx: Db, r: Request): Promise<RequestOutcome | 'ask'> {
 /**
  * A request that cannot be ordered by its version: read the account and store what the read says. When the read
  * names this request, the row (made or confirmed by the read) takes the event's fields. When it names another one
- * or none, or the service refuses the read (no scope, not found), nothing is stored from the event.
+ * or none, nothing is stored from the event; so too when the read of this account is refused (403, 404). When
+ * something of the person was stored or closed during the read, it is made once more. Throws when it cannot be made
+ * or applied just now, so the webhook answers 503.
  */
 async function askAndStore(r: Request): Promise<RequestOutcome> {
-  const readAt = now();
-  let account: CoreAccount | null;
-  try {
-    account = await fetchAccount(r.sub);
-  } catch (err) {
-    // Refused for good (4xx: no scope, no grant): the event is dropped. Anything else may pass: send it again.
-    if (err instanceof CoreError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) return 'unconfirmed';
-    throw err;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const readAt = now();
+    let account: CoreAccount | null;
+    try {
+      account = await fetchAccount(r.sub);
+    } catch (err) {
+      // Only /v1's answer about this account drops the event. A 401, or a refusal by the token endpoint (also
+      // invalid_scope), is our login's problem and may pass: send it again.
+      if (err instanceof CoreAnswerError && err.status === 403) return 'unconfirmed';
+      throw err;
+    }
+    if (!account) return 'unconfirmed';
+    if ((await applyAccountRead(account, readAt)) === 'changed') continue;
+    return withSystemScope(SCOPE, (db) =>
+      inTx(db, async (tx): Promise<RequestOutcome> => {
+        const o = await opening(tx, r);
+        if (typeof o === 'string') return o;
+        if (o.row?.status !== 'pending') return 'unconfirmed';
+        await repo.fillFromEvent(tx, r.id, r.sub, r.v, r.requestedAt, r.plannedAt);
+        return 'stored';
+      }),
+    );
   }
-  if (!account) return 'unconfirmed';
-  await applyAccountRead(account, readAt);
-  return withSystemScope(SCOPE, (db) =>
-    inTx(db, async (tx): Promise<RequestOutcome> => {
-      const o = await opening(tx, r);
-      if (typeof o === 'string') return o;
-      if (o.row?.status !== 'pending') return 'unconfirmed';
-      await repo.fillFromEvent(tx, r.id, r.sub, r.v, r.requestedAt, r.plannedAt);
-      return 'stored';
-    }),
-  );
+  throw new Error("the person's requests changed during both account reads");
 }
 
 /**
  * Take what a fresh account read says about the person's request. `readAt`: when the read was begun; when a row of
- * the person was stored or closed after that, the read may describe the time before it and is not applied (the next
- * pass reads again). So is a read whose version is below one already stored. Otherwise, by the status:
+ * the person was stored or closed after that, the read may describe the time before it and is not applied: the
+ * answer is `changed` (askAndStore reads again; housekeeping does at its next pass). A read whose version is below
+ * one already stored is not applied either. Otherwise, by the status:
  *   - `deleting` and a request: that request is the person's current one. Pending here: its planned day becomes the
  *     one read, also at the same version and also when the day lies in the past. Ended here: pending again. Not
  *     stored: stored as pending (source `poll`, with the read's version). Every other pending row of the person has
  *     ended. Cancelled here: stays cancelled, and nothing else changes; a cancel is what the person did, and a new
  *     request has a new id.
- *   - a stated `active` or `suspended` and no request: nothing is open; the person's pending row has ended.
+ *   - a stated `active` or `suspended` and no request: nothing is open; the person's pending row has ended, and takes
+ *     the read's version when that is higher.
  *   - anything else (`deleting` without a request; `deleted`, which is what the service says once the final erasure
  *     has begun; no status; an unknown one): no status changes. A missing request alone is never a cancel.
  * Every branch writes the time of the check on the pending row.
  */
-export async function applyAccountRead(a: CoreAccount, readAt: string = now()): Promise<'updated' | 'added' | 'reopened' | 'closed' | 'nothing'> {
+export async function applyAccountRead(a: CoreAccount, readAt: string = now()): Promise<'updated' | 'added' | 'reopened' | 'closed' | 'changed' | 'nothing'> {
   if (requestRecording() !== 'record') return 'nothing';
   const sub = a.sub;
   const d = a.status === 'deleting' && a.deletion && ID_RE.test(a.deletion.id) ? a.deletion : null;
@@ -191,13 +200,16 @@ export async function applyAccountRead(a: CoreAccount, readAt: string = now()): 
         return 'nothing' as const;
       };
       if (!(await repo.lockPerson(tx, sub)).length || (await repo.deletedTaskExists(tx, sub))) return idle();
-      if (await repo.changedSince(tx, sub, readAt)) return idle();
+      if (await repo.changedSince(tx, sub, readAt)) {
+        await repo.markChecked(tx, sub, ts, null);
+        return 'changed' as const;
+      }
       // A read below a version already stored describes an earlier time. At the same version it is taken: the planned
       // day moves without a new version.
       const highest = v === null ? null : await repo.highestVersion(tx, sub);
       if (v !== null && highest !== null && v < highest) return idle();
       if (nothingOpen) {
-        const closed = await repo.endOthers(tx, sub, null, ts);
+        const closed = await repo.endOthers(tx, sub, null, ts, v);
         return closed ? ('closed' as const) : idle();
       }
       if (!d) return idle();

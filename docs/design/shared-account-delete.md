@@ -107,9 +107,9 @@ Notes, reported and not changed here:
 ## Deletion requests on record
 
 `server/identity/deletionRequests.ts`, table `core_deletion_requests` (migration 051, SQLite and Postgres),
-`tests/core-deletion-requests.test.ts`. A first step towards telling people that a shared space is about to lose its
-owner; it only remembers the request. It deletes nothing, shows nothing and sends nothing, and nothing reads the rows
-yet.
+`tests/core-deletion-requests.test.ts`. It only remembers the request. A shared workspace carries on with its remaining
+members when someone deletes their account; the handover is the account service's and is not part of this. It deletes
+nothing, shows nothing and sends nothing, and nothing reads the rows yet.
 
 **Switch.** `SHARED_SPACE_WARNING=record` stores. Unset, `off` or any other value is off (the default): the two events
 are answered `202 {ok, ignored}` exactly as before, no account is read, and nothing is written. The variable is read on
@@ -150,12 +150,15 @@ version.
 
 **A request that cannot be ordered.** The core always sends a version, so this is a guard. Such an event triggers
 `GET /v1/accounts/{sub}`. If the read names this request, the row is stored (or confirmed) with the event's dates. If
-it names another one or none, or the core refuses the read (no scope, 404), nothing is stored from the event and it
-is answered 202. If the core cannot be reached just now (5xx, 408, 429, no answer) the webhook answers 503 and the
-core sends the event again.
+it names another one or none, nothing is stored from the event and it is answered 202. So too when `/v1/accounts`
+itself refuses the read of this account (403, 404). Every other failed read answers 503 and the core sends the event
+again: a 401, any refusal by the token endpoint (also `invalid_client` and `invalid_scope`), 408, 429, 5xx, no answer.
+When something of the person was stored or closed during the read, the account is read once more; if that happens
+during the second read too, the webhook answers 503.
 
 **The answer.** 202 with `recorded: true` when a row was written or changed, else `ignored: true`. 503 on a database
-failure or when a needed account read could not be made, so the core retries.
+failure or when a needed account read could not be made or applied, so the core retries. Neither the log line of such
+a failure nor an alert holds the person's id.
 
 **The account read.** While the switch is on, the 6-hourly housekeeping reads `GET /v1/accounts/{sub}` for people with
 a pending row (up to 50 a pass, the longest unchecked first; every read writes `checked_at`, whatever it found). The
@@ -167,11 +170,11 @@ read is taken by its status, never by a missing request alone:
 | `deleting` and a request that is not on record | stored `pending` (`poll`, with the read's version); the person's other pending row becomes `ended` |
 | `deleting` and a request that is `ended` here | pending again; the other pending row becomes `ended` |
 | `deleting` and a request that is `cancelled` here | nothing changes |
-| `active` or `suspended`, and no request | nothing is open: the pending row becomes `ended` (this is also how a cancel that was missed, for example while the switch was off, is caught up) |
+| `active` or `suspended`, and no request | nothing is open: the pending row becomes `ended` and takes the read's version when that is higher (this is also how a cancel that was missed, for example while the switch was off, is caught up) |
 | `deleting` or `deleted` with no request, no status, an unknown status | no status changes. `deleted` with no request means the final erasure has begun; it is not a cancel |
 | 404, an error, no answer | written on the row (`check_error`), nothing else. A 404 is not proof of an erasure or of a cancel |
 | a version below one already stored for the person | the read is from an earlier time: ignored |
-| a row of the person was stored or closed after the read was begun | the read may be from before that change: ignored, read again on the next pass |
+| a row of the person was stored or closed after the read was begun | the read may be from before that change: ignored. For an event that is waiting for it the account is read once more; housekeeping reads again on a later pass |
 
 Reading the account needs `core:accounts.read` in `CORE_SERVICE_SCOPES`. It is not in the default and must not be
 added before the core's owners confirmed the grant for that environment: an ungranted scope fails the whole
@@ -199,9 +202,15 @@ last successful read.
 were (a cancel sent meanwhile is not stored; the first read after the switch is on again catches it up). The prune,
 the erasure and the deletion of an account here still remove rows.
 
+**Requests that are never found later.** A request made while the switch was off, or while an older version was
+running, is answered 202 and not stored, and nothing finds it afterwards: only people who already have a pending row are
+read. So the rows are not a complete list of open requests. Before anything relies on them, a catch-up is needed (a
+one-time read of the accounts here, or a list from the account service).
+
 **Rollback.** Migration 051 only adds a table; an older version starts and runs with it. An older version does not
 remove request rows at an erasure, so if rows were stored (the switch was on), empty the table before running the older
-version for any length of time. Events received by an older version are answered 202 and are not stored.
+version for any length of time. Events received by an older version are answered 202 and are not stored, and need the
+catch-up above.
 
 ## Native
 

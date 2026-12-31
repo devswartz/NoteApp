@@ -399,6 +399,12 @@ export async function revokeAtCore(token: string, hint: 'refresh_token' | 'acces
 
 // ── The core's app API (contract §5): a client_credentials service token, then /v1 ──
 
+/** A /v1 path as error messages and alerts name it: no query, and no person's id. */
+const logPath = (path: string) => path.split('?')[0].replace(/^\/accounts\/[^/]+/, '/accounts/{sub}').replace(/\/members\/[^/]+/, '/members/{sub}');
+
+/** A status that /v1 itself answered with, unlike a refusal on the way there (discovery, the token endpoint). */
+export class CoreAnswerError extends CoreError {}
+
 let service: { key: string; token: string; exp: number } | null = null;
 let serviceInFlight: Promise<string> | null = null;
 
@@ -474,7 +480,7 @@ export class ServiceWriteRefused extends Error {}
 export function assertServiceTokenRequest(method: string, path: string, body: unknown, actorSub: string | null | undefined): void {
   const m = method.toUpperCase();
   if (m === 'GET' || m === 'HEAD') return;
-  if (m !== 'POST' || path.split('?')[0] !== '/orgs') throw new ServiceWriteRefused(`service token write refused: ${m} ${path.split('?')[0]} (only POST /orgs)`);
+  if (m !== 'POST' || path.split('?')[0] !== '/orgs') throw new ServiceWriteRefused(`service token write refused: ${m} ${logPath(path)} (only POST /orgs)`);
   const owner = body && typeof body === 'object' ? (body as { owner_sub?: unknown }).owner_sub : undefined;
   if (typeof owner !== 'string' || !owner) throw new ServiceWriteRefused('service token write refused: POST /orgs without owner_sub');
   if (!actorSub || owner !== actorSub) throw new ServiceWriteRefused('service token write refused: owner_sub is not the acting user');
@@ -502,7 +508,7 @@ export async function coreApiRequest(
     try {
       r = await coreFetch(`${s.coreApi}${path}`, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
     } catch (err) {
-      throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
+      throw new CoreError(`core ${logPath(path)} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
     }
     return { status: r.status, body: safeJson(r.text) };
   };
@@ -512,8 +518,8 @@ export async function coreApiRequest(
   r = await send();
   if (r.status === 401) {
     dropApiToken();
-    alert('core_api_unauthorized', { path: path.split('?')[0] });
-    throw new CoreError(`core ${path.split('?')[0]} refused the service token (401)`, 401, r.body);
+    alert('core_api_unauthorized', { path: logPath(path) });
+    throw new CoreError(`core ${logPath(path)} refused the service token (401)`, 401, r.body);
   }
   return r;
 }
@@ -531,7 +537,7 @@ export async function coreApiRequestWithToken(method: string, path: string, toke
   try {
     r = await coreFetch(`${s.coreApi}${path}`, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) }, init.timeoutMs ?? 10_000);
   } catch (err) {
-    throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
+    throw new CoreError(`core ${logPath(path)} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
   }
   return { status: r.status, body: safeJson(r.text) };
 }
@@ -542,7 +548,7 @@ export function assertLifecycleRequest(method: string, path: string): void {
   const bare = path.split('?')[0];
   if (m === 'GET' && bare === '/deletions') return;
   if (m === 'POST' && /^\/accounts\/[^/]+\/deletions\/[^/]+\/confirm$/.test(bare)) return;
-  throw new ServiceWriteRefused(`lifecycle token request refused: ${m} ${bare}`);
+  throw new ServiceWriteRefused(`lifecycle token request refused: ${m} ${logPath(path)}`);
 }
 
 /**
@@ -573,7 +579,7 @@ export async function coreLifecycleRequest(method: 'GET' | 'POST', path: string,
   r = await send();
   if (r.status === 401) {
     dropServiceKeyToken();
-    alert('core_api_unauthorized', { path: path.split('?')[0].replace(/\/accounts\/[^/]+\//, '/accounts/{sub}/'), scope: LIFECYCLE_SCOPE });
+    alert('core_api_unauthorized', { path: logPath(path), scope: LIFECYCLE_SCOPE });
   }
   return r;
 }
@@ -581,7 +587,7 @@ export async function coreLifecycleRequest(method: 'GET' | 'POST', path: string,
 /** GET <coreApi><path>: the JSON body of a 2xx, else CoreError with the status (401 already retried once). */
 async function coreApiGet(path: string): Promise<unknown> {
   const r = await coreApiRequest('GET', path);
-  if (r.status < 200 || r.status >= 300) throw new CoreError(`core ${path.split('?')[0]} returned ${r.status}`, r.status, r.body);
+  if (r.status < 200 || r.status >= 300) throw new CoreAnswerError(`core ${logPath(path)} returned ${r.status}`, r.status, r.body);
   return r.body;
 }
 
@@ -693,7 +699,8 @@ export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
       account_version: typeof r.account_version === 'number' && Number.isSafeInteger(r.account_version) && r.account_version >= 0 ? r.account_version : null,
     };
   } catch (err) {
-    if (err instanceof CoreError && err.status === 404) return null;
+    // Only /v1's own 404 says something about the account; one from discovery or the token endpoint is a failed read.
+    if (err instanceof CoreAnswerError && err.status === 404) return null;
     throw err;
   }
 }

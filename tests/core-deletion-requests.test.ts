@@ -11,6 +11,8 @@
 //   - a late older request never ends the current one; a read reopens an ended row, never a cancelled one;
 //   - a request without a usable version is stored only as far as an account read confirms it; one person never has
 //     two pending rows;
+//   - such a request is read once more when the person's requests changed during the read; only a 403 or 404 about the
+//     account drops it, every other failed read answers 503; no log line or alert of these failures names the person;
 //   - the 90-day prune never removes a pending row; the erasure and the deletion of the account here remove the
 //     person's rows;
 //   - on, rows stored, then off: nothing is read or written, and the rows still go with the person;
@@ -20,6 +22,7 @@ import { before, after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
@@ -66,7 +69,66 @@ after(async () => {
   await core.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+/**
+ * Faults made in front of the real fetch: what happens to a read of one person's account, and what the token endpoint
+ * answers. `during` runs after the answer was made and before it arrives, with the number of the read.
+ */
+type Fault = { kind: 'hang' | 'drop' } | { kind: 'during'; run: (n: number) => Promise<unknown> };
+const faults = new Map<string, Fault>();
+let tokenRefusal: { status: number; error: string } | null = null;
+const realFetch = globalThis.fetch;
+const sockets = new Set<net.Socket>();
+/** Takes a connection and never answers (`/hang`), or closes it once the request is in (`/drop`). */
+const badServer = net.createServer((s) => {
+  sockets.add(s);
+  s.on('error', () => {});
+  s.on('data', (d) => {
+    if (String(d).startsWith('GET /drop')) s.destroy();
+  });
+});
+before(async () => {
+  await new Promise<void>((r) => badServer.listen(0, '127.0.0.1', () => r()));
+  const { port } = badServer.address() as net.AddressInfo;
+  const reads = new Map<Fault, number>();
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (tokenRefusal && new URL(url).pathname === '/token') return new Response(JSON.stringify({ error: tokenRefusal.error }), { status: tokenRefusal.status });
+    const m = /\/v1\/accounts\/([^/?]+)$/.exec(url);
+    const f = m && faults.get(m[1]);
+    if (!f) return realFetch(input, init);
+    if (f.kind !== 'during') return realFetch(`http://127.0.0.1:${port}/${f.kind}`, init);
+    const res = await realFetch(input, init);
+    reads.set(f, (reads.get(f) ?? 0) + 1);
+    await f.run(reads.get(f)!);
+    return res;
+  }) as typeof fetch;
+});
+after(() => {
+  globalThis.fetch = realFetch;
+  for (const s of sockets) s.destroy();
+  badServer.close();
+});
+
+/** What `fn` printed, to either stream. */
+async function captured<T>(fn: () => Promise<T>): Promise<{ out: T; printed: string }> {
+  const [stdout, stderr] = [process.stdout.write, process.stderr.write];
+  let printed = '';
+  process.stdout.write = process.stderr.write = ((c: string | Uint8Array) => ((printed += String(c)), true)) as typeof process.stdout.write;
+  try {
+    return { out: await fn(), printed };
+  } finally {
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+  }
+}
+
 afterEach(async () => {
+  faults.clear();
+  tokenRefusal = null;
+  core.fail401.next = 0;
+  delete process.env.CORE_SERVICE_AUTH;
+  delete process.env.CORE_SERVICE_KEY_CLIENT_ID;
+  (await import('../server/identity/core.ts')).resetCoreCache();
   delete process.env[SWITCH];
   delete process.env.CORE_ACCOUNT_ERASURE;
   core.failAccounts.status = 0;
@@ -600,6 +662,8 @@ test('record: a read that names an ended row makes it pending again; a cancelled
   await requested(p.sub, a, 5);
   assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: x, final_at: inDays(3) })), 'added');
   assert.equal(row(a)!.status, 'ended');
+  assert.ok(row(x)!.checked_at, 'the read that added the row checked it');
+  db.prepare('UPDATE core_deletion_requests SET checked_at = NULL WHERE deletion_id = ?').run(a);
   // The service names `a` after all: `ended` was our conclusion, and the read corrects it.
   await new Promise((r) => setTimeout(r, 5));
   const day = inDays(8);
@@ -607,11 +671,12 @@ test('record: a read that names an ended row makes it pending again; a cancelled
   assert.deepEqual(pending(p.sub), [a]);
   assert.equal(row(a)!.closed_at, null);
   assert.equal(row(a)!.planned_at, day);
+  assert.ok(row(a)!.checked_at, 'the read that reopened the row checked it');
   assert.equal(row(x)!.status, 'ended');
   // A read that was begun before the last change here may describe the time before it: not applied.
   const early = new Date(Date.now() - 60_000).toISOString();
-  assert.equal(await applyAccountRead(readOf(p.sub, 'active', null), early), 'nothing');
-  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: x, final_at: day }), early), 'nothing');
+  assert.equal(await applyAccountRead(readOf(p.sub, 'active', null), early), 'changed');
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: x, final_at: day }), early), 'changed');
   assert.deepEqual(pending(p.sub), [a]);
   // The person cancels: `cancelled` is what they did. No read reopens it, with or without a version.
   await cancelled(p.sub, a, 6);
@@ -871,16 +936,141 @@ test('record: a read that changes no status still writes the time of the check, 
   await requested(p.sub, a, 5);
   const day = inDays(5);
   const stale = new Date(Date.now() - 60_000).toISOString();
-  const reads: [string, () => Promise<string>][] = [
+  const reads: [string, () => Promise<string>, string?][] = [
     ['a lower version', () => applyAccountRead(readOf(p.sub, 'active', null, { account_version: 4 }))],
-    ['begun before the last change', () => applyAccountRead(readOf(p.sub, 'active', null), stale)],
+    ['begun before the last change', () => applyAccountRead(readOf(p.sub, 'active', null), stale), 'changed'],
     ['deleting without a request', () => applyAccountRead(readOf(p.sub, 'deleting', null))],
     ['naming a cancelled request', () => applyAccountRead(readOf(p.sub, 'deleting', { id: gone, final_at: day }))],
   ];
-  for (const [label, read] of reads) {
+  for (const [label, read, answer = 'nothing'] of reads) {
     db.prepare('UPDATE core_deletion_requests SET checked_at = NULL WHERE deletion_id = ?').run(a);
-    assert.equal(await read(), 'nothing', label);
+    assert.equal(await read(), answer, label);
     assert.ok(row(a)!.checked_at, label);
     assert.equal(row(a)!.status, 'pending', label);
   }
+});
+
+test('record: a read that closes a row keeps its version on it, so an older request arriving later is still old', async () => {
+  process.env[SWITCH] = 'record';
+  const { checkPendingRequests } = await requests();
+  const p = await person('ClosingVersion');
+  const [r1, r2] = [newId(), newId()];
+  await requested(p.sub, r1, 5);
+  Object.assign(p.account, { status: 'active', deletion: null, account_version: 8 });
+  await checkPendingRequests();
+  assert.equal(row(r1)!.status, 'ended');
+  assert.equal(Number(row(r1)!.account_version), 8);
+  // R2 (v7) was taken back before that read: delivered late, it is not stored.
+  assert.deepEqual(await requested(p.sub, r2, 7), IGNORED);
+  assert.deepEqual(pending(p.sub), []);
+});
+
+test('record: a request is not lost when another event of the person is stored during the account read: it is read once more', async () => {
+  process.env[SWITCH] = 'record';
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  // At the account service: R1 v5, C1 v6, R2 v7. R2 is delivered first, and C1 arrives while R2's read is under way.
+  // With nothing on record, R2 has no usable version; with R1 stored by a read without a version, it cannot be ordered.
+  for (const stored of [false, true]) {
+    const p = await person('DuringRead');
+    const [r1, r2] = [newId(), newId()];
+    if (stored) {
+      const { applyAccountRead } = await requests();
+      await requested(p.sub, newId(), 3);
+      assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: r1, final_at: inDays(30) })), 'added');
+      await tick();
+    }
+    Object.assign(p.account, { status: 'deleting', deletion: { id: r2, final_at: inDays(30) } });
+    faults.set(p.sub, {
+      kind: 'during',
+      run: async (n) => {
+        if (n > 1) return;
+        await tick();
+        assert.deepEqual(await cancelled(p.sub, r1, 6), STORED);
+        await tick();
+      },
+    });
+    const calls = core.apiCalls.length;
+    assert.deepEqual(await requested(p.sub, r2, stored ? 7 : undefined), STORED, String(stored));
+    assert.equal(accountReads(p.sub, calls), 2);
+    assert.deepEqual(pending(p.sub), [r2]);
+    assert.equal(row(r1)!.status, 'cancelled');
+  }
+  // Something changes during both reads: 503, so the event is sent again, and then it is stored.
+  const q = await person('DuringBothReads');
+  const id = newId();
+  Object.assign(q.account, { status: 'deleting', deletion: { id, final_at: inDays(30) } });
+  faults.set(q.sub, {
+    kind: 'during',
+    run: async () => {
+      await tick();
+      await cancelled(q.sub, newId(), 6);
+      await tick();
+    },
+  });
+  const calls = core.apiCalls.length;
+  assert.equal((await requested(q.sub, id, undefined)).status, 503);
+  assert.equal(accountReads(q.sub, calls), 2);
+  assert.equal(row(id), undefined);
+  faults.clear();
+  await tick();
+  assert.deepEqual(await requested(q.sub, id, undefined), STORED);
+  assert.deepEqual(pending(q.sub), [id]);
+});
+
+/** An unordered request whose account read fails as set up by the caller: 503 and nothing stored; later it is stored. */
+async function sentAgain(label: string, fail: (sub: string) => unknown) {
+  const p = await person('SentAgain');
+  const id = newId();
+  Object.assign(p.account, { status: 'deleting', deletion: { id, final_at: inDays(30) } });
+  const { resetCoreCache } = await import('../server/identity/core.ts');
+  resetCoreCache(); // a new service token is asked for
+  fail(p.sub);
+  const { out, printed } = await captured(() => requested(p.sub, id, undefined));
+  assert.equal(out.status, 503, label);
+  assert.equal(rowsOf(p.sub).length, 0, label);
+  assert.ok(printed.includes('not recorded; the core will retry'), label);
+  assert.ok(!printed.includes(p.sub), `${label}: the person's id is printed: ${printed}`);
+  faults.clear();
+  tokenRefusal = null;
+  core.fail401.next = 0;
+  core.failAccounts.status = 0;
+  delete process.env.CORE_SERVICE_AUTH;
+  delete process.env.CORE_SERVICE_KEY_CLIENT_ID;
+  resetCoreCache();
+  assert.deepEqual(await requested(p.sub, id, undefined), STORED, label);
+  return printed;
+}
+
+test('record: a refused login is not a refusal of the request: a 401, or any answer of the token endpoint, is 503', async () => {
+  process.env[SWITCH] = 'record';
+  // /v1 refuses the token, and the new one.
+  const alerted = await sentAgain('401 from /v1', () => (core.fail401.next = 2));
+  assert.ok(alerted.includes('core_api_unauthorized'));
+  assert.ok(alerted.includes('/accounts/{sub}'));
+  for (const [status, error] of [[401, 'invalid_client'], [400, 'invalid_scope'], [403, 'access_denied'], [404, 'not_found']] as const)
+    await sentAgain(`${status} from the token endpoint`, () => (tokenRefusal = { status, error }));
+  // And as the mock core itself refuses a client it does not know.
+  await sentAgain('unknown client', () => {
+    process.env.CORE_SERVICE_AUTH = 'private_key_jwt';
+    process.env.CORE_SERVICE_KEY_CLIENT_ID = 'nobody';
+  });
+});
+
+test('record: an account read that times out, loses the connection or meets a server error is 503, and nothing printed names the person', async () => {
+  process.env[SWITCH] = 'record';
+  assert.ok((await sentAgain('500', () => (core.failAccounts.status = 500))).includes('/accounts/{sub}'));
+  assert.ok((await sentAgain('lost connection', (sub) => faults.set(sub, { kind: 'drop' }))).includes('unreachable'));
+  const from = Date.now();
+  assert.ok((await sentAgain('timeout', (sub) => faults.set(sub, { kind: 'hang' }))).includes('unreachable'));
+  assert.ok(Date.now() - from >= 9000, 'the read was waited for');
+});
+
+test('a failed account.email_changed read is logged without the id of the person', async () => {
+  const p = await person('EmailFails');
+  core.failAccounts.status = 500;
+  const { out, printed } = await captured(() => send(core.webhookEvent({ type: 'account.email_changed', subject: p.sub, data: {} })));
+  assert.equal(out.status, 503);
+  assert.ok(printed.includes('core webhook not handled; the core will retry'), printed);
+  assert.ok(printed.includes('/accounts/{sub}'), printed);
+  assert.ok(!printed.includes(p.sub), printed);
 });

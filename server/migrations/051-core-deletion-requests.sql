@@ -14,7 +14,8 @@
 --   status           pending    the request stands as far as we know
 --                    cancelled  the person took it back (also written when the cancel arrives before the request,
 --                               so that the late request changes nothing)
---                    ended      a later request of the same person replaced it
+--                    ended      a later request of the same person replaced it, or an account read named another
+--                               request or said none is open
 --   source           what made the row: webhook | poll (an account read)
 --   closed_at        when the row left `pending`; cancelled and ended rows are deleted 90 days after it.
 --                    A pending row is never pruned

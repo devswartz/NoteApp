@@ -106,10 +106,17 @@ export const endOlder = (exec: Db, sub: string, keepId: string, version: number,
 /**
  * An account read named `keepId` as the person's request (or, with `keepId` null, said the account is active): every
  * other pending row of theirs has ended. `ended` is what we worked out, not what the person did: a later read that
- * names such a row opens it again (reopen). A cancel event sets `cancelled`, which nothing reopens.
+ * names such a row opens it again (reopen). A cancel event sets `cancelled`, which nothing reopens. `version`: the
+ * read's, kept on a row it closes when higher, so that an older request arriving later is still known as old.
  */
-export const endOthers = (exec: Db, sub: string, keepId: string | null, ts: string) =>
-  run(exec, "UPDATE core_deletion_requests SET status = 'ended', closed_at = ? WHERE sub = ? AND deletion_id <> ? AND status = 'pending'", [ts, sub, keepId ?? '']);
+export const endOthers = (exec: Db, sub: string, keepId: string | null, ts: string, version: number | null = null) =>
+  run(
+    exec,
+    `UPDATE core_deletion_requests SET status = 'ended', closed_at = ?,
+       account_version = CASE WHEN ? IS NOT NULL AND (account_version IS NULL OR account_version < ?) THEN ? ELSE account_version END
+     WHERE sub = ? AND deletion_id <> ? AND status = 'pending'`,
+    [ts, version, version, version, sub, keepId ?? ''],
+  );
 
 /** An account read named a row that had ended here: it is pending again. Never a cancelled row. */
 export const reopen = (exec: Db, id: string, sub: string, plannedAt: string | null, version: number | null, ts: string) =>
