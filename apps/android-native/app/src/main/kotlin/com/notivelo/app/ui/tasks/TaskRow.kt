@@ -1,5 +1,8 @@
 package com.notivelo.app.ui.tasks
 
+import com.notivelo.app.ui.UnnamedAvatar
+import com.notivelo.app.data.AssigneeState
+import com.notivelo.app.data.assigneeOf
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
@@ -318,10 +321,12 @@ private fun TaskRowContent(
                 }
             }
         }
-        val who = state.person(task.assigneeId)
-        if (who != null) {
+        val assignee = state.assigneeOf(task)
+        if (assignee != AssigneeState.Unassigned) {
             Box {
-                Box(Modifier.testTag("task-assignee-${task.id}").then(if (act) Modifier.tappable { open = "assignee" } else Modifier)) { Avatar(who, 20.dp) }
+                Box(Modifier.testTag("task-assignee-${task.id}").then(if (act) Modifier.tappable { open = "assignee" } else Modifier)) {
+                    if (assignee is AssigneeState.Named) Avatar(assignee.user, 20.dp) else UnnamedAvatar(p, 20.dp)
+                }
                 Menu(open == "assignee", close) {
                     AssigneeMenuRows(state, task.assigneeId, task.workspaceId) { id ->
                         close()

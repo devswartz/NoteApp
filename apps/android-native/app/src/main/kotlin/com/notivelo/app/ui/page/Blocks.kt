@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.page
 
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.notivelo.app.data.AssigneeState
 import com.notivelo.app.data.Due
 import com.notivelo.app.data.DueTone
 import com.notivelo.app.look.Ic
@@ -126,8 +128,10 @@ class PageEnv(
     val hideDone: Boolean = false,
     /** Every tag the user's workspaces have (a task line shows its own as pills, TaskLineTags.kt). */
     val tags: List<com.notivelo.core.TaskTag> = emptyList(),
+    /** Who each task's assignee is (by task id; data/TaskPeople.kt). */
+    val assignees: Map<String, AssigneeState> = emptyMap(),
 ) {
-    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel, selecting, hideDone, tags)
+    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel, selecting, hideDone, tags, assignees)
     /** 16, phones 16.5 (LOOK.md 2.3); headings are em-based and scale with it. */
     val body: Float get() = if (phone) 16.5f else 16f
 }
@@ -836,11 +840,15 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                         if (dueText != null) WText(dueText, 11.5f, tone, weight = 500, lineHeight = 1f)
                     }
                     if (!env.phone) {
-                        if (task.assigneeId != null && task.assigneeId == env.meId) {
-                            val c = parseHex(env.meColor)
-                            Box(Modifier.size(20.dp).background(c, CircleShape), contentAlignment = Alignment.Center) {
-                                WText(initialsOf(env.meName), 8.4f, initialsColor(c), weight = 600, lineHeight = 1f)
+                        val assignee = env.assignees[task.id] ?: AssigneeState.Unassigned
+                        if (assignee is AssigneeState.Named) {
+                            val c = parseHex(assignee.user.color)
+                            val label = "Assigned to " + assignee.user.name
+                            Box(Modifier.size(20.dp).background(c, CircleShape).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                                WText(initialsOf(assignee.user.name), 8.4f, initialsColor(c), weight = 600, lineHeight = 1f)
                             }
+                        } else if (assignee == AssigneeState.SomeoneElse) {
+                            com.notivelo.app.ui.UnnamedAvatar(p, 20.dp)
                         } else {
                             Box(Modifier.size(20.dp).drawBehind {
                                 val sw = 1.5.dp.toPx()

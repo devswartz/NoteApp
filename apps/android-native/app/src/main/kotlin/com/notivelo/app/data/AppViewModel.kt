@@ -134,6 +134,10 @@ class AppViewModel(
     init {
         invites.load()
         restore()
+        // A task shows its assignee whoever it is: ask for those the loaded members don't name.
+        viewModelScope.launch {
+            _state.map { it.peopleWanted() }.distinctUntilChanged().collect { loadTaskPeople(it) }
+        }
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
             _state.map { it.pageId }.distinctUntilChanged().collect { id ->
@@ -171,6 +175,18 @@ class AppViewModel(
     }
 
     private suspend fun <T> blocking(block: () -> T): T = withContext(io) { block() }
+
+    /** What this device holds first (no network), then the server for those still unnamed. */
+    private fun loadTaskPeople(wanted: Map<PeopleKey, Set<String>>) {
+        for ((key, ids) in wanted) {
+            viewModelScope.launch {
+                val held = try { blocking { backend.cachedTaskPeople(key.workspaceId, key.pageId, ids.toList()) } } catch (e: Exception) { emptyList() }
+                _state.update { it.withNamed(key, held) }
+                val named = try { blocking { backend.taskPeople(key.workspaceId, key.pageId, ids.toList()) } } catch (e: Exception) { emptyList() }
+                _state.update { it.withNamed(key, named) }
+            }
+        }
+    }
 
     // Session
 

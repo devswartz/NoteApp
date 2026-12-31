@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.page
 
+import com.notivelo.app.data.assigneeOf
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
@@ -148,7 +149,7 @@ fun PageScreen(
         val media = LocalMedia.current
         val tm = state.taskModel
         val hideDone = meta.id in com.notivelo.app.ui.palette.LocalShellUi.current.hideDoneTasks
-        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview, hideDone, state.tags, state.tagsBy) {
+        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview, hideDone, state.tags, state.tagsBy, state.membersBy, state.members, state.namedPeople) {
             PageEnv(
                 palette = p, phone = phone,
                 tasks = state.tasks.associateBy { it.id },
@@ -158,6 +159,7 @@ fun PageScreen(
                 cut = tm.cut, picked = tm.picks(meta.id).toSet(), pageId = meta.id, taskModel = tm.supported && !state.preview && !meta.locked,
                 selecting = tm.selectMode(meta.id), hideDone = hideDone,
                 tags = (state.tagsBy.values.flatten() + state.tags).distinctBy { it.id },
+                assignees = state.tasks.associate { it.id to state.assigneeOf(it) },
             )
         }
         // Entering the Task menu's "Select tasks" suspends editing: the box being edited closes (no caret, no selected title, no
@@ -253,11 +255,12 @@ internal fun ReadOnlyCanvas(state: AppState, meta: PageMeta, info: com.notivelo.
     val media = LocalMedia.current
     val tint = info.settings.color
     val page = if (tint == "none") p else PagePalettes.tinted(p, tint)
-    val env = remember(page, phone, state.tasks, state.tree, today, media) {
+    val env = remember(page, phone, state.tasks, state.tree, today, media, state.membersBy, state.members, state.namedPeople) {
         PageEnv(
             palette = page, phone = phone, tasks = state.tasks.associateBy { it.id },
             pageTitles = state.otherPageTitles + (state.tree?.pages?.associate { it.id to it.title.ifEmpty { "Untitled" } } ?: emptyMap()),
             meId = state.user?.id, meName = state.user?.name ?: "", meColor = state.user?.color ?: "#6366f1", today = today, media = media,
+            assignees = state.tasks.associate { it.id to state.assigneeOf(it) },
         )
     }
     val boxes = PageLayout.withDefault(info.boxes, info.content)
