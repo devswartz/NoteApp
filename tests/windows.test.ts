@@ -34,6 +34,16 @@ test('publisher id: matches the identity Microsoft publishes for its own apps', 
   assert.match(m.w.WINDOWS_PFN, /^DevonSwartzentruber\.Notivelo_[0-9a-hjkmnp-tv-z]{13}$/);
 });
 
+test('Windows PFN: equals the package family name Partner Center shows for the reserved app', () => {
+  // Partner Center > Notivelo (Store ID 9P4N50QX0D51) > Product identity, 2026-12-06.
+  assert.equal(m.w.WINDOWS_PACKAGE_NAME, 'DevonSwartzentruber.Notivelo');
+  assert.equal(m.w.WINDOWS_PUBLISHER, 'CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C');
+  assert.equal(m.w.WINDOWS_PFN, 'DevonSwartzentruber.Notivelo_1vp57cdxtr902');
+  assert.deepEqual(m.w.windowsAppWebLink(), [
+    { packageFamilyName: 'DevonSwartzentruber.Notivelo_1vp57cdxtr902', paths: ['/w/*'], excludePaths: [] },
+  ]);
+});
+
 test('/.well-known/windows-app-web-link: JSON, public, /w/* only', async () => {
   const res = await fetch(`${app.origin}/.well-known/windows-app-web-link`, { redirect: 'manual' });
   assert.equal(res.status, 200);

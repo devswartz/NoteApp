@@ -2,6 +2,24 @@
 
 Branch `server/windows-push-links`. Written 2026-12-01.
 
+## 0. Update 2026-12-06: Partner Center reservation done
+
+Devon reserved the app. Values (identifiers, not secrets):
+
+| | |
+| --- | --- |
+| Package Identity Name | `DevonSwartzentruber.Notivelo` |
+| Publisher | `CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C` |
+| Publisher display name | `Devon Swartzentruber` |
+| Package family name | `DevonSwartzentruber.Notivelo_1vp57cdxtr902` (equals the PFN computed here: no constant changes) |
+| Microsoft Store ID | `9P4N50QX0D51` |
+| Entra Directory (tenant) ID | `bb7c0ae9-7fc0-4695-8216-1c9a3f68de25` -> `WNS_TENANT_ID` |
+| Entra Application (client) ID | `6ec00bbb-87b2-4a4c-8ad3-a5e7fe074c45` -> `WNS_CLIENT_ID` |
+| Entra service principal Object ID | `56a10d01-de2a-4d38-9542-02ec9295723a` (the Windows app only) |
+
+Branch `server/windows-pfn-links` pins the PFN in `tests/windows.test.ts`. Staging already serves the file; production does once main is deployed with a tag.
+Still missing on the server: only `WNS_CLIENT_SECRET` (plus setting the two ids above as env values). The Windows side: `docs/audit/windows-store-setup.md` on `rewrite/windows-store-identity`.
+
 ## 1. What the server side needs (summary)
 
 1. Devon: create an Entra app registration (multi-tenant), note its Application (client) ID, Directory (tenant) ID and Object ID, and create a client secret (section 3).
