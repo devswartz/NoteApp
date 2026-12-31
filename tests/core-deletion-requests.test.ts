@@ -5,9 +5,17 @@
 //   - the person's account events are ordered by account_version: an old one replayed after a newer one is ignored,
 //     a new request after a cancel (new id, higher version) counts;
 //   - nobody here with that id: 202, nothing stored;
-//   - an account read sets the planned day whatever the version says; a day in the past closes nothing;
-//   - the 90-day prune never removes a pending row; the erasure removes the person's rows;
+//   - an account read sets the planned day, also at the version already stored; a day in the past closes nothing;
+//   - a read closes a pending row only by a stated status `active` or `suspended` with no request; `deleting` or
+//     `deleted` with none, no status, a 404 and a failed read close nothing; a read below a stored version is ignored;
+//   - a late older request never ends the current one; a read reopens an ended row, never a cancelled one;
+//   - a request without a usable version is stored only as far as an account read confirms it; one person never has
+//     two pending rows;
+//   - the 90-day prune never removes a pending row; the erasure and the deletion of the account here remove the
+//     person's rows;
+//   - on, rows stored, then off: nothing is read or written, and the rows still go with the person;
 //   - a request never deletes anything.
+// What the account service answers is modelled per core 1.18.1 code (tests/fixtures/mockCore.ts), not tested against it.
 import { before, after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -101,10 +109,27 @@ async function send(ev: Record<string, unknown>) {
   const res = await fetch(`${app.origin}/api/core/webhooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'core-signature': core.signWebhook(SECRET, raw) }, body: raw });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
-const requested = (sub: string, id: string, version: number, finalAt = inDays(30), more: Record<string, unknown> = {}) =>
-  send(core.webhookEvent({ type: 'account.deletion_requested', subject: sub, data: { account_version: version, deletion_id: id, requested_at: new Date().toISOString(), final_at: finalAt, cancellable: true, requested_via: 'self', ...more } }));
-const cancelled = (sub: string, id: string, version: number) =>
-  send(core.webhookEvent({ type: 'account.deletion_cancelled', subject: sub, data: { account_version: version, deletion_id: id, cancelled_at: new Date().toISOString() } }));
+/** `version` undefined: the event carries no account_version at all. */
+const requested = (sub: string, id: string, version: unknown, finalAt = inDays(30), more: Record<string, unknown> = {}) =>
+  send(core.webhookEvent({ type: 'account.deletion_requested', subject: sub, data: { ...(version === undefined ? {} : { account_version: version }), deletion_id: id, requested_at: new Date().toISOString(), final_at: finalAt, cancellable: true, requested_via: 'self', ...more } }));
+const cancelled = (sub: string, id: string, version: unknown) =>
+  send(core.webhookEvent({ type: 'account.deletion_cancelled', subject: sub, data: { ...(version === undefined ? {} : { account_version: version }), deletion_id: id, cancelled_at: new Date().toISOString() } }));
+const STORED = { status: 202, body: { ok: true, recorded: true } };
+const IGNORED = { status: 202, body: { ok: true, ignored: true } };
+const pending = (sub: string) => rowsOf(sub).filter((r) => r.status === 'pending').map((r) => r.deletion_id);
+/** An account read as fetchAccount returns it. */
+const readOf = (sub: string, status: string, deletion: { id: string; final_at: string | null } | null, more: { account_version?: number; status_stated?: boolean } = {}) => ({
+  sub,
+  status,
+  status_stated: true,
+  email: null,
+  email_verified: false,
+  verified_by: null,
+  name: null,
+  deletion,
+  ...more,
+});
+const accountReads = (sub: string, from: number) => core.apiCalls.slice(from).filter((c) => c.includes(`/accounts/${sub}`)).length;
 
 /** The number of rows in every table but the request table itself. */
 function everyCount(): Record<string, number> {
@@ -238,9 +263,11 @@ test('record: request, cancel, request again with a new id: the new one counts; 
   assert.equal(row(c)!.status, 'ended');
   assert.ok(row(c)!.closed_at);
   assert.equal(row(d)!.status, 'pending');
+  // The late cancel is what the person did with the earlier request: its row says so. Nothing else changes.
   await cancelled(q.sub, c, 6);
-  assert.equal(row(c)!.status, 'ended');
+  assert.equal(row(c)!.status, 'cancelled');
   assert.equal(row(d)!.status, 'pending');
+  assert.deepEqual(pending(q.sub), [d]);
   // The version of one person says nothing about another person's events.
   const other = await person('AgainOther');
   assert.equal((await requested(other.sub, newId(), 1)).body.recorded, true);
@@ -303,11 +330,12 @@ test('record: an account read sets the planned day at the same version, earlier 
   assert.equal(row(id)!.planned_at, past);
   assert.equal(row(id)!.status, 'pending');
   core.failAccounts.status = 0;
-  // A read that names no request (the account reads active) changes no status either.
-  Object.assign(p.account, { status: 'active', deletion: undefined });
+  core.accounts.delete(p.sub);
   await checkPendingRequests();
+  assert.equal(row(id)!.check_error, 'not_found');
+  assert.equal(row(id)!.planned_at, past);
   assert.equal(row(id)!.status, 'pending');
-  assert.equal(row(id)!.check_error, null);
+  assert.equal(row(id)!.closed_at, null);
 });
 
 test('record: an account read that names a request we never heard of stores it; a cancelled one stays cancelled', async () => {
@@ -439,4 +467,358 @@ test('once the account is deleted the request events are old ones, and the erasu
   // An event replayed after that finds nobody: nothing is stored about the erased person.
   assert.deepEqual(await requested(p.sub, newId(), 60), { status: 202, body: { ok: true, ignored: true } });
   assert.equal(rowsOf(p.sub).length, 0);
+});
+
+test('record: a read closes a pending row only by a stated status: active or suspended with no request; nothing else closes it', async () => {
+  process.env[SWITCH] = 'record';
+  const { checkPendingRequests } = await requests();
+  const { fetchAccount } = await import('../server/identity/core.ts');
+  // Not closed: `deleting` with no request, `deleted` with none (the final erasure has begun: not a cancel), a status
+  // this server does not know, and an answer without a status (which fetchAccount reads as `active`).
+  for (const answer of [{ status: 'deleting' }, { status: 'deleted' }, { status: 'on_hold_new' }, { statusOmitted: true }] as const) {
+    const p = await person('Stays');
+    const id = newId();
+    await requested(p.sub, id, 5);
+    Object.assign(p.account, { ...answer, deletion: null });
+    const read = (await fetchAccount(p.sub))!;
+    assert.equal(read.deletion, null);
+    assert.equal(read.status_stated, !('statusOmitted' in answer));
+    const from = Date.now();
+    await checkPendingRequests();
+    const r = row(id)!;
+    assert.equal(r.status, 'pending', JSON.stringify(answer));
+    assert.equal(r.closed_at, null);
+    assert.equal(r.check_error, null);
+    assert.ok(Date.parse(r.checked_at!) >= from - 5, `checked: ${JSON.stringify(answer)}`); // read, so the next pass takes others first
+  }
+  // Closed: the service says the account is active, or suspended, and names no request.
+  for (const status of ['active', 'suspended'] as const) {
+    const p = await person('Closes');
+    const id = newId();
+    await requested(p.sub, id, 5);
+    Object.assign(p.account, { status, deletion: null });
+    await checkPendingRequests();
+    assert.equal(row(id)!.status, 'ended', status);
+    assert.ok(row(id)!.closed_at);
+    assert.deepEqual(pending(p.sub), []);
+    // Not a cancel on record: only the person's own cancel event says `cancelled`, and it still does afterwards.
+    assert.deepEqual(await cancelled(p.sub, id, 6), STORED);
+    assert.equal(row(id)!.status, 'cancelled');
+  }
+  // A cancel that was not taken while the switch was off: the next read closes the row.
+  const lost = await person('LostCancel');
+  const id = newId();
+  await requested(lost.sub, id, 5);
+  delete process.env[SWITCH];
+  assert.deepEqual(await cancelled(lost.sub, id, 6), IGNORED);
+  assert.equal(row(id)!.status, 'pending');
+  process.env[SWITCH] = 'record';
+  Object.assign(lost.account, { status: 'active', deletion: null, account_version: 6 });
+  await checkPendingRequests();
+  assert.equal(row(id)!.status, 'ended');
+});
+
+test('record: a read below a stored version is ignored; at the same version it moves the planned day; a past day changes nothing else; another id replaces the stored one', async () => {
+  process.env[SWITCH] = 'record';
+  const { applyAccountRead, checkPendingRequests } = await requests();
+  const p = await person('Versions');
+  const a = newId();
+  const day = inDays(30);
+  await requested(p.sub, a, 5, day);
+  // Lower than stored: an answer from an earlier time. Neither its day nor its "nothing open" is taken.
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: a, final_at: inDays(2) }, { account_version: 4 })), 'nothing');
+  assert.equal(await applyAccountRead(readOf(p.sub, 'active', null, { account_version: 4 })), 'nothing');
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: newId(), final_at: inDays(2) }, { account_version: 4 })), 'nothing');
+  assert.equal(row(a)!.planned_at, day);
+  assert.deepEqual(pending(p.sub), [a]);
+  assert.equal(rowsOf(p.sub).length, 1);
+  // The same version: the day moved without an event.
+  const moved = inDays(11);
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: a, final_at: moved }, { account_version: 5 })), 'updated');
+  assert.equal(row(a)!.planned_at, moved);
+  // A day in the past (a hold): only the day and the time of the check change.
+  const before = row(a)!;
+  const past = inDays(-40);
+  Object.assign(p.account, { status: 'deleting', deletion: { id: a, final_at: past }, account_version: 5 });
+  await checkPendingRequests();
+  const after = row(a)!;
+  assert.deepEqual({ ...after, planned_at: null, checked_at: null }, { ...before, planned_at: null, checked_at: null });
+  assert.equal(after.planned_at, past);
+  assert.equal(after.status, 'pending');
+  // Another id: the stored request is over and the one read is the person's request. It carries the read's version.
+  const b = newId();
+  Object.assign(p.account, { deletion: { id: b, final_at: day }, account_version: 7 });
+  await checkPendingRequests();
+  assert.equal(row(a)!.status, 'ended');
+  assert.deepEqual(pending(p.sub), [b]);
+  assert.equal(row(b)!.source, 'poll');
+  assert.equal(Number(row(b)!.account_version), 7);
+  // `deleted` with no request, at a higher version: the erasure has begun. Not a cancel, nothing closes.
+  Object.assign(p.account, { status: 'deleted', deletion: null, account_version: 8 });
+  await checkPendingRequests();
+  assert.deepEqual(pending(p.sub), [b]);
+  assert.equal(row(b)!.closed_at, null);
+  // 404: changes nothing but the note on the row.
+  core.accounts.delete(p.sub);
+  const snap = row(b)!;
+  await checkPendingRequests();
+  assert.deepEqual({ ...row(b)!, checked_at: null, check_error: null }, { ...snap, checked_at: null, check_error: null });
+  assert.equal(row(b)!.check_error, 'not_found');
+});
+
+test('record: a late older request never ends the current one that an account read stored', async () => {
+  process.env[SWITCH] = 'record';
+  const { checkPendingRequests } = await requests();
+  // At the account service, in order: R0 v3, C0 v4, R1 v5, C1 v6, R2 v7. Only R0 has arrived.
+  for (const readHasVersion of [true, false]) {
+    const p = await person('LateOld');
+    const [id0, id1, id2] = [newId(), newId(), newId()];
+    assert.deepEqual(await requested(p.sub, id0, 3), STORED);
+    Object.assign(p.account, { status: 'deleting', deletion: { id: id2, final_at: inDays(20) }, ...(readHasVersion ? { account_version: 7 } : {}) });
+    await checkPendingRequests();
+    assert.deepEqual(pending(p.sub), [id2]);
+    // R1 (v5) is delivered late: it is not the person's request any more.
+    assert.deepEqual(await requested(p.sub, id1, 5), IGNORED, String(readHasVersion));
+    assert.equal(row(id1), undefined);
+    assert.deepEqual(pending(p.sub), [id2], String(readHasVersion));
+    // C1, then R2 itself: the current request stays pending and takes what its event says.
+    assert.deepEqual(await cancelled(p.sub, id1, 6), STORED);
+    await requested(p.sub, id2, 7);
+    assert.deepEqual(pending(p.sub), [id2]);
+    assert.equal(Number(row(id2)!.account_version), 7);
+    assert.ok(row(id2)!.requested_at);
+    await checkPendingRequests();
+    assert.deepEqual(pending(p.sub), [id2]);
+  }
+});
+
+test('record: a read that names an ended row makes it pending again; a cancelled row stays cancelled; a read older than the last change is not applied', async () => {
+  process.env[SWITCH] = 'record';
+  const { applyAccountRead } = await requests();
+  const p = await person('Reopen');
+  const [a, x] = [newId(), newId()];
+  await requested(p.sub, a, 5);
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: x, final_at: inDays(3) })), 'added');
+  assert.equal(row(a)!.status, 'ended');
+  // The service names `a` after all: `ended` was our conclusion, and the read corrects it.
+  await new Promise((r) => setTimeout(r, 5));
+  const day = inDays(8);
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: a, final_at: day })), 'reopened');
+  assert.deepEqual(pending(p.sub), [a]);
+  assert.equal(row(a)!.closed_at, null);
+  assert.equal(row(a)!.planned_at, day);
+  assert.equal(row(x)!.status, 'ended');
+  // A read that was begun before the last change here may describe the time before it: not applied.
+  const early = new Date(Date.now() - 60_000).toISOString();
+  assert.equal(await applyAccountRead(readOf(p.sub, 'active', null), early), 'nothing');
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: x, final_at: day }), early), 'nothing');
+  assert.deepEqual(pending(p.sub), [a]);
+  // The person cancels: `cancelled` is what they did. No read reopens it, with or without a version.
+  await cancelled(p.sub, a, 6);
+  await new Promise((r) => setTimeout(r, 5));
+  for (const more of [{}, { account_version: 6 }, { account_version: 60 }]) assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: a, final_at: day }, more)), 'nothing');
+  assert.equal(row(a)!.status, 'cancelled');
+  assert.deepEqual(pending(p.sub), []);
+  // An ended row that was then cancelled by its event is cancelled too.
+  await cancelled(p.sub, x, 4);
+  assert.equal(row(x)!.status, 'cancelled');
+  // A read that names another person's request changes neither person's rows.
+  const other = await person('ReopenOther');
+  const theirs = newId();
+  await requested(other.sub, theirs, 2);
+  const snap = rowsOf(p.sub);
+  assert.equal(await applyAccountRead(readOf(p.sub, 'deleting', { id: theirs, final_at: day })), 'nothing');
+  assert.deepEqual(rowsOf(p.sub).map((r) => r.status), snap.map((r) => r.status));
+  assert.equal(row(theirs)!.sub, other.sub);
+  assert.equal(row(theirs)!.status, 'pending');
+});
+
+test('record: a request without a usable version is not ordered: the account is read, and only what the read says is stored', async () => {
+  process.env[SWITCH] = 'record';
+  const unusable = [undefined, null, '5', -1, 1.5, 2 ** 60, true, {}];
+  for (const v of unusable) {
+    const label = `version ${JSON.stringify(v)}`;
+    // (a) A newer request is on record and is the one the service names: the event stores nothing.
+    const p = await person('NoVer');
+    const [newer, older] = [newId(), newId()];
+    await requested(p.sub, newer, 7);
+    Object.assign(p.account, { status: 'deleting', deletion: { id: newer, final_at: inDays(9) }, account_version: 7 });
+    let calls = core.apiCalls.length;
+    assert.deepEqual(await requested(p.sub, older, v), IGNORED, label);
+    assert.equal(accountReads(p.sub, calls), 1, label);
+    assert.equal(row(older), undefined, label);
+    assert.deepEqual(pending(p.sub), [newer], label);
+    // (b) Nothing on record, and the service names this request: stored, with the event's dates.
+    const q = await person('NoVerNew');
+    const id = newId();
+    const day = inDays(12);
+    Object.assign(q.account, { status: 'deleting', deletion: { id, final_at: day } });
+    assert.deepEqual(await requested(q.sub, id, v, inDays(30)), STORED, label);
+    assert.equal(row(id)!.status, 'pending');
+    assert.equal(row(id)!.planned_at, day); // the day the service says now, not the event's
+    assert.ok(row(id)!.requested_at);
+    assert.equal(row(id)!.account_version, null);
+    // (c) A request with a version cannot be ordered against a row without one: read again. It is not the one named.
+    calls = core.apiCalls.length;
+    assert.deepEqual(await requested(q.sub, newId(), 5), IGNORED, label);
+    assert.equal(accountReads(q.sub, calls), 1);
+    assert.deepEqual(pending(q.sub), [id], label);
+    // (d) A cancel needs no version: it cancels its own id.
+    assert.deepEqual(await cancelled(q.sub, id, v), STORED, label);
+    assert.equal(row(id)!.status, 'cancelled');
+    assert.equal(rowsOf(q.sub).length, 1);
+  }
+  // A cancel without a version for a request never seen here leaves the cancelled row, and the late request changes nothing.
+  const r = await person('NoVerCancel');
+  const never = newId();
+  assert.deepEqual(await cancelled(r.sub, never, undefined), STORED);
+  assert.deepEqual(await requested(r.sub, never, undefined), IGNORED);
+  assert.equal(row(never)!.status, 'cancelled');
+});
+
+test('record: when the read for an unordered request is refused nothing is stored; when the service cannot be reached the webhook answers 503 and the event is sent again', async () => {
+  process.env[SWITCH] = 'record';
+  const p = await person('AskFails');
+  const id = newId();
+  Object.assign(p.account, { status: 'deleting', deletion: { id, final_at: inDays(6) } });
+  // Refused for good (no scope): answered 202, so the service does not send it for ever. Nothing stored.
+  core.failAccounts.status = 403;
+  assert.deepEqual(await requested(p.sub, id, undefined), IGNORED);
+  assert.equal(rowsOf(p.sub).length, 0);
+  // Cannot be reached just now: 503, nothing stored; the same event again once the service answers is stored.
+  for (const status of [500, 503, 429]) {
+    core.failAccounts.status = status;
+    assert.equal((await requested(p.sub, id, undefined)).status, 503, String(status));
+    assert.equal(rowsOf(p.sub).length, 0);
+  }
+  core.failAccounts.status = 0;
+  assert.deepEqual(await requested(p.sub, id, undefined), STORED);
+  assert.deepEqual(pending(p.sub), [id]);
+  // The service does not show the account (404): not proof of anything. Nothing stored, nothing closed.
+  const q = await person('AskGone');
+  const kept = newId();
+  await requested(q.sub, kept, 4);
+  db.prepare('UPDATE core_deletion_requests SET account_version = NULL WHERE deletion_id = ?').run(kept);
+  core.accounts.delete(q.sub);
+  assert.deepEqual(await requested(q.sub, newId(), 9), IGNORED);
+  assert.deepEqual(pending(q.sub), [kept]);
+  assert.equal(rowsOf(q.sub).length, 1);
+});
+
+test('one person never has two pending rows: the table refuses a second one', async () => {
+  process.env[SWITCH] = 'record';
+  const p = await person('OnePending');
+  const other = await person('OnePendingOther');
+  await requested(p.sub, newId(), 5);
+  const insert = (sub: string, status: string) =>
+    db.prepare("INSERT INTO core_deletion_requests (deletion_id, sub, status, source, received_at) VALUES (?, ?, ?, 'webhook', ?)").run(newId(), sub, status, new Date().toISOString());
+  assert.throws(() => insert(p.sub, 'pending'), /unique|duplicate/i);
+  insert(p.sub, 'ended');
+  insert(p.sub, 'cancelled');
+  insert(other.sub, 'pending'); // another person's
+  assert.equal(pending(p.sub).length, 1);
+  // Many events for one person at once end the same as one after the other.
+  for (let i = 0; i < 5; i++) {
+    const q = await person('Race');
+    const [a, b] = [newId(), newId()];
+    await Promise.all([requested(q.sub, a, 5), cancelled(q.sub, a, 6), requested(q.sub, b, 7), requested(q.sub, a, 5), cancelled(q.sub, a, 6)]);
+    assert.equal(row(a)!.status, 'cancelled', `round ${i}`);
+    assert.deepEqual(pending(q.sub), [b], `round ${i}`);
+  }
+});
+
+test('deleting the account here removes the request rows of that person, pending ones too; the prune removes rows nobody here belongs to', async () => {
+  process.env[SWITCH] = 'record';
+  const { pruneDeletionRequests, checkPendingRequests } = await requests();
+  const { deleteAccount } = await import('../server/accounts.ts');
+  const p = await person('LocalGone');
+  const other = await person('LocalStays');
+  const [a, b, keep] = [newId(), newId(), newId()];
+  await requested(p.sub, a, 5);
+  await cancelled(p.sub, a, 6);
+  await requested(p.sub, b, 7);
+  await requested(other.sub, keep, 3);
+  Object.assign(other.account, { status: 'deleting', deletion: { id: keep, final_at: inDays(5) } });
+  // A row stored under the account's own id (an account that signed in before it was linked).
+  const own = newId();
+  db.prepare("INSERT INTO core_deletion_requests (deletion_id, sub, status, source, received_at, closed_at) VALUES (?, ?, 'ended', 'webhook', ?, ?)").run(own, p.user.id, new Date().toISOString(), new Date().toISOString());
+  assert.equal(await deleteAccount(p.user.id), true);
+  assert.equal(userExists(p.user.id), false);
+  assert.equal(rowsOf(p.sub).length, 0);
+  assert.equal(row(own), undefined);
+  assert.equal(row(keep)!.status, 'pending');
+  // Events after that find nobody; no read is made for the person.
+  assert.deepEqual(await cancelled(p.sub, b, 8), IGNORED);
+  const calls = core.apiCalls.length;
+  await checkPendingRequests();
+  assert.equal(accountReads(p.sub, calls), 0);
+  assert.equal(rowsOf(p.sub).length, 0);
+  // A row whose person is not here (left by an earlier version, or by a path that missed it) goes with the prune,
+  // whatever its status and whatever the switch says. Rows of people who are here stay.
+  const ghost = crypto.randomUUID();
+  db.prepare("INSERT INTO core_deletion_requests (deletion_id, sub, status, source, received_at) VALUES (?, ?, 'pending', 'webhook', ?)").run(newId(), ghost, new Date().toISOString());
+  delete process.env[SWITCH];
+  await pruneDeletionRequests();
+  assert.equal(rowsOf(ghost).length, 0);
+  assert.equal(row(keep)!.status, 'pending');
+});
+
+test('on, rows stored, then off: no account is read, events and reads change nothing, and the rows still go with the prune, the erasure and the account', async () => {
+  process.env[SWITCH] = 'record';
+  const { checkPendingRequests, applyAccountRead, pruneDeletionRequests } = await requests();
+  const { deleteAccount } = await import('../server/accounts.ts');
+  const p = await person('ThenOff');
+  const erased = await person('ThenOffErased');
+  const local = await person('ThenOffLocal');
+  const [open, closed, e1, l1] = [newId(), newId(), newId(), newId()];
+  await requested(p.sub, closed, 3);
+  await cancelled(p.sub, closed, 4);
+  await requested(p.sub, open, 5);
+  await requested(erased.sub, e1, 5);
+  await requested(local.sub, l1, 5);
+  Object.assign(p.account, { status: 'active', deletion: null, account_version: 9 });
+  delete process.env[SWITCH];
+  const snap = rowsOf(p.sub);
+  const calls = core.apiCalls.length;
+  assert.equal(await checkPendingRequests(), 0);
+  assert.equal(await applyAccountRead(readOf(p.sub, 'active', null)), 'nothing');
+  assert.deepEqual(await cancelled(p.sub, open, 6), IGNORED);
+  assert.deepEqual(await requested(p.sub, newId(), 7), IGNORED);
+  assert.deepEqual(await requested(p.sub, newId(), undefined), IGNORED);
+  assert.equal(core.apiCalls.length, calls, 'no call to the account service');
+  assert.deepEqual(rowsOf(p.sub), snap);
+  // Housekeeping does not depend on the switch.
+  await pruneDeletionRequests(Date.now() + 91 * DAY);
+  assert.deepEqual(rowsOf(p.sub).map((r) => r.deletion_id), [open]);
+  // Nor does the erasure: the rows of an erased person go.
+  const d = core.addDeletion(erased.sub);
+  assert.equal((await send(core.deletionEvent(d))).status, 202);
+  const { runDeletions } = await import('../server/identity/accountErasure.ts');
+  await runDeletions();
+  const end = Date.now() + 8000;
+  while (userExists(erased.user.id) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(userExists(erased.user.id), false);
+  assert.equal(rowsOf(erased.sub).length, 0);
+  // Nor does deleting the account here.
+  assert.equal(await deleteAccount(local.user.id), true);
+  assert.equal(rowsOf(local.sub).length, 0);
+  assert.equal(row(open)!.status, 'pending');
+});
+
+test('a cancelled row that was pruned and whose request is replayed is pending only until the next account read', async () => {
+  process.env[SWITCH] = 'record';
+  const { pruneDeletionRequests, checkPendingRequests } = await requests();
+  const p = await person('Replay');
+  const a = newId();
+  await requested(p.sub, a, 5);
+  await cancelled(p.sub, a, 6);
+  await pruneDeletionRequests(Date.now() + 91 * DAY);
+  assert.equal(row(a), undefined);
+  // Known gap: after 90 days nothing here remembers the cancel, so a replay of the request is stored again.
+  assert.deepEqual(await requested(p.sub, a, 5), STORED);
+  assert.equal(row(a)!.status, 'pending');
+  // The account reads active with no request: the row closes.
+  Object.assign(p.account, { status: 'active', deletion: null, account_version: 6 });
+  await checkPendingRequests();
+  assert.equal(row(a)!.status, 'ended');
 });

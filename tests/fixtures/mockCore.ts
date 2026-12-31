@@ -42,10 +42,14 @@ export interface MockAccount {
   email: string;
   email_verified: boolean;
   name: string;
-  status?: 'active' | 'suspended' | 'deleting';
+  status?: 'active' | 'suspended' | 'deleting' | 'deleted';
+  /** Tests: the answer of GET /v1/accounts/{sub} carries no status. */
+  statusOmitted?: boolean;
+  /** Sent as `account_version` by GET /v1/accounts/{sub} when set. */
+  account_version?: number;
   verified_by?: 'mailbox_proof' | 'owner_attested' | 'imported_unproven';
   /** The pending deletion, as GET /v1/accounts/{sub} shows it during the wait or a hold. */
-  deletion?: { id: string; final_at: string };
+  deletion?: { id: string; final_at: string } | null;
   /** Served by GET /v1/memberships?sub= (contract §5). */
   memberships?: MockMembership[];
 }
@@ -532,7 +536,16 @@ export async function startMockCore(opts: MockCoreOptions) {
       const a = accounts.get(decodeURIComponent(m[1]));
       if (!a || opts.noAccountsEndpoint) return json(res, 404, { error: 'not_found' });
       // {sub, display_name, status, email, email_verified}; no email when the account has none.
-      return json(res, 200, { sub: a.sub, display_name: a.name, status: a.status ?? 'active', ...(a.email ? { email: a.email } : {}), email_verified: a.email_verified, ...(a.deletion ? { deletion: a.deletion } : {}) });
+      // `deletion` is in every answer: the request while the account waits or is held, else null.
+      return json(res, 200, {
+        sub: a.sub,
+        display_name: a.name,
+        ...(a.statusOmitted ? {} : { status: a.status ?? 'active' }),
+        ...(a.email ? { email: a.email } : {}),
+        email_verified: a.email_verified,
+        ...(a.account_version === undefined ? {} : { account_version: a.account_version }),
+        deletion: a.deletion ?? null,
+      });
     }
     return json(res, 404, { error: 'not_found' });
   }

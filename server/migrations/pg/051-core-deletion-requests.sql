@@ -15,3 +15,5 @@ CREATE TABLE IF NOT EXISTS core_deletion_requests (
   check_error text COLLATE "C"
 );
 CREATE INDEX IF NOT EXISTS core_deletion_requests_sub ON core_deletion_requests(sub);
+-- One person never has two pending requests.
+CREATE UNIQUE INDEX IF NOT EXISTS core_deletion_requests_one_pending ON core_deletion_requests(sub) WHERE status = 'pending';

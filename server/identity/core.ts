@@ -651,8 +651,10 @@ export async function fetchEntitlements(orgs: string[]): Promise<CoreEntitlement
  * GET /v1/accounts/{sub} (core patch v1.13.x; service scope core:accounts.read, email only with core:members.email):
  * {sub, display_name, status, email, email_verified} for an unknown sub (access tokens carry neither). Null on 404:
  * an older core without the endpoint, or an account with no membership in an installed org and no grant to the app.
- * `deletion` is there only while the account waits to be deleted or is on hold: the id of the request and the day the
+ * `deletion` names the request only while the account waits to be deleted or is on hold: its id and the day the
  * core plans to delete (`final_at`; it can move, and it can lie in the past while the status is still `deleting`).
+ * Otherwise it is null, which alone says nothing: null with `active` or `suspended` means no request is open, null
+ * with `deleted` means the final erasure has begun (per core 1.18.1 code).
  */
 export interface CoreAccount {
   sub: string;
@@ -662,6 +664,10 @@ export interface CoreAccount {
   verified_by: string | null;
   name: string | null;
   deletion: { id: string; final_at: string | null } | null;
+  /** The answer carried a status. `status` reads `active` when it did not, so only this says that `active` was said. */
+  status_stated?: boolean;
+  /** The account's version as the answer gave it (a whole number that only rises); null when it gave none. */
+  account_version?: number | null;
 }
 
 function accountDeletion(v: unknown): CoreAccount['deletion'] {
@@ -683,6 +689,8 @@ export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
       verified_by: typeof r.verified_by === 'string' ? r.verified_by : null,
       name: typeof r.display_name === 'string' ? r.display_name : typeof r.name === 'string' ? r.name : null,
       deletion: accountDeletion(r.deletion),
+      status_stated: typeof r.status === 'string',
+      account_version: typeof r.account_version === 'number' && Number.isSafeInteger(r.account_version) && r.account_version >= 0 ? r.account_version : null,
     };
   } catch (err) {
     if (err instanceof CoreError && err.status === 404) return null;
