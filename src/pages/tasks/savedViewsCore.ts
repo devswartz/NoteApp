@@ -66,14 +66,13 @@ export const scopeOfChips = (chips: readonly string[]): 'all' | string[] => (chi
 
 /**
  * The views panel's groups (design §2.4, §5): "My views" (personal ones, always listed) and one "Shared in
- * <Workspace>" group per workspace in the user's order, listed only while the task filter includes that workspace
- * (no filter = all). `wsOrder`: the user's workspaces in order.
+ * <Workspace>" group per workspace in the user's order. Every one is listed whichever workspaces the Tasks page shows:
+ * opening a view shows its own workspace. `wsOrder`: the user's workspaces in order.
  */
-export function viewGroups(views: readonly SavedView[], filter: readonly string[], wsOrder: readonly string[]): { mine: SavedView[]; shared: { workspaceId: string; views: SavedView[] }[] } {
+export function viewGroups(views: readonly SavedView[], wsOrder: readonly string[]): { mine: SavedView[]; shared: { workspaceId: string; views: SavedView[] }[] } {
   const mine = views.filter((v) => !v.sharedWorkspaceId);
-  const inFilter = (ws: string) => !filter.length || filter.includes(ws);
   const byWs = new Map<string, SavedView[]>();
-  for (const v of views) if (v.sharedWorkspaceId && inFilter(v.sharedWorkspaceId)) byWs.set(v.sharedWorkspaceId, [...(byWs.get(v.sharedWorkspaceId) ?? []), v]);
+  for (const v of views) if (v.sharedWorkspaceId) byWs.set(v.sharedWorkspaceId, [...(byWs.get(v.sharedWorkspaceId) ?? []), v]);
   const rank = (ws: string) => {
     const i = wsOrder.indexOf(ws);
     return i < 0 ? 1e6 : i;

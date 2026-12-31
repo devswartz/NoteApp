@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Fixed
+- Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
+
 ## v1.5.129
 
 A web and server release; the desktop and App Store apps are unchanged.
@@ -17,6 +22,9 @@ A web and server release; the desktop and App Store apps are unchanged.
 
 ### Fixed
 - Sheets: text is no longer lost when the same new workbook is opened in Notivelo and in standalone Sheets at the same moment (#687).
+
+### Fixed
+- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back.
 
 ## v1.5.128
 

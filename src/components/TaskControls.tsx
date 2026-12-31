@@ -6,10 +6,11 @@ import { groupAssignees } from '../lib/assigneeGroups.ts';
 import { loadPagePeople, useShared } from './sharing/sharedPages.ts';
 import { addDays, parseISODate, today, toISODate, describeRecurrence } from '../../shared/dates.ts';
 import type { Priority, Recurrence, Task } from '../../shared/types.ts';
-import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, useClosePopover } from './ui.tsx';
+import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, UnnamedAvatar, useClosePopover } from './ui.tsx';
 import { describeDue, dueTone, formatTime, initials } from '../lib/format.ts';
 import { MiniCalendar } from './MiniCalendar.tsx';
 import { useWsPeople } from '../pages/tasks/wsPeople.ts';
+import { t } from '../i18n/index.ts';
 
 export const PRIORITY_COLORS: Record<number, string> = {
   1: 'var(--p1)',
@@ -255,20 +256,37 @@ export function DueChip({ task, onChange, readOnly }: { task: Task; onChange: (d
   );
 }
 
-export function AssigneeChip({ task, onChange, readOnly }: { task: Task; onChange: (id: string | null) => void; readOnly?: boolean }) {
-  const people = useAssignable(task);
-  const member = people.find((m) => m.id === task.assigneeId);
-  // Assigned to someone outside the workspace (a page share): learn their name from the page.
-  const unknown = !!task.assigneeId && !member && !!task.pageId;
+/**
+ * A person named on a task (its assignee, or who assigned it), for showing rather than picking: a member of the
+ * task's workspace, or anyone who can open the page it is on, whatever they may do there. The picker's list
+ * (useAssignable) is narrower: it leaves out people who cannot be given the task.
+ */
+export function useTaskPerson(task: { pageId: string | null; workspaceId: string } | null | undefined, id: string | null | undefined): { id: string; name: string; color: string } | undefined {
+  const wsId = useStore((s) => s.wsId);
+  const memberOfTaskWs = useStore((s) => !!task && s.workspaces.some((w) => w.id === task.workspaceId));
+  const { members } = useWsPeople(task && memberOfTaskWs ? task.workspaceId : wsId);
+  const pageId = task?.pageId ?? null;
+  const people = useShared((s) => (pageId ? s.people[pageId] : undefined));
+  const person = id ? (members.find((m) => m.id === id) ?? people?.find((p) => p.id === id)) : undefined;
+  // Not a member here (someone the page is shared with, or I am the one it is shared with): learn the name from the page.
+  const unknown = !!id && !person && !!pageId;
   useEffect(() => {
-    if (unknown) void loadPagePeople(task.pageId!);
-  }, [unknown, task.pageId]);
+    if (unknown) void loadPagePeople(pageId!);
+  }, [unknown, pageId]);
+  return person;
+}
+
+export function AssigneeChip({ task, onChange, readOnly }: { task: Task; onChange: (id: string | null) => void; readOnly?: boolean }) {
+  const member = useTaskPerson(task, task.assigneeId);
+  // Assigned, but this viewer is not given the name (a member who cannot open the shared page, or someone who has
+  // left the workspace): say so, rather than show the task as unassigned.
+  const someone = !!task.assigneeId && !member;
   // The accessible name starts with the visible initials ("label in name", WCAG 2.5.3).
-  const label = member ? `${initials(member.name)} – assigned to ${member.name}` : 'Unassigned';
-  const avatar = <Avatar user={member} size={20} title={label} />;
-  if (readOnly) return member ? avatar : null;
+  const label = member ? `${initials(member.name)} – assigned to ${member.name}` : someone ? t('tasks.assignedToSomeoneElse') : 'Unassigned';
+  const avatar = someone ? <UnnamedAvatar size={20} title={label} /> : <Avatar user={member} size={20} title={label} />;
+  if (readOnly) return task.assigneeId ? avatar : null;
   return (
-    <Dropdown trigger={avatar} buttonClass={`avatar-btn ${member ? '' : 'avatar-btn-empty'}`} title={member ? label : 'Assign'} placement="bottom-end">
+    <Dropdown trigger={avatar} buttonClass={`avatar-btn ${task.assigneeId ? '' : 'avatar-btn-empty'}`} title={task.assigneeId ? label : 'Assign'} placement="bottom-end">
       <AssigneeMenu value={task.assigneeId} onChange={onChange} task={task} />
     </Dropdown>
   );
