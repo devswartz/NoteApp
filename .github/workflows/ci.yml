@@ -182,24 +182,19 @@ jobs:
           - { shard: '4/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[p-s]' }
           - { shard: '5/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[t-v]' }
           - { shard: '6/6', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-v]' }
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:17
-        env:
-          POSTGRES_PASSWORD: pg
-          POSTGRES_DB: nvtest
-        # Random free host port (persistent self-hosted runner, jobs may overlap): read back in "Database URL".
-        ports: ['5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    # No `services:` here: for a service the runner makes a Docker network per job and removes it afterwards, on a host
+    # where other runners' jobs are working. scripts/ci/pg-test-db.sh starts the same image on the host's network instead.
     env:
       DB_DRIVER: postgres
+      # One container per job: run, attempt and shard.
+      NV_PG_NAME: nv-pg-test-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
     steps:
-      - name: Database URL (the service's host port)
-        run: echo "DATABASE_URL=postgres://postgres:pg@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/nvtest" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@v4
       - uses: ./.github/actions/runner-cleanup
+
+      # Postgres 17 on 127.0.0.1 and a port of its own; sets DATABASE_URL. "Remove Postgres" at the end takes it away.
+      - name: Start Postgres
+        run: bash scripts/ci/pg-test-db.sh start
 
       - uses: actions/setup-node@v4
         with:
@@ -258,6 +253,11 @@ jobs:
           $T verify --sqlite "$C/snapshot.db" --schema rehearsal | tail -2
           $T reverse --schema rehearsal --out "$C/rollback.db"
           $T api --sqlite "$C/rollback.db" --schema rehearsal
+
+      # Also after a failed or cancelled job. A job killed before this step leaves the container to the cleanup's sweep.
+      - name: Remove Postgres
+        if: always()
+        run: bash scripts/ci/pg-test-db.sh stop "${{ job.status }}"
 
   # One status for the Postgres shards (publish needs it). Skipped exactly when the shards are (docs-only PRs, tags).
   check-pg:

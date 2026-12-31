@@ -34,8 +34,8 @@ finished by the next job's.
 
 | What | Removed when |
 |---|---|
-| Containers | stopped for 3 h; running for 3 h if a job of ours named them (`buildx_buildkit_*`, `nv-pg-tls-*`, `site-smoke-*`) |
-| Volumes | unused and anonymous, after 10 min (Postgres service data: the runner leaves one per job); unused builder state after 3 h |
+| Containers | stopped for 3 h; running for 3 h if a job of ours named them (`buildx_buildkit_*`, `nv-pg-test-*`, `nv-pg-tls-*`, `site-smoke-*`) |
+| Volumes | unused and anonymous, after 10 min (Postgres data of a killed job, or of a service container: the runner leaves one per job); unused builder state after 3 h |
 | Networks | `github_network_*` without containers, after 3 h |
 | Images | untagged, or a job's own (`noteapp:ci-*`, `site-test*`, `notivelo-site`), 3 h after they were last tagged |
 | Images, disk ≥ 70 % | every unused one last tagged 3 h ago, except those jobs start (postgres, ubuntu, python, buildkit) |
@@ -54,6 +54,33 @@ unfinished downloads (`tmp`) that old. npm downloads a missing one again.
 
 `tests/runner-cleanup.test.ts` tests the rules and fails when a workflow or script brings a prune back, starts an image that a full disk
 would remove, or gets a timeout of 3 h or more.
+
+## Postgres for `check (postgres)`: a step, not a service
+
+Since 2026-12-31 the six `check (postgres)` shards start their Postgres in a step (`scripts/ci/pg-test-db.sh start`) and remove it in an
+`always()` step (`stop`), instead of `services: postgres`.
+
+Why: for a job with `services:` (or `container:`) the runner creates a Docker network (`github_network_*`) before the first step and
+removes it after the last. On the host that is a new bridge with its own address, and virtual interfaces, appearing and disappearing
+many times an hour. On 2026-12-30 a full e2e run failed with `net::ERR_NETWORK_CHANGED` in Chromium, and every failure fell within
+seconds of such a start or stop on another runner of the group. That is a match in time, **not a proven cause**: other runs had many
+such starts and stops with no failure near them. The step takes that churn away whether or not it was the cause.
+
+How:
+
+- `docker run --network host`: the container gets no network of its own, so Docker makes no network, bridge or veth pair for it.
+- Postgres listens on `127.0.0.1` only, on a random port between 20000 and 29999 (below the range the system hands out for outgoing
+  connections and `listen(0)`). If the port is taken, Postgres exits with "Address already in use" and the script tries another.
+- Ready means: this container's own log says it listens on that port, and `pg_isready` answers there. Up to 100 s, as the service's
+  health check allowed; then the job fails with the container's log.
+- The container is named `nv-pg-test-<run>-<attempt>-<shard index>`, so jobs on one host cannot collide, and a job removes only its own
+  (`docker rm -f -v`, which takes the data volume too). A job killed before its last step leaves the container running: the sweep
+  removes it after 3 h (table above), and its volume 10 minutes later.
+- Image, database, user and password are the ones the service had, and `DATABASE_URL` has the same form, so the tests do not change.
+
+Still on Docker's default bridge (a veth pair per container, no new network): the TLS check's Postgres (`nv-pg-tls-*`, one shard),
+the `docker` job's builder and `docker run`s, and `site.yml`. `desktop-linux.yml` uses a job container, so the runner makes a network
+for it. To go back: restore the `services:` block in `ci.yml` (revert the change).
 
 ## On the runner host
 

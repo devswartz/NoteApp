@@ -12,7 +12,7 @@ There is no hosted fallback: with no free runner a job only **queues**. Pushes t
 | Workflow / job | Builds or caches | Left behind on the runner |
 |---|---|---|
 | ci.yml check-shards ×2 | `npm ci` (node_modules), setup-node npm cache (`~/.npm`), `npm run build` | workspace until the next checkout on that runner |
-| ci.yml check-pg-shards ×6 | node_modules, **Postgres service container** (anonymous data volume) | workspace; **one orphan volume per job** (runner removes the container without `-v`) |
+| ci.yml check-pg-shards ×6 | node_modules, **Postgres container** started by a step on the host's network (`scripts/ci/pg-test-db.sh`, anonymous data volume) | workspace; container and volume only when the job is killed (an `always()` step removes both) |
 | ci.yml docker | buildx docker-container builder (gha cache on GitHub-hosted runners only, `--load` image `noteapp:ci-*`) | builder removed by setup-buildx post, image by an `always()` step; leaks only when a job is killed |
 | publish.yml publish | buildx builder, gha cache on GitHub-hosted runners only, push (no `--load`) | builder, checkout |
 | e2e.yml shards ×4 | node_modules, Playwright Chromium (`~/.cache/ms-playwright`, per version), `npm run build`, report artifact | workspace, old browser versions (unbounded across upgrades) |

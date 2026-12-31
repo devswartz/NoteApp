@@ -17,7 +17,7 @@ const HARD_PCT = 70;
 const WARN_PCT = 85;
 
 /** Containers our jobs name themselves; still running after STALE_MS means the job was killed. */
-const CI_CONTAINER = /^(buildx_buildkit_|nv-pg-tls-|site-smoke-)/;
+const CI_CONTAINER = /^(buildx_buildkit_|nv-pg-test-|nv-pg-tls-|site-smoke-)/;
 /** Images our jobs build and remove themselves; left behind only when the job was killed. */
 const CI_IMAGE = /^(noteapp:ci-|site-test[:-]|ghcr\.io\/devswartz\/notivelo-site:)/;
 /** Images jobs pull and then start: kept even when the disk fills, so none disappears between a job's pull and its start. */
