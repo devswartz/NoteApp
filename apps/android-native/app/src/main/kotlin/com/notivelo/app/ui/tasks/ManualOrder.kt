@@ -169,9 +169,7 @@ fun rememberTaskOrder(state: AppState, actions: ShellActions): TaskOrder {
     LaunchedEffect(key, kept) {
         if (kept) actions.setTaskView(v.copy(sort = TaskSort.Manual))
     }
-    // What Reset view goes back to: the opened saved view, else the list as it starts.
-    val opened = state.savedViews.firstOrNull { it.id == state.openViewId && ViewQuery.baseOf(it.queryJson) == list }
-    val start = opened?.let { ViewQuery.decode(it.queryJson) } ?: TaskView.of(list)
+    val back = state.taskReset(sort)
     return TaskOrder(
         on = sort == TaskSort.Manual,
         order = order,
@@ -187,10 +185,12 @@ fun rememberTaskOrder(state: AppState, actions: ShellActions): TaskOrder {
             actions.setTaskView(v.copy(sort = s))
             if (view == null || !canSave) ui.setManualOrder(key, s == TaskSort.Manual, dev?.order ?: order)
         },
-        reset = if (ViewQuery.same(v.copy(sort = sort), start)) null else ({
-            if (view == null) ui.setManualOrder(key, false, dev?.order ?: order)
-            actions.setTaskView(start)
-        }),
+        reset = back?.let { r ->
+            {
+                if (view == null) ui.setManualOrder(key, false, dev?.order ?: order)
+                r.apply(state, actions)
+            }
+        },
     )
 }
 
