@@ -12,16 +12,21 @@ export const LAST_USER_KEY = 'lastUser';
  * be reached, fall back to the last copy (read-only). Server errors still throw.
  */
 export async function cached<T>(key: string, path: string): Promise<T> {
+  return (await cachedFrom<T>(key, path)).data;
+}
+
+/** As `cached`, and says where the answer came from: `fresh` is the server's own, just now; otherwise the kept copy. */
+export async function cachedFrom<T>(key: string, path: string): Promise<{ data: T; fresh: boolean }> {
   const userId = st().user?.id;
   const k = userId ? `u:${userId}:${key}` : null;
   try {
     const data = await get<T>(path);
     if (k) void offlineCache.set(k, data);
-    return data;
+    return { data, fresh: true };
   } catch (e) {
     if (k && isNetworkError(e)) {
       const copy = await offlineCache.get<T>(k);
-      if (copy !== null) return copy;
+      if (copy !== null) return { data: copy, fresh: false };
     }
     throw e;
   }
