@@ -63,6 +63,7 @@ builds nothing): `gh workflow run release.yml -f dry_run=true`.
 | store-screenshots.yml | screenshots | ubuntu-latest | notivelo-linux | none |
 | store-submit.yml | whats-new, submit | ubuntu-latest | notivelo-linux | none |
 | apple-checks.yml | checks | hosted macOS | notivelo-mac, xcode-26 | none (workflow_call) |
+| apple-checks.yml | sim-tests (the XCUITests incl. the scroll test, split from `checks` 2026-12-29) | hosted macOS | **standard hosted `macos-26` while the repository is public**, notivelo-mac, xcode-26 when it is private or `NV_IOS_SIM_RUNNER=self` (docs/ci/hosted-ios-simulators.md) | none (workflow_call) |
 | apple-release.yml | source | ubuntu-latest | notivelo-linux | none (dispatch) |
 | apple-release.yml | build | hosted macOS | notivelo-mac, xcode-26 | none |
 | bdd.yml | web, summary | ubuntu-latest | notivelo-linux; ubuntu-latest when release.yml calls it with input `hosted` (only while `NV_RELEASE_GATES_HOSTED=true`) | none (dispatch, workflow_call) |
