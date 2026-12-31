@@ -5,8 +5,9 @@ Server, DB and MCP part of `docs/rewrite/tasks-workspaces-calendar.md` (branch `
 questions, and the places where the design left a choice open.
 
 ## Decisions applied
-- **Shared views**: listed only while their workspace is in the Tasks filter. This is client-side. `GET /saved-views`
-  returns every shared view of every workspace the caller is in, with `sharedWorkspaceId`, so clients can filter.
+- **Shared views**: always listed for every member, whichever workspaces the Tasks filter has ticked (changed
+  2026-12-30; before, only while their workspace was ticked). `GET /saved-views` returns every shared view of every
+  workspace the caller is in, with `sharedWorkspaceId`, so clients can group them.
 - **Picked workspaces all deleted**: the view is kept. `workspaces` comes back as `[]` (scope empty), and clients ask
   the user to pick again. `PATCH { workspaces: [...] }` fixes it.
 - **Bulk tagging** uses existing tags only. The server never creates tags in bulk. Clients resolve a tag name to each

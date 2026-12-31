@@ -146,7 +146,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   const hide: Kind[] = locked ? ['assignee'] : [];
   const openView = (v: SavedView) => navigate(savedViewPath(wsId, v));
   const myWs = useMyWorkspaces();
-  const groups = viewGroups(views, chips, myWs.map((w) => w.id));
+  const groups = viewGroups(views, myWs.map((w) => w.id));
   const label = BASE_LABELS[base];
   const canPaste = useCanPaste();
   const subsAll = useSubtaskFold((s) => s.all);

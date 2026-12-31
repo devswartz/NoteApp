@@ -171,7 +171,7 @@ test('a task another person creates in another workspace appears without a reloa
   await expect(taskRow(page, 'Unload the barge')).toHaveCount(0, { timeout: 10_000 });
 });
 
-test('across workspaces: tags match by name, a saved view keeps its workspaces and calendar, shared views follow the chips', async ({ page, context, request }) => {
+test('across workspaces: tags match by name, a saved view keeps its workspaces and calendar, shared views stay listed', async ({ page, context, request }) => {
   const owner = await createUser(request, 'Ida Across');
   const work = await createTeam(request, owner, [], 'Dock Co');
   const personal = owner.wsId;
@@ -216,7 +216,7 @@ test('across workspaces: tags match by name, a saved view keeps its workspaces a
   await expect(page).toHaveURL(/show=calendar/);
   await expect(page.locator('.calendar')).toBeVisible();
 
-  // A view shared in Dock Co is listed under "Shared in Dock Co" only while Dock Co is shown.
+  // A view shared in Dock Co is listed under "Shared in Dock Co" whether or not Dock Co is ticked.
   const shared = await api<View>(request, 'POST', '/saved-views', owner.token, { name: 'Dock board', query: { filters: {}, sort: 'due', group: 'none', base: 'all' }, workspaces: [work], presentation: 'list' });
   await api(request, 'PATCH', `/saved-views/${shared.id}`, owner.token, { sharedWorkspaceId: work });
   await page.goto(tasksUrl(personal, 'all'));
@@ -225,7 +225,7 @@ test('across workspaces: tags match by name, a saved view keeps its workspaces a
   await expect(sidebar.locator('.sb-section').filter({ hasText: 'Urgent everywhere' })).toBeVisible();
   const personalName = (await api<{ id: string; name: string }[]>(request, 'GET', '/workspaces', owner.token)).find((w) => w.id === personal)!.name;
   await wsChips(page).getByRole('button', { name: personalName }).click();
-  await expect(sidebar.locator(`[data-shared-in="${work}"]`)).toHaveCount(0);
+  await expect(sidebar.locator(`[data-shared-in="${work}"]`)).toContainText('Dock board');
   await expect(sidebar.getByRole('link', { name: /Urgent everywhere/ })).toBeVisible(); // My views stay
   // Opening the shared view shows its workspace.
   await wsChips(page).getByRole('button', { name: 'All workspaces' }).click();
@@ -233,4 +233,44 @@ test('across workspaces: tags match by name, a saved view keeps its workspaces a
   await expect(wsChips(page).getByRole('button', { name: 'Dock Co' })).toHaveAttribute('aria-pressed', 'true');
   await expect(taskRow(page, 'Paint the hull')).toBeVisible();
   await expect(taskRow(page, 'Fix the gate')).toHaveCount(0);
+});
+
+test('across workspaces: a shared view is listed for a member who has its workspace unticked, and leaving it restores their ticks', async ({ page, context, request }) => {
+  const owner = await createUser(request, 'Ida Shares');
+  const mate = await createUser(request, 'Max Member');
+  const work = await createTeam(request, owner, [{ user: mate, role: 'member' }], 'Pier Co');
+  await createTask(request, owner, work, { title: 'Sweep the pier', audience: 'workspace' });
+  await createTask(request, mate, mate.wsId, { title: 'Water the plants', audience: 'private' });
+  type View = { id: string };
+  const shared = await api<View>(request, 'POST', '/saved-views', owner.token, { name: 'Pier board', query: { filters: {}, sort: 'due', group: 'none', base: 'all' }, workspaces: [work], presentation: 'list' });
+  await api(request, 'PATCH', `/saved-views/${shared.id}`, owner.token, { sharedWorkspaceId: work });
+
+  await signInContext(context, mate);
+  await page.goto(tasksUrl(mate.wsId, 'all'));
+  const personalName = (await api<{ id: string; name: string }[]>(request, 'GET', '/workspaces', mate.token)).find((w) => w.id === mate.wsId)!.name;
+  const personalChip = wsChips(page).getByRole('button', { name: personalName });
+  const pierChip = wsChips(page).getByRole('button', { name: 'Pier Co' });
+  await personalChip.click();
+  await expect(personalChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(pierChip).toHaveAttribute('aria-pressed', 'false');
+  await expect(taskRow(page, 'Sweep the pier')).toHaveCount(0);
+
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  const link = sidebar.locator(`[data-shared-in="${work}"]`).getByRole('link', { name: /Pier board/ });
+  await expect(link).toBeVisible();
+  await ribbon(page).getByRole('button', { name: 'Saved views' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Pier board' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await link.click();
+  await expect(pierChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(taskRow(page, 'Sweep the pier')).toBeVisible();
+  await expect(taskRow(page, 'Water the plants')).toHaveCount(0);
+
+  await sidebar.getByRole('link', { name: 'All tasks' }).click();
+  await expect(personalChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(pierChip).toHaveAttribute('aria-pressed', 'false');
+  await expect(taskRow(page, 'Water the plants')).toBeVisible();
+  await expect(taskRow(page, 'Sweep the pier')).toHaveCount(0);
+  await expect(link).toBeVisible();
 });

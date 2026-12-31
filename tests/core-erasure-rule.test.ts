@@ -434,15 +434,86 @@ test('a team org is a key of the map: its workspace stays whatever else holds, t
   assert.equal(task(id)?.status, 'confirmed');
 });
 
-test('the mapping here says personal, the core says team: the workspace stays, a log line says so, and the task is confirmed (not this person\'s record)', async () => {
+test('the mapping here says personal, the core says team: the workspace stays with a kept:unknown entry, the task is not confirmed, alerted and on the kept list', async () => {
   const p = await personalOrg('Team at the core');
   await closedInOrder(p);
   core.directory.upsertOrg({ id: p.org, kind: 'team', status: 'closed' });
-  const run = await logged(() => accountDeleted(p.sub, [p.org]));
-  assert.ok(exists(p.org) && pageThere(p.page) && !userThere(p.u.user.id));
-  assert.equal(task(run.out.id)?.status, 'confirmed');
+  const run = await logged(() => accountDeletedKept(p.sub, [p.org]));
+  const { id, kept } = run.out;
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  assert.ok(exists(p.org) && pageThere(p.page) && !userThere(p.u.user.id), 'the workspace and its page are still here');
+  assert.deepEqual([task(id)?.status, task(id)?.next_attempt_at], ['erased', KEPT_UNTIL]);
+  assert.equal(confirmsFor(id).length, 0, 'no confirm was sent');
   const lines = run.lines.split('\n').filter((l) => l.includes('a team org at the core'));
   assert.ok(lines.length >= 1 && lines.every((l) => l.includes(p.org) && !l.includes(p.sub)), 'logged with the org, not the person');
+  assert.ok(count(run.lines, 'core_deletion_kept') >= 1, 'alerted as any kept task');
+  const row = (await keptRows()).kept.find((k) => k.deletionId === id);
+  assert.deepEqual([row?.target, row?.reason, row?.workspaceId, row?.shownOwned, row?.aloneAtErasure], [p.org, 'unknown', p.org, true, true]);
+  // While the core says team, no decision goes through: the workspace stays and the task stays unconfirmed.
+  await refusedWith(id, p.org, 'core_not_personal');
+  const notTheirs = await decide(id, p.org, 'not_theirs');
+  assert.deepEqual([notTheirs.status, notTheirs.data.code], [409, 'shown_owned']);
+  assert.ok(exists(p.org) && pageThere(p.page));
+  assert.deepEqual(keptOf(id), [`kept:unknown:${p.org}`]);
+  // The closed-org job does not delete it either, also after its 30 days.
+  const ret = await import('../server/identity/orgRetention.ts');
+  await ret.runClosedOrgRetention(Date.now() + 40 * 24 * 3600_000);
+  assert.ok(exists(p.org) && pageThere(p.page), 'the closed-org job leaves it alone');
+  await (await erasure()).runDeletions();
+  assert.equal(confirmsFor(id).length, 0, 'still not confirmed');
+});
+
+test('mapped personal, the core said team at the erasure and says personal and closed later: the kept workspace follows the existing rules (an operator\'s delete goes through, the task confirms)', async () => {
+  const p = await personalOrg('Team, then personal');
+  await closedInOrder(p);
+  core.directory.upsertOrg({ id: p.org, kind: 'team', status: 'closed' });
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  core.directory.upsertOrg({ id: p.org, kind: 'personal', status: 'closed' });
+  // A kept entry is final for the erasure itself: another run of the worker deletes nothing and confirms nothing.
+  await (await erasure()).runDeletions();
+  assert.ok(exists(p.org) && pageThere(p.page));
+  assert.equal(confirmsFor(id).length, 0);
+  const out = await decide(id, p.org, 'delete');
+  assert.deepEqual([out.status, out.data.left], [200, 0]);
+  assert.ok(!exists(p.org) && !pageThere(p.page));
+  await until(() => task(id)?.status === 'confirmed');
+  assert.equal(confirmsFor(id).length, 1);
+});
+
+test('mapped personal, the core says team in one attempt that fails and personal and closed in the next: the entry stays, the workspace is kept and the task is not confirmed', async () => {
+  const p = await personalOrg('Team, attempt fails');
+  await closedInOrder(p);
+  core.directory.upsertOrg({ id: p.org, kind: 'team', status: 'closed' });
+  const d = await held(p.sub, [p.org]);
+  const e = await erasure();
+  e.erasureHooks.beforeErase = () => {
+    throw new Error('stopped before the erase');
+  };
+  await assert.rejects(eraseNow(d.id), /stopped before the erase/);
+  delete e.erasureHooks.beforeErase;
+  assert.deepEqual(keptOf(d.id), [`kept:unknown:${p.org}`]);
+  assert.ok(userThere(p.u.user.id) && exists(p.org), 'nothing deleted by the failed attempt');
+  core.directory.upsertOrg({ id: p.org, kind: 'personal', status: 'closed' });
+  await eraseNow(d.id);
+  assert.deepEqual(keptOf(d.id), [`kept:unknown:${p.org}`], 'kept is final for the erasure');
+  assert.ok(exists(p.org) && pageThere(p.page) && !userThere(p.u.user.id));
+  delete process.env.CORE_ACCOUNT_ERASURE;
+  await (await erasure()).runDeletions();
+  assert.equal(task(d.id)?.status, 'erased');
+  assert.equal(confirmsFor(d.id).length, 0);
+});
+
+test('mapped personal with someone else\'s work in it, the core says team: kept as unknown without the "alone" record, so no decision is open', async () => {
+  const p = await personalOrg('Team, shared');
+  await joinsWritesLeaves(p.org, p.page, 'Team, shared: former member');
+  await closedInOrder(p);
+  core.directory.upsertOrg({ id: p.org, kind: 'team', status: 'closed' });
+  const { id, kept } = await accountDeletedKept(p.sub, [p.org]);
+  assert.deepEqual(kept, [`kept:unknown:${p.org}`]);
+  assert.ok(!entries(id).includes(`alone:${p.org}`));
+  assert.deepEqual((await keptRows()).kept.find((k) => k.deletionId === id)?.decisions, []);
+  assert.ok(exists(p.org) && pageThere(p.page));
 });
 
 test('{} after a full map (the core wipes it; a later list may say {}): the stored keys stay, and the workspace is deleted on them', async () => {
@@ -698,7 +769,7 @@ test('a stored clear is taken as for a new org: 404, no kind, a team org, anothe
   const cases: [string, (p: Personal) => void, string[], boolean][] = [
     ['404', (p) => void core.directory.state.orgReads.set(p.org, { status: 404, body: { error: 'not_found' } }), ['kept:unknown'], false],
     ['200 without kind', (p) => void core.directory.state.orgReads.set(p.org, { status: 200, body: { id: p.org, name: 'x', status: 'closed', version: 9 } }), ['kept:unknown'], false],
-    ['team at the core', (p) => void core.directory.upsertOrg({ id: p.org, kind: 'team' }), [], true],
+    ['team at the core', (p) => void core.directory.upsertOrg({ id: p.org, kind: 'team' }), ['kept:unknown'], false],
     [
       'the mirror names another owner',
       (p) => void db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, 'personal', 'x', 'ended', 'owner', '[]', 1, ?)").run(crypto.randomUUID(), p.org, ts()),
