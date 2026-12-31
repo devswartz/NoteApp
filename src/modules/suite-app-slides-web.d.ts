@@ -1,4 +1,4 @@
-// Types for `@suite-app/slides-web` 0.1.12: the package ships only JavaScript (index.js), no .d.ts. Written from its
+// Types for `@suite-app/slides-web` 0.1.13: the package ships only JavaScript (index.js), no .d.ts. Written from its
 // package.json ("default export: Routes; named: manifest") and the built code. Delete once the package ships types.
 declare module '@suite-app/slides-web' {
   import type { ComponentType } from 'react';
