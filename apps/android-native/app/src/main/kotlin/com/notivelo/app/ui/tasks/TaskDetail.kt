@@ -60,7 +60,6 @@ import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
 import com.notivelo.app.ui.UnnamedAvatar
 import com.notivelo.app.data.AssigneeState
-import com.notivelo.app.data.TaskPeopleRules
 import com.notivelo.app.data.assigneeOf
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.LocalToday
@@ -168,7 +167,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     }
                     AssigneeState.SomeoneElse -> {
                         UnnamedAvatar(p, if (phone) 20.dp else 18.dp)
-                        WText(TaskPeopleRules.SOMEONE_ELSE_NAME, fs, p.text, lineHeight = 1.3f)
+                        WText(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.taskRow_someoneElse), fs, p.text, lineHeight = 1.3f)
                     }
                     AssigneeState.Unassigned -> WText("Unassigned", fs, p.textMuted, lineHeight = 1.3f)
                 }

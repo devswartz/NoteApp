@@ -843,7 +843,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                         val assignee = env.assignees[task.id] ?: AssigneeState.Unassigned
                         if (assignee is AssigneeState.Named) {
                             val c = parseHex(assignee.user.color)
-                            val label = "Assigned to " + assignee.user.name
+                            val label = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.taskRow_assignedTo, assignee.user.name)
                             Box(Modifier.size(20.dp).background(c, CircleShape).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                                 WText(initialsOf(assignee.user.name), 8.4f, initialsColor(c), weight = 600, lineHeight = 1f)
                             }

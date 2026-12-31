@@ -77,7 +77,7 @@ struct UnnamedAvatar: View {
             .overlay(Icon(name: "user-round", size: size * 0.6, color: palette.textMuted.color))
             .frame(width: size, height: size)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(TaskPeopleRules.someoneElseLabel)
-            .help(TaskPeopleRules.someoneElseLabel)
+            .accessibilityLabel(L10n.taskRowAssignedSomeoneElse)
+            .help(L10n.taskRowAssignedSomeoneElse)
     }
 }

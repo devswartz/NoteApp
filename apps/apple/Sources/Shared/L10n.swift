@@ -568,6 +568,10 @@ enum L10n {
     static func taskRowAssignedNamed(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("taskRow.assignedNamed", value: "Assigned: %1$@", comment: ""), name.description)
     }
+    static var taskRowAssignedSomeoneElse: String { NSLocalizedString("taskRow.assignedSomeoneElse", value: "Assigned to someone else", comment: "") }
+    static func taskRowAssignedTo(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskRow.assignedTo", value: "Assigned to %1$@", comment: ""), name.description)
+    }
     static var taskRowClickToRename: String { NSLocalizedString("taskRow.clickToRename", value: "Click to rename", comment: "") }
     static func taskRowDueNamed(date: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("taskRow.dueNamed", value: "Due %1$@", comment: ""), date.description)
@@ -584,6 +588,7 @@ enum L10n {
     }
     static var taskRowSetDue: String { NSLocalizedString("taskRow.setDue", value: "Set due date", comment: "") }
     static var taskRowSetPriority: String { NSLocalizedString("taskRow.setPriority", value: "Set priority", comment: "") }
+    static var taskRowSomeoneElse: String { NSLocalizedString("taskRow.someoneElse", value: "Someone else", comment: "") }
     static var taskRowTitleField: String { NSLocalizedString("taskRow.titleField", value: "Task title", comment: "") }
     static var taskSelectAll: String { NSLocalizedString("taskSelect.all", value: "All", comment: "") }
     static var taskSelectClickToSelect: String { NSLocalizedString("taskSelect.clickToSelect", value: "Click tasks to select them", comment: "") }

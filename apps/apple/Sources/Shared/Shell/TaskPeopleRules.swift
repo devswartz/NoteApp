@@ -23,9 +23,6 @@ enum AssigneeState: Equatable {
 }
 
 enum TaskPeopleRules {
-    static let someoneElseLabel = "Assigned to someone else"
-    static let someoneElseName = "Someone else"
-
     /// The members of the task's own workspace, then the people the core named for the task's page; the signed-in user is
     /// also known from the sign-in (a first start without the network).
     static func find(_ id: String, members: [ShownPerson], page: [ShownPerson], me: ShownPerson?) -> ShownPerson? {

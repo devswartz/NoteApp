@@ -430,6 +430,8 @@
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>
     <string name="taskRow_assignedNamed">Assigned: %1$s</string>
+    <string name="taskRow_assignedSomeoneElse" formatted="false">Assigned to someone else</string>
+    <string name="taskRow_assignedTo">Assigned to %1$s</string>
     <string name="taskRow_clickToRename" formatted="false">Click to rename</string>
     <string name="taskRow_dueNamed">Due %1$s</string>
     <string name="taskRow_openDetails" formatted="false">Open task details</string>
@@ -438,6 +440,7 @@
     <string name="taskRow_priorityNamed">Priority %1$s</string>
     <string name="taskRow_setDue" formatted="false">Set due date</string>
     <string name="taskRow_setPriority" formatted="false">Set priority</string>
+    <string name="taskRow_someoneElse" formatted="false">Someone else</string>
     <string name="taskRow_titleField" formatted="false">Task title</string>
     <string name="taskSelect_all" formatted="false">All</string>
     <string name="taskSelect_clickToSelect" formatted="false">Click tasks to select them</string>

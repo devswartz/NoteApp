@@ -370,7 +370,7 @@ struct TaskSheet: View {
                     case .someoneElse:
                         HStack(spacing: 8) {
                             UnnamedAvatar(size: 18, palette: p)
-                            Text(TaskPeopleRules.someoneElseName).foregroundStyle(p.text.color)
+                            Text(L10n.taskRowSomeoneElse).foregroundStyle(p.text.color)
                         }
                     case .unassigned:
                         Text("Unassigned").foregroundStyle(p.textMuted.color)
