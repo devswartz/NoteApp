@@ -59,7 +59,8 @@ export function safeCoreUrl(v: unknown): string | null {
 /**
  * The core sign-in URL (server/identity/routes.ts beginLogin): back to `back` afterwards, `login_hint` an invitee's
  * address. `signup`: open the core on its sign-up page (the server sends it only when the core understands it).
+ * `fresh`: the last sign-out could not be confirmed, so the core is to ask who signs in (src/api.ts beforeSignIn).
  */
-export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string; signup?: boolean }): string {
-  return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}${o.signup ? '&signup=1' : ''}`;
+export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string; signup?: boolean; fresh?: boolean }): string {
+  return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}${o.signup ? '&signup=1' : ''}${o.fresh ? '&fresh=1' : ''}`;
 }

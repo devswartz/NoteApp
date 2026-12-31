@@ -75,6 +75,9 @@ export function csrfRefusal(req: IncomingMessage, sessionId: string): HttpError 
   return new HttpError(403, 'Reload the page and try again.', CSRF_TOKEN_CODE, fresh ? { headers: { 'Set-Cookie': fresh } } : undefined);
 }
 
+/** Whether a request passes both CSRF checks for web session `sessionId` (no refusal, no new token). */
+export const csrfPasses = (req: IncomingMessage, sessionId: string): boolean => originAllowed(req, ownOrigin(req)) && csrfValid(req, sessionId);
+
 /** REST: Authorization header, else (OIDC on) the web session cookie. HttpError explains a refusal. */
 export async function authenticateRequest(req: IncomingMessage & { method?: string }): Promise<AuthInfo | HttpError> {
   const token = bearer(req.headers.authorization);
