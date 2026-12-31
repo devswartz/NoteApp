@@ -7,6 +7,10 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Added
 - Server, off by default: with `SHARED_SPACE_WARNING=record`, the account service's requests to delete an account and their cancels are stored (migration 051). Nothing is deleted, shown or sent because of them (#697).
 
+### Fixed
+- Tasks: the list no longer stays on "Loading tasks…" when your remembered workspace ticks name a workspace you are no longer in (#PR).
+- Tasks: a saved view with only its ticked workspaces changed can now be reset from the toolbar and from "Reset view" on phones (#PR).
+
 ## v1.5.130
 
 A web and server release; the desktop and App Store apps are unchanged.

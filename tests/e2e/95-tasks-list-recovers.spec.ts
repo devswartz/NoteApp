@@ -45,20 +45,52 @@ async function expectListOfOwnTicks(page: Page, s: Awaited<ReturnType<typeof set
   await expect(taskRow(page, 'Tar the slip')).toHaveCount(0);
   await expect(page.getByText('Loading tasks…')).toHaveCount(0);
   await expect(wsChips(page).getByRole('button', { name: s.personalName })).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]') as string[], KEY)).toEqual([s.personal]);
+  expect(await storedTicks(page)).toEqual([s.personal]);
 }
+
+const storedTicks = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]') as string[], KEY);
 
 test('ticks naming a workspace the person left: the list loads once the notebooks arrive after the refused request', async ({ page, context, request }) => {
   const s = await setUp(context, page, request);
   await removedWhileAway(page, request, s);
   // The workspaces (/tree) answer only after the task request for the old ticks was refused.
   const refused = page.waitForResponse((r) => TASKS_ASKED.test(r.url()) && r.status() === 404);
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
   await page.route('**/api/tree', async (route) => {
-    await refused;
+    await held;
     await route.continue();
   });
   await page.goto(tasksUrl(s.personal, 'all'));
+  await refused;
+  // Nothing is dropped while the workspaces haven't arrived: the refusal alone doesn't say which id is gone.
+  expect((await storedTicks(page)).sort()).toEqual([s.personal, s.loft].sort());
+  release();
   await expectListOfOwnTicks(page, s);
+});
+
+test('ticks naming only a workspace the person left: the list loads with all their workspaces', async ({ page, context, request }) => {
+  const s = await setUp(context, page, request);
+  await wsChips(page).getByRole('button', { name: s.personalName }).click(); // only Net Loft stays ticked
+  await expect(taskRow(page, 'Buy twine')).toHaveCount(0);
+  expect(await storedTicks(page)).toEqual([s.loft]);
+  await removedWhileAway(page, request, s);
+  await page.goto(tasksUrl(s.personal, 'all'));
+  await expect(taskRow(page, 'Buy twine')).toBeVisible();
+  await expect(taskRow(page, 'Tar the slip')).toBeVisible();
+  await expect(page.getByText('Loading tasks…')).toHaveCount(0);
+  await expect(wsChips(page).getByRole('button', { name: 'All workspaces' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await storedTicks(page)).toEqual([]);
+});
+
+test('a built-in view with only the ticks changed: Reset stays disabled and the ticks are kept', async ({ page, context, request }) => {
+  const s = await setUp(context, page, request);
+  // setUp ends on All tasks with other ticks than it started with, and nothing else changed.
+  await expect(page.getByRole('heading', { name: 'All tasks', level: 1 })).toBeVisible();
+  const ticks = await storedTicks(page);
+  expect(ticks.sort()).toEqual([s.personal, s.loft].sort());
+  await expect(ribbon(page).getByRole('button', { name: 'Reset', exact: true })).toBeDisabled();
+  expect((await storedTicks(page)).sort()).toEqual(ticks);
 });
 
 test('ticks naming a workspace the person left: the list loads when the refusal comes after the notebooks', async ({ page, context, request }) => {
