@@ -15,8 +15,9 @@ import { resolveMember } from './TaskRow.tsx';
 import type { Task } from '../../shared/types.ts';
 import { get } from '../api.ts';
 import { renderInline } from '../lib/markdown.tsx';
-import { Avatar, Dropdown, Modal } from './ui.tsx';
-import { AssigneeMenu, DueMenu, PRIORITY_COLORS, PriorityMenu, TaskCheckbox } from './TaskControls.tsx';
+import { Avatar, Dropdown, Modal, UnnamedAvatar } from './ui.tsx';
+import { t } from '../i18n/index.ts';
+import { AssigneeMenu, DueMenu, PRIORITY_COLORS, PriorityMenu, TaskCheckbox, useTaskPerson } from './TaskControls.tsx';
 import { RecurrencePicker, ReminderPicker } from './notifications/index.ts';
 import { describeDue, dueTone, PRIORITY_LABEL, relativeTime } from '../lib/format.ts';
 import { today } from '../../shared/dates.ts';
@@ -44,6 +45,9 @@ export function TaskDetail() {
   const me = useStore((s) => s.user?.id);
   const unified = useUnified((s) => s.unified === true);
   const { members, teams, tags } = useWsPeople(wsId);
+  // The assignee, and who assigned it, may be someone the task's page is shared with rather than a member.
+  const assignee = useTaskPerson(task, task?.assigneeId);
+  const assigner = useTaskPerson(task, task?.assignedBy);
   const audienceText = useAudienceText({ workspaceId: wsId ?? '', audience: task?.audience, teamId: task?.teamId ?? null });
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
@@ -68,8 +72,8 @@ export function TaskDetail() {
   const memberById = (id: string | null | undefined) => (id ? members.find((m) => m.id === id) : undefined);
   const creator = members.find((m) => m.id === task.createdBy);
   const completer = memberById(task.completedBy);
-  const assignee = memberById(task.assigneeId);
-  const assigner = memberById(task.assignedBy);
+  // Assigned, but to someone whose name I am not given: say so rather than "Unassigned".
+  const unnamedAssignee = task.assigneeId && !assignee ? <><UnnamedAvatar size={18} /> {t('tasks.someoneElse')}</> : null;
   // Who sees a standalone task (unified workspaces): shown to everyone, changed by its creator or a workspace admin.
   const showAudience = unified && !task.pageId && !task.parentId && memberOfTaskWs;
   const canSetAudience = canEdit && (task.createdBy === me || isAdmin);
@@ -134,7 +138,7 @@ export function TaskDetail() {
             <Dropdown
               disabled={!canEdit}
               buttonClass="prop-btn"
-              trigger={assignee ? <><Avatar user={assignee} size={18} /> {assignee.name}</> : <span className="muted">Unassigned</span>}
+              trigger={assignee ? <><Avatar user={assignee} size={18} /> {assignee.name}</> : (unnamedAssignee ?? <span className="muted">Unassigned</span>)}
             >
               <AssigneeMenu value={task.assigneeId} teamId={task.teamId} task={task} onChange={(assigneeId) => void updateTask(task.id, { assigneeId })} />
             </Dropdown>
