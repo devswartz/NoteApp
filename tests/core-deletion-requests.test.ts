@@ -822,3 +822,65 @@ test('a cancelled row that was pruned and whose request is replayed is pending o
   await checkPendingRequests();
   assert.equal(row(a)!.status, 'ended');
 });
+
+test('the two request events pass the same checks as every webhook: a bad or old signature is 401, a body over the limit 413, nothing stored', async () => {
+  process.env[SWITCH] = 'record';
+  const p = await person('Signed');
+  const post = async (raw: string, signature: string) =>
+    (await fetch(`${app.origin}/api/core/webhooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'core-signature': signature }, body: raw })).status;
+  for (const type of ['account.deletion_requested', 'account.deletion_cancelled']) {
+    const data = { deletion_id: newId(), account_version: 5 };
+    const raw = JSON.stringify(core.webhookEvent({ type, subject: p.sub, data }));
+    assert.equal(await post(raw, core.signWebhook(crypto.randomBytes(32).toString('hex'), raw)), 401, `${type}: wrong secret`);
+    assert.equal(await post(raw, core.signWebhook(SECRET, `${raw} `)), 401, `${type}: signature of another body`);
+    assert.equal(await post(raw, core.signWebhook(SECRET, raw, Math.floor(Date.now() / 1000) - 301)), 401, `${type}: too old`);
+    const big = JSON.stringify(core.webhookEvent({ type, subject: p.sub, data: { ...data, padding: 'x'.repeat(300 * 1024) } }));
+    assert.equal(await post(big, core.signWebhook(SECRET, big)), 413, `${type}: too large`);
+  }
+  assert.equal(rowsOf(p.sub).length, 0);
+});
+
+test('record: a database failure answers 503 so the event is sent again, and the same event is stored once the database works', async () => {
+  process.env[SWITCH] = 'record';
+  const p = await person('DbDown');
+  const [a, b] = [newId(), newId()];
+  await requested(p.sub, a, 5);
+  const request = core.webhookEvent({ type: 'account.deletion_requested', subject: p.sub, data: { deletion_id: b, account_version: 7 } });
+  const cancel = core.webhookEvent({ type: 'account.deletion_cancelled', subject: p.sub, data: { deletion_id: a, account_version: 6 } });
+  db.prepare('ALTER TABLE core_deletion_requests RENAME TO core_deletion_requests_away').run();
+  try {
+    for (const ev of [cancel, request]) assert.equal((await send(ev)).status, 503, ev.type);
+  } finally {
+    db.prepare('ALTER TABLE core_deletion_requests_away RENAME TO core_deletion_requests').run();
+  }
+  assert.equal(row(a)!.status, 'pending');
+  assert.equal(row(b), undefined);
+  assert.deepEqual(await send(cancel), STORED);
+  assert.deepEqual(await send(request), STORED);
+  assert.equal(row(a)!.status, 'cancelled');
+  assert.deepEqual(pending(p.sub), [b]);
+});
+
+test('record: a read that changes no status still writes the time of the check, so the same people do not stay first in line', async () => {
+  process.env[SWITCH] = 'record';
+  const { applyAccountRead } = await requests();
+  const p = await person('Checked');
+  const [a, gone] = [newId(), newId()];
+  await requested(p.sub, gone, 3);
+  await cancelled(p.sub, gone, 4);
+  await requested(p.sub, a, 5);
+  const day = inDays(5);
+  const stale = new Date(Date.now() - 60_000).toISOString();
+  const reads: [string, () => Promise<string>][] = [
+    ['a lower version', () => applyAccountRead(readOf(p.sub, 'active', null, { account_version: 4 }))],
+    ['begun before the last change', () => applyAccountRead(readOf(p.sub, 'active', null), stale)],
+    ['deleting without a request', () => applyAccountRead(readOf(p.sub, 'deleting', null))],
+    ['naming a cancelled request', () => applyAccountRead(readOf(p.sub, 'deleting', { id: gone, final_at: day }))],
+  ];
+  for (const [label, read] of reads) {
+    db.prepare('UPDATE core_deletion_requests SET checked_at = NULL WHERE deletion_id = ?').run(a);
+    assert.equal(await read(), 'nothing', label);
+    assert.ok(row(a)!.checked_at, label);
+    assert.equal(row(a)!.status, 'pending', label);
+  }
+});
