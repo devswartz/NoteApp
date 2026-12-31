@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Fixed
+- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back.
+- Tasks: reloading inside a saved view and then leaving it no longer loses your workspace ticks. A view's workspaces are no longer remembered as your own choice.
+
 ## v1.5.129
 
 A web and server release; the desktop and App Store apps are unchanged.
@@ -17,9 +23,6 @@ A web and server release; the desktop and App Store apps are unchanged.
 
 ### Fixed
 - Sheets: text is no longer lost when the same new workbook is opened in Notivelo and in standalone Sheets at the same moment (#687).
-
-### Fixed
-- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back.
 
 ## v1.5.128
 

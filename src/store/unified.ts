@@ -46,6 +46,8 @@ export interface UnifiedState {
   tasksLoaded: boolean;
   /** Workspace ids the task list is filtered to; [] = all. Remembered per device. */
   taskWorkspaceFilter: string[];
+  /** While a saved view shows its own workspaces: the ticks to go back to (null: the filter is the person's own). */
+  ownTaskWorkspaceFilter: string[] | null;
   /** The workspace the last standalone task was created in (remembered per device). */
   lastTaskWorkspaceId: string | null;
 }
@@ -67,6 +69,7 @@ export const useUnified = create<UnifiedState>(() => ({
   tasks: {},
   tasksLoaded: false,
   taskWorkspaceFilter: typeof window === 'undefined' ? [] : readFilter(),
+  ownTaskWorkspaceFilter: null,
   lastTaskWorkspaceId: typeof window === 'undefined' ? null : platform.kv.get(LAST_TASK_WS_KEY),
 }));
 
@@ -114,7 +117,7 @@ export function resetUnified(prefs = false) {
     treeLoaded: false,
     tasks: {},
     tasksLoaded: false,
-    ...(prefs ? { taskWorkspaceFilter: [], lastTaskWorkspaceId: null } : {}),
+    ...(prefs ? { taskWorkspaceFilter: [], ownTaskWorkspaceFilter: null, lastTaskWorkspaceId: null } : {}),
   });
 }
 
@@ -131,6 +134,8 @@ export async function loadUnifiedTree(): Promise<UnifiedTree | null> {
   const ids = new Set(tree.workspaces.map((w) => w.id));
   const f = ust().taskWorkspaceFilter;
   if (f.some((id) => !ids.has(id))) setTaskWorkspaceFilter(f.filter((id) => ids.has(id)));
+  const own = ust().ownTaskWorkspaceFilter;
+  if (own) set({ ownTaskWorkspaceFilter: own.filter((id) => ids.has(id)) });
   return tree;
 }
 
@@ -291,13 +296,34 @@ export function unifiedTaskDeleted(id: string) {
   });
 }
 
-/** Set (and remember) the task list's workspace filter; [] = all workspaces. Reloads the list if it was loaded. */
+/**
+ * Set the task list's workspace filter; [] = all workspaces. Reloads the list if it was loaded. It is remembered unless
+ * a saved view's workspaces are being shown: only the person's own ticks are stored.
+ */
 export function setTaskWorkspaceFilter(workspaceIds: string[]) {
+  if (ust().ownTaskWorkspaceFilter === null) platform.kv.set(TASK_WS_FILTER_KEY, JSON.stringify([...new Set(workspaceIds)]));
+  applyTaskWorkspaceFilter(workspaceIds);
+}
+
+/** Show a saved view's workspaces, keeping the person's ticks for returnTaskWorkspaceFilter. Nothing is stored. */
+export function borrowTaskWorkspaceFilter(workspaceIds: string[]) {
+  set((s) => ({ ownTaskWorkspaceFilter: s.ownTaskWorkspaceFilter ?? s.taskWorkspaceFilter }));
+  applyTaskWorkspaceFilter(workspaceIds);
+}
+
+/** The saved view was left: the person's own ticks again. */
+export function returnTaskWorkspaceFilter() {
+  const own = ust().ownTaskWorkspaceFilter;
+  if (own === null) return;
+  set({ ownTaskWorkspaceFilter: null });
+  applyTaskWorkspaceFilter(own);
+}
+
+function applyTaskWorkspaceFilter(workspaceIds: string[]) {
   const next = [...new Set(workspaceIds)];
   const cur = ust().taskWorkspaceFilter;
   // D: the same choice again (opening a saved view) changes nothing and doesn't reload.
   if (next.length === cur.length && next.every((id) => cur.includes(id))) return;
-  platform.kv.set(TASK_WS_FILTER_KEY, JSON.stringify(next));
   set({ taskWorkspaceFilter: next });
   if (ust().tasksLoaded) void loadAllTasks().catch(() => {});
 }
