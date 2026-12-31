@@ -1,5 +1,7 @@
 package com.notivelo.app.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,6 +92,16 @@ fun Avatar(user: User?, size: Dp, modifier: Modifier = Modifier) {
             size = size.value * 0.42f, weight = 600, color = initialsColor(color), lineHeight = 1f, tracking = -0.02f,
         )
     }
+}
+
+/** The neutral avatar of "Assigned to someone else" (the web's `UnnamedAvatar`): a person outline, no initials, no colour. */
+@Composable
+fun UnnamedAvatar(p: com.notivelo.app.look.Palette, size: Dp, modifier: Modifier = Modifier) {
+    val label = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.taskRow_assignedSomeoneElse)
+    Box(
+        modifier.size(size).background(p.bgActive, CircleShape).border(1.dp, p.borderStrong, CircleShape).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { com.notivelo.app.look.LIcon(com.notivelo.app.look.Ic.userRound, size * 0.6f, p.textMuted) }
 }
 
 /** A 1 dp hairline across the bottom or top edge. */

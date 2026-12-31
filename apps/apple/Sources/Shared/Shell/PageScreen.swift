@@ -6,6 +6,8 @@ struct TaskDecor: Equatable {
     var priority: UInt8 = 4
     var assignee: String?
     var assigneeColor: PlatformColor?
+    /// Assigned to someone this viewer is given no name for: the neutral avatar.
+    var someoneElse = false
     var checklist: (done: UInt32, total: UInt32)?
     /// Cut (Excel-style): drawn faded with a dashed outline until pasted (task model, `NoteTasks.cut`).
     var cut = false
@@ -24,7 +26,7 @@ struct TaskDecor: Equatable {
     var tags: LineTags?
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
-        a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
+        a.priority == b.priority && a.assignee == b.assignee && a.assigneeColor == b.assigneeColor && a.someoneElse == b.someoneElse && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
             && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask && a.selecting == b.selecting && a.hiddenDone == b.hiddenDone
             && a.flash == b.flash && a.tags == b.tags
     }
@@ -278,6 +280,8 @@ struct PageScreen: View {
         shell.openLive = m
         m.open()
         session.refreshTasks()
+        // Names from the device before the lines draw (the list may not change on this open).
+        session.loadTaskPeople()
         if !session.preview { comments.attach(session, pageId: pageId) }
     }
 
@@ -291,9 +295,14 @@ struct PageScreen: View {
         let flash = TaskFlash.shared.flashing
         for t in session.shownTasks {
             var d = TaskDecor(priority: t.priority)
-            if session.preview || (t.assigneeId != nil && t.assigneeId == me?.id) {
+            if session.preview {
                 d.assignee = me?.name
                 d.assigneeColor = me.map { PlatformColor(css: $0.color) }
+            } else {
+                let state = session.assignee(of: t)
+                d.assignee = state.person?.name
+                d.assigneeColor = state.person.map { PlatformColor(css: $0.color) }
+                d.someoneElse = state == .someoneElse
             }
             if let total = t.checklistTotal, total > 0 { d.checklist = (t.checklistDone ?? 0, total) }
             d.cut = nt.cut.contains(t.id)

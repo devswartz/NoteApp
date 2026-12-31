@@ -162,6 +162,8 @@ data class AppState(
     val otherPageTitles: Map<String, String> = emptyMap(),
     /** The workspace's people (the `@` menu), loaded when a box is first edited. */
     val members: List<WorkspaceMember> = emptyList(),
+    /** Task assignees the members don't name, as the core named them (data/TaskPeople.kt). */
+    val namedPeople: Map<PeopleKey, List<com.notivelo.core.TaskPerson>> = emptyMap(),
     /** The tasks with every field (by id), the workspace's teams and tags: for the team chip, tags, Team and Repeat rows. */
     val details: Map<String, TaskDetail> = emptyMap(),
     val teams: List<TaskTeam> = emptyList(),

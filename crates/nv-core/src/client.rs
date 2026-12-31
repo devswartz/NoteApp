@@ -402,6 +402,8 @@ pub struct Core {
     pub(crate) feed: crate::feed::FeedState,
     /// The live pages the app has open (`prepare_sign_out` asks them what only memory holds).
     open_pages: Mutex<Vec<std::sync::Weak<LivePage>>>,
+    /// Who tasks name: the member and page-people lists (`task_people.rs`).
+    pub(crate) people: crate::task_people::PeopleState,
 }
 
 impl Core {
@@ -420,6 +422,7 @@ impl Core {
             maybe_unlocked: AtomicBool::new(false),
             feed: Default::default(),
             open_pages: Default::default(),
+            people: Default::default(),
         })
     }
 
@@ -556,6 +559,8 @@ impl Core {
     }
 
     pub(crate) fn signed_in(&self, s: nv_api::AuthSession) -> SignedIn {
+        // Another account may have signed in on this Core: the lists in memory were the last one's.
+        self.people.clear();
         if let Some(store) = &self.store {
             let _ = store.set_account(&s.user.id);
         }
@@ -608,6 +613,7 @@ impl Core {
         };
         self.api.logout();
         self.tasks.clear();
+        self.people.clear();
         self.feed.clear();
         self.set_maybe_unlocked(false);
         if let Some(s) = &self.store {
@@ -644,6 +650,7 @@ impl Core {
             maybe_unlocked: AtomicBool::new(false),
             feed: Default::default(),
             open_pages: Default::default(),
+            people: Default::default(),
         })
     }
 
@@ -661,6 +668,7 @@ impl Core {
             maybe_unlocked: AtomicBool::new(false),
             feed: Default::default(),
             open_pages: Default::default(),
+            people: Default::default(),
         })
     }
 

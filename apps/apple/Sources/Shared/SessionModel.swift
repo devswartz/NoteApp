@@ -42,8 +42,15 @@ final class SessionModel {
     private(set) var defaultWorkspaceId: String?
     private(set) var tasks: [CoreTask] = [] {
         // Rights are per task (its own workspace and notebook): read again once the list changes (`TasksAcross.swift`).
-        didSet { if oldValue.map({ $0.id }) != tasks.map({ $0.id }) { schedulePermissions() } }
+        // Names are read again when someone is assigned or a task changes page (`TaskPeople.swift`).
+        didSet {
+            if oldValue.map({ $0.id }) != tasks.map({ $0.id }) { schedulePermissions() }
+            if oldValue.map(Self.peopleStamp) != tasks.map(Self.peopleStamp) { loadTaskPeople() }
+        }
     }
+    private static func peopleStamp(_ t: CoreTask) -> String { "\(t.id) \(t.assigneeId ?? "") \(t.pageId ?? "")" }
+    /// Names the core gave for people the member lists don't have (`TaskPeople.swift`).
+    var namedPeople: [PeopleKey: [ShownPerson]] = [:]
     /// Each task's rights (`Core.taskPermissions`): task id → its role and what it allows.
     var taskPerms: [String: TaskPermission] = [:]
     @ObservationIgnored var permsWork: DispatchWorkItem?
@@ -667,6 +674,7 @@ final class SessionModel {
         tasks = []
         pendingDone = [:]
         membersBy = [:]
+        namedPeople = [:]
         tagsBy = [:]
         teamsBy = [:]
         searchPageWorkspace = [:]
@@ -1536,7 +1544,10 @@ extension SessionModel {
         call({ try $0.taskDetails(workspaceId: ws) }) { result in
             guard case let .success(list) = result else { return }
             for d in list { self.details[d.id] = d }
+            // Who assigned it is only in the full copy.
+            self.loadTaskPeople()
         }
+        loadTaskPeople()
         loadReminders(id)
     }
 

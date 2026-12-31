@@ -58,6 +58,9 @@ import com.notivelo.app.look.WebType
 import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
+import com.notivelo.app.ui.UnnamedAvatar
+import com.notivelo.app.data.AssigneeState
+import com.notivelo.app.data.assigneeOf
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.LocalToday
 import com.notivelo.app.ui.page.TaskCircle
@@ -89,7 +92,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
     val priority = task.priority.toInt()
     val team = detail?.teamId?.let { id -> state.teams.firstOrNull { it.id == id } }
     val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
-    val who = state.person(task.assigneeId)
+    val assignee = state.assigneeOf(task)
     val focus = LocalFocusManager.current
     var picking by remember(task.id) {
         mutableStateOf<Picking?>(when (TaskFocus.picker) { "due" -> Picking.Due; "assignee" -> Picking.Assignee; else -> null }.also { TaskFocus.picker = null })
@@ -157,11 +160,16 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             }
             Spacer(Modifier.height(if (phone) 12.dp else 8.dp))
             Prop(Ic.user, "Assignee", phone, pick(Picking.Assignee)) {
-                if (who != null) {
-                    Avatar(who, if (phone) 20.dp else 18.dp)
-                    WText(who.name, fs, p.text, lineHeight = 1.3f)
-                } else {
-                    WText(if (task.assigneeId == null) "Unassigned" else "Another member", fs, p.textMuted, lineHeight = 1.3f)
+                when (assignee) {
+                    is AssigneeState.Named -> {
+                        Avatar(assignee.user, if (phone) 20.dp else 18.dp)
+                        WText(assignee.user.name, fs, p.text, lineHeight = 1.3f)
+                    }
+                    AssigneeState.SomeoneElse -> {
+                        UnnamedAvatar(p, if (phone) 20.dp else 18.dp)
+                        WText(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.taskRow_someoneElse), fs, p.text, lineHeight = 1.3f)
+                    }
+                    AssigneeState.Unassigned -> WText("Unassigned", fs, p.textMuted, lineHeight = 1.3f)
                 }
             }
             Prop(Ic.usersRound, "Team", phone, pick(Picking.Team)) {

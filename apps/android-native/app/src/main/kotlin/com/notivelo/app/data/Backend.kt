@@ -118,6 +118,12 @@ interface Backend {
     /** The workspace's people, for the `@` menu. Empty when unknown. */
     fun members(workspaceId: String): List<WorkspaceMember> = emptyList()
 
+    /** Names for task assignees (the workspace's members, then the page's people); those with no name here are left out. */
+    fun taskPeople(workspaceId: String, pageId: String?, userIds: List<String>): List<com.notivelo.core.TaskPerson> = emptyList()
+
+    /** [taskPeople] from what this device already holds. */
+    fun cachedTaskPeople(workspaceId: String, pageId: String?, userIds: List<String>): List<com.notivelo.core.TaskPerson> = emptyList()
+
     /** The workspace's members and (owners and admins only) pending invites: the Members screen. */
     fun people(workspaceId: String): WorkspacePeople = throw BackendError.Other("Members are not available.")
 
@@ -903,6 +909,10 @@ class CoreBackend(private val storePath: String) : Backend {
         call { current().pasteTaskClipIn(clip, to, workspaceId) }
 
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
+    override fun taskPeople(workspaceId: String, pageId: String?, userIds: List<String>): List<com.notivelo.core.TaskPerson> =
+        call { current().taskPeople(workspaceId, pageId, userIds) }
+    override fun cachedTaskPeople(workspaceId: String, pageId: String?, userIds: List<String>): List<com.notivelo.core.TaskPerson> =
+        core?.cachedTaskPeople(workspaceId, pageId, userIds).orEmpty()
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
     override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
     override fun inviteExtras(workspaceId: String) = call { current().inviteExtras(workspaceId) }

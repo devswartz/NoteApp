@@ -651,9 +651,9 @@ impl Core {
     /// The workspace's members (who an `assignee_id`, `created_by` or `completed_by` is). Needs
     /// the network.
     pub fn members(&self, workspace_id: String) -> Result<Vec<WorkspaceMember>, CoreError> {
-        Ok(self
-            .api
-            .members(&workspace_id)?
+        let members = self.api.members(&workspace_id)?;
+        self.note_members(&workspace_id, &members);
+        Ok(members
             .into_iter()
             .map(|m| WorkspaceMember {
                 id: m.id,

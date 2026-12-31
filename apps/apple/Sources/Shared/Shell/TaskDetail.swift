@@ -354,33 +354,30 @@ struct TaskSheet: View {
 
     private func props(_ p: Palette) -> some View {
         let tone = done ? p.text : Due.tone(task.dueDate, p)
-        let assignee = session.member(task.assigneeId)
-        let me = session.shownUser
+        let assignee = session.assignee(of: task)
         let team = full?.teamId.flatMap { id in session.teams.first(where: { $0.id == id }) }
         let ownTags = task.tagIds.compactMap { id in session.tags.first(where: { $0.id == id }) }
         let due = Due.words(task.dueDate)
         return VStack(alignment: .leading, spacing: 2) {
             VStack(alignment: .leading, spacing: 0) {
                 prop("user-round", "Assignee", p, pick: .assignee) {
-                    if let id = task.assigneeId {
+                    switch assignee {
+                    case let .named(person):
                         HStack(spacing: 8) {
-                            if let assignee {
-                                AvatarView(name: assignee.name, color: PlatformColor(css: assignee.color), size: 18)
-                                Text(assignee.name).foregroundStyle(p.text.color).lineLimit(1)
-                            } else if let me, me.id == id {
-                                AvatarView(name: me.name, color: PlatformColor(css: me.color), size: 18)
-                                Text(me.name).foregroundStyle(p.text.color).lineLimit(1)
-                            } else {
-                                Circle().stroke(p.borderStrong.color, lineWidth: 1.5).frame(width: 18, height: 18)
-                                Text("Another member").foregroundStyle(p.text.color)
-                            }
+                            AvatarView(name: person.name, color: PlatformColor(css: person.color), size: 18)
+                            Text(person.name).foregroundStyle(p.text.color).lineLimit(1)
                         }
-                    } else {
+                    case .someoneElse:
+                        HStack(spacing: 8) {
+                            UnnamedAvatar(size: 18, palette: p)
+                            Text(L10n.taskRowSomeoneElse).foregroundStyle(p.text.color)
+                        }
+                    case .unassigned:
                         Text("Unassigned").foregroundStyle(p.textMuted.color)
                     }
                 }
                 if let by = full?.assignedBy, let id = task.assigneeId, by != id {
-                    Text("Assigned by \(session.member(by)?.name ?? "a former member")")
+                    Text("Assigned by \(session.taskPerson(by, on: task)?.name ?? "a former member")")
                         .font(.web(12.5)).foregroundStyle(p.textMuted.color)
                         .padding(.leading, (phone ? 110 : 120) + 8).padding(.top, -6).padding(.bottom, 4)
                 }

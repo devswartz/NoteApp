@@ -434,6 +434,8 @@
   <data name="taskRow_addTags" xml:space="preserve"><value>Add tags</value></data>
   <data name="taskRow_assign" xml:space="preserve"><value>Assign</value></data>
   <data name="taskRow_assignedNamed" xml:space="preserve"><value>Assigned: {0}</value></data>
+  <data name="taskRow_assignedSomeoneElse" xml:space="preserve"><value>Assigned to someone else</value></data>
+  <data name="taskRow_assignedTo" xml:space="preserve"><value>Assigned to {0}</value></data>
   <data name="taskRow_clickToRename" xml:space="preserve"><value>Click to rename</value></data>
   <data name="taskRow_dueNamed" xml:space="preserve"><value>Due {0}</value></data>
   <data name="taskRow_openDetails" xml:space="preserve"><value>Open task details</value></data>
@@ -442,6 +444,7 @@
   <data name="taskRow_priorityNamed" xml:space="preserve"><value>Priority {0}</value></data>
   <data name="taskRow_setDue" xml:space="preserve"><value>Set due date</value></data>
   <data name="taskRow_setPriority" xml:space="preserve"><value>Set priority</value></data>
+  <data name="taskRow_someoneElse" xml:space="preserve"><value>Someone else</value></data>
   <data name="taskRow_titleField" xml:space="preserve"><value>Task title</value></data>
   <data name="taskSelect_all" xml:space="preserve"><value>All</value></data>
   <data name="taskSelect_clickToSelect" xml:space="preserve"><value>Click tasks to select them</value></data>

@@ -839,6 +839,24 @@ pub struct SharedPage {
     pub shared_at: String,
 }
 
+/// GET /pages/:id/people: someone who can open a page (server/access.ts `PagePerson`). The server
+/// sends no email and no role.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PagePerson {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub color: String,
+    /// A member of the page's workspace (else they have the page through a page share only).
+    #[serde(default)]
+    pub member: bool,
+    /// May edit the page, and so its tasks.
+    #[serde(default)]
+    pub can_edit: bool,
+}
+
 // ───────── Version history (server/versions.ts) ─────────
 
 /// One saved version of a page (GET /pages/:id/versions, newest first).
