@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Added
+- Pages: when several pages are selected in the page list, the page menu's Delete moves all of them to the Trash at once ("Delete 3 pages"). One Undo brings them all back. As with one page, it asks first only when the pages have open tasks. If any of the pages can't be deleted, none is, and the message says how many (#696).
+
+### Changed
+- Pages: a selection of pages belongs to the list on screen. Showing another section clears it, so "Delete" and "Move to…" only act on the highlighted pages (#696).
+
+### Fixed
+- Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
+
 ## v1.5.129
 
 A web and server release; the desktop and App Store apps are unchanged.

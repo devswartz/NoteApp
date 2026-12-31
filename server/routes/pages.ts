@@ -16,7 +16,7 @@ import { backlinks } from '../data/pages/links.ts';
 import { nextPos, notebookVisibility, pagePositionsAt, positionAt } from '../data/tree/repo.ts';
 import { alreadyMade, clientId, createOnce } from '../data/tree/clientIds.ts';
 import { tasksOnPage } from '../data/workspaces/repo.ts';
-import { trashPage } from '../data/trash/repo.ts';
+import { trashPage, trashPages } from '../data/trash/repo.ts';
 import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate } from '../data/templates/repo.ts';
 import type { TemplateRow } from '../templates.ts';
 import { publish } from '../events.ts';
@@ -332,6 +332,47 @@ pageRoutes.post(
     for (const f of afters) f();
     publish({ type: 'tree', workspaceId: wsId });
     return { ok: true, moved: ids.length, sectionId };
+  }),
+);
+
+/**
+ * POST /pages/trash { pageIds: string[], keepOpenTasks? } → { ok, pages, tasks, kept }
+ * Move several pages to the Trash at once: what DELETE /pages/:id does, for each of them, in a single transaction (all
+ * or nothing). Needs on every page what deleting it alone needs; when one of them may not be deleted, none is, and the
+ * answer says how many. Each page is its own Trash entry (restore them one by one, as after single deletes).
+ */
+pageRoutes.post(
+  '/pages/trash',
+  h(async (req) => {
+    const { pageIds } = req.body ?? {};
+    if (!Array.isArray(pageIds) || !pageIds.length || !pageIds.every((x) => typeof x === 'string')) throw new HttpError(400, 'pageIds (a list) is required');
+    if (pageIds.length > 500) throw new HttpError(400, 'Too many pages at once');
+    const ids = [...new Set(pageIds as string[])];
+    const accesses: Access[] = [];
+    const refused: HttpError[] = [];
+    for (const id of ids) {
+      try {
+        accesses.push(mustManage(await accessTo(id, req.user.id, { ignoreLock: true }))); // as DELETE /pages/:id
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        refused.push(e);
+      }
+    }
+    if (refused.length) {
+      // The status of a single delete (403 over 404), with a sentence that says nothing went.
+      const status = refused.some((e) => e.status === 403) ? 403 : refused[0].status;
+      const message =
+        ids.length === 1
+          ? refused[0].message
+          : refused.length === ids.length
+            ? 'You can’t delete these pages. Nothing was deleted.'
+            : `You can’t delete ${refused.length} of these ${ids.length} pages. Nothing was deleted.`;
+      throw new HttpError(status, message);
+    }
+    const wsId = accesses[0].workspaceId;
+    if (accesses.some((a) => a.workspaceId !== wsId)) throw new HttpError(400, 'Cannot delete pages of several workspaces at once');
+    const t = await withOrgScope(wsId, (db) => trashPages(db, ids, wsId, req.user.id, undefined, { keepOpenTasks: req.body.keepOpenTasks === true }));
+    return { ok: true, ...t };
   }),
 );
 
