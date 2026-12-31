@@ -5,7 +5,7 @@
 // them puts the user's own back when it is left). Reset when the workspace changes (filters name its teams and tags).
 import { create } from 'zustand';
 import type { Filters, GroupKey, SortKey } from '../../lib/taskViews.ts';
-import { setTaskWorkspaceFilter, useUnified } from '../../store/unified.ts';
+import { borrowTaskWorkspaceFilter, returnTaskWorkspaceFilter, setTaskWorkspaceFilter } from '../../store/unified.ts';
 import { platform } from '../../platform/index.ts';
 import { viewDefaults, type BaseId, type ViewSetup } from './viewSetup.ts';
 import { manualOrder, orderKey } from './manualOrder.ts';
@@ -27,8 +27,6 @@ interface TaskViewState extends ViewSetup {
   opened: ViewSetup;
   /** The open saved view's remembered workspace chips (Reset puts them back); undefined: it follows the chips. */
   savedWorkspaces?: string[];
-  /** The user's own workspace chips from before a saved view set them (restored when it is left); null: untouched. */
-  prevWorkspaces: string[] | null;
   /** List or calendar, and the calendar's week or month (the URL's ?show and ?mode; TasksView keeps them in step). */
   presentation: Presentation;
   calendarMode: CalendarMode;
@@ -38,19 +36,13 @@ interface TaskViewState extends ViewSetup {
 
 const initial = (wsId: string | null): TaskViewState => {
   const d = viewDefaults('today');
-  return { wsId, base: 'today', savedId: null, opened: d, ...d, prevWorkspaces: null, presentation: 'list', calendarMode: 'month', openedPresentation: { presentation: 'list', calendarMode: 'month' } };
+  return { wsId, base: 'today', savedId: null, opened: d, ...d, presentation: 'list', calendarMode: 'month', openedPresentation: { presentation: 'list', calendarMode: 'month' } };
 };
 
 export const useTaskView = create<TaskViewState>(() => initial(null));
 
 /** The setup on screen right now. */
 export const currentSetup = (s: ViewSetup = useTaskView.getState()): ViewSetup => ({ filters: s.filters, sort: s.sort, group: s.group, showCompleted: s.showCompleted });
-
-function restoreChips() {
-  const prev = useTaskView.getState().prevWorkspaces;
-  if (prev) setTaskWorkspaceFilter(prev);
-  useTaskView.setState({ prevWorkspaces: null });
-}
 
 export const taskView = {
   /** Start fresh for another workspace (no-op for the same one). */
@@ -67,12 +59,8 @@ export const taskView = {
     const pres = saved
       ? { presentation: saved.presentation ?? 'list', calendarMode: saved.calendarMode ?? 'month' }
       : (show ?? { presentation: cur.presentation, calendarMode: cur.calendarMode });
-    if (saved?.workspaces) {
-      const s = useTaskView.getState();
-      // Remember the user's own chips once, so leaving the view puts them back.
-      useTaskView.setState({ prevWorkspaces: s.prevWorkspaces ?? useUnified.getState().taskWorkspaceFilter });
-      setTaskWorkspaceFilter(saved.workspaces);
-    } else restoreChips();
+    if (saved?.workspaces) borrowTaskWorkspaceFilter(saved.workspaces);
+    else returnTaskWorkspaceFilter();
     useTaskView.setState({ base, savedId: saved?.id ?? null, opened: setup, ...setup, savedWorkspaces: saved?.workspaces, ...pres, openedPresentation: pres });
   },
   /** List or calendar (the header's toggle, G C). On a saved view a change marks it modified, like a filter. */

@@ -149,18 +149,53 @@ function* afterTrash(workspaceId: string, pageIds: string[]): Q<void> {
   publish({ type: 'tree', workspaceId });
 }
 
+/** One page becomes a Trash entry of its own, with its tasks (inside the caller's transaction). */
+function* flagPage(pageId: string, userId: string, at: string, opts: { keepOpenTasks?: boolean }): Q<{ flagged: boolean; trashed: string[]; kept: string[] }> {
+  const flagged = (yield* run('UPDATE pages SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE id = ? AND deleted_at IS NULL', [at, userId, pageId, pageId])) > 0;
+  const kept = opts.keepOpenTasks ? yield* detachOpenTasks(pageId) : [];
+  const trashed = yield* trashPagesTasks([pageId], pageId, userId, at);
+  return { flagged, trashed, kept };
+}
+
 /** Move a page to Trash with its tasks; with `keepOpenTasks`, its open tasks stay (as standalone tasks). */
 export function* trashPage(pageId: string, workspaceId: string, userId: string, at = now(), opts: { keepOpenTasks?: boolean } = {}): Q<Trashed> {
   let trashed: string[] = [];
   let kept: string[] = [];
   yield* tx(function* () {
-    (yield* run('UPDATE pages SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE id = ? AND deleted_at IS NULL', [at, userId, pageId, pageId]));
-    if (opts.keepOpenTasks) kept = yield* detachOpenTasks(pageId);
-    trashed = yield* trashPagesTasks([pageId], pageId, userId, at);
+    ({ trashed, kept } = yield* flagPage(pageId, userId, at, opts));
   });
   yield* afterTrash(workspaceId, [pageId]);
   yield* publishTasks([...kept, ...trashed]);
   return { trashId: pageId, tasks: yield* topLevelCount(trashed), kept: yield* topLevelCount(kept) };
+}
+
+/** What moving several pages to Trash did, for the toast. */
+export interface TrashedPages {
+  /** The pages that went (one that was in the Trash already is not counted). */
+  pages: number;
+  tasks: number;
+  kept: number;
+}
+
+/**
+ * Move several pages of one workspace to Trash in one transaction: all of them or none. Each page is a Trash entry of
+ * its own, exactly as when they are deleted one by one, so each can be restored (or deleted forever) alone.
+ */
+export function* trashPages(pageIds: string[], workspaceId: string, userId: string, at = now(), opts: { keepOpenTasks?: boolean } = {}): Q<TrashedPages> {
+  const trashed: string[] = [];
+  const kept: string[] = [];
+  let pages = 0;
+  yield* tx(function* () {
+    for (const pageId of pageIds) {
+      const r = yield* flagPage(pageId, userId, at, opts);
+      if (r.flagged) pages++;
+      trashed.push(...r.trashed);
+      kept.push(...r.kept);
+    }
+  });
+  yield* afterTrash(workspaceId, pageIds);
+  yield* publishTasks([...kept, ...trashed]);
+  return { pages, tasks: yield* topLevelCount(trashed), kept: yield* topLevelCount(kept) };
 }
 
 /** Move a section, its subsections and their pages to Trash. */

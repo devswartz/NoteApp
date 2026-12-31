@@ -1,5 +1,5 @@
 // The module sign-out contract (src/modules/lifecycle.ts; `ModuleLifecycle` in @suite/contracts 0.3.0) with the real
-// @suite-app/slides-web 0.1.12 package: a deck closed with changes the server has not confirmed stays connected, and
+// @suite-app/slides-web 0.1.13 package: a deck closed with changes the server has not confirmed stays connected, and
 // text typed but not sent is kept, so the host asks through hasUnstoredWork() before it signs out or reloads for a new version, and calls dispose() before
 // the session ends.
 // The Slides BFF (/x/slides/*) is a stand-in in the browser (page.route, routeWebSocket). Its socket sends what a sync
@@ -29,8 +29,16 @@ interface Bff {
   offline: boolean;
   /** Store what the editor sends, send it to later connections, and answer SAVE with SAVED. */
   confirms: boolean;
+  /** Sockets stay open, but what comes in on them is neither stored nor confirmed. */
+  deaf: boolean;
   /** The sync updates stored while `confirms`. */
   stored: Buffer[];
+  /** Whose session the Slides BFF says the browser's cookie is now. */
+  who: string;
+  /** Whose session it was when each of `stored` came in: the name a real server would store it under. */
+  storedAs: string[];
+  /** The Slides session has ended: every request is answered 401. */
+  expired: boolean;
   /** Close every open socket the way a server does when the deck goes away, or the line drops (1006). */
   closeAll(code: number): Promise<void>;
 }
@@ -49,11 +57,15 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     offline: false,
     confirms: false,
     stored: [],
+    deaf: false,
+    who: 'e2e',
+    storedAs: [],
+    expired: false,
     closeAll: async (code) => {
       for (const c of [...bff.conns]) await c.ws.close({ code }).catch(() => {});
     },
   };
-  const session = () => ({ user: { id: 'e2e', name: 'e2e', email: 'e2e@example.invalid' }, tenant: places.find((p) => p.id === bff.tenant), role: 'owner', active: true, workspaces: places, app: { id: 'suite_slides', name: 'Slides' } });
+  const session = () => ({ user: { id: bff.who, name: bff.who, email: `${bff.who}@example.invalid` }, tenant: places.find((p) => p.id === bff.tenant), role: 'owner', active: true, workspaces: places, app: { id: 'suite_slides', name: 'Slides' } });
   await page.route('**/api/health', async (route) => {
     const res = await route.fetch();
     const body = (await res.json()) as { features?: string[] };
@@ -71,7 +83,8 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
     const path = new URL(req.url()).pathname.slice('/x/slides'.length);
     bff.calls.push(`${req.method()} ${path}`);
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => {});
-    if (path === '/auth/session') return json({ csrfToken: 'csrf-from-bff' });
+    if (bff.expired) return json({ error: 'unauthorized' }, 401);
+    if (path === '/auth/session') return json({ csrfToken: `csrf-of-${bff.who}`, user: { id: bff.who } });
     if (path === '/api/session') return json(session());
     if (path === '/api/session/workspace') {
       const want = (req.postDataJSON() as { workspaceId?: string } | null)?.workspaceId;
@@ -95,13 +108,17 @@ async function standInSlides(page: Page, second?: string): Promise<Bff> {
   await page.routeWebSocket(/\/x\/slides\/ws\//, (ws) => {
     const c = { ws, closedByPage: false };
     bff.conns.push(c);
+    const opener = bff.who; // a real server takes the user of a socket from its handshake
     bff.calls.push(`WS ${new URL(ws.url()).pathname.slice('/x/slides'.length)}`);
     ws.onClose(() => void (c.closedByPage = true));
     // Unless `confirms`, nothing the editor sends is ever confirmed. Frame: type, then for SYNC (0) its step, then payload.
     ws.onMessage((m) => {
       if (!bff.confirms || typeof m === 'string') return;
-      if (m[0] === 0 && (m[1] === 1 || m[1] === 2)) bff.stored.push(Buffer.from([0, 2, ...m.subarray(2)]));
-      else if (m[0] === 2) ws.send(Buffer.from([3, ...m.subarray(1)])); // SAVE -> SAVED, same request id
+      if (bff.offline || bff.deaf) return;
+      if (m[0] === 0 && (m[1] === 1 || m[1] === 2)) {
+        bff.stored.push(Buffer.from([0, 2, ...m.subarray(2)]));
+        bff.storedAs.push(opener);
+      } else if (m[0] === 2) ws.send(Buffer.from([3, ...m.subarray(1)])); // SAVE -> SAVED, same request id
     });
     if (bff.offline) return void ws.close().catch(() => {});
     if (bff.deck !== 'live') return void ws.close({ code: 1008 }).catch(() => {});
@@ -204,7 +221,7 @@ test('unconfirmed deck changes: sign-out asks what the module itself says, Cance
 
   // With the editor open: the app asks; Cancel leaves the editor as it was.
   await clickSignOut(page);
-  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes will be lost.');
+  await expect(question(page)).toContainText('A document you edited hasn’t finished saving. Sign out anyway? Those changes may be lost.');
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(slides(page).getByText('Presentation title').first()).toBeVisible();
 
@@ -289,7 +306,7 @@ test('new version with a closed deck unconfirmed: Reload asks; Cancel changes no
   await expect(page.getByText('A new version is available')).toBeVisible();
   const sent = await counted(page, 'beforeunload'); // the page loads so far
   await reload.click();
-  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Reload anyway? It will be lost.');
+  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Reload anyway? It may be lost.');
   expect(await counted(page, 'beforeunload')).toBe(sent); // the module answered; the host's own check sent no event
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await page.waitForTimeout(4_500); // longer than the take-over limit and the close-down limit
@@ -407,39 +424,235 @@ test('module switch and workspace switch inside the app with an unconfirmed deck
   expect([await marked(page), asked]).toEqual([true, []]);
 });
 
-// Slides 0.1.11: the copy a closed deck left in the tab opens without the server. Only while the Slides module stays on
-// the page: it asks for the session each time it is mounted (docs/combined-app/suite-packages.md, "Slides 0.1.11").
-test('offline: a closed deck with unconfirmed changes opens again; after leaving Slides it needs the server first', async ({ page, context, request }) => {
+// Slides 0.1.13 (ADR 0073): the copy a closed deck left in the tab opens without the server, also after the Slides
+// module was left and mounted again, for as long as the page lives. `context.setOffline` is the browser's own offline;
+// the Slides BFF is the stand-in, cut with `bff.offline`.
+async function offlineWithKeptDeck(page: Page, user: TestUser, bff: Bff) {
+  await login(page, user);
+  await openDeck(page, user, bff);
+  bff.offline = true;
+  await page.context().setOffline(true);
+  await bff.closeAll(1006);
+  await toNotes(page);
+  await views(page, 'Slides').click();
+}
+
+test('offline: a closed deck with unconfirmed changes opens again, also after leaving Slides', async ({ page, context, request }) => {
   test.setTimeout(90_000);
   const user = await createUser(request, 'Oda Offline');
   const bff = await standInSlides(page);
-  await login(page, user);
-  await openDeck(page, user, bff);
+  await offlineWithKeptDeck(page, user, bff);
   const title = slides(page).getByText('Presentation title').first();
-  const listed = slides(page).getByText('Quarter review').first();
-
-  bff.offline = true;
-  await context.setOffline(true);
-  await bff.closeAll(1006);
-  // Back to the list and into the deck again: the kept copy opens, though the server cannot be asked about it.
-  await page.goBack();
-  await expect(title).toHaveCount(0);
-  await listed.click();
+  await expect(slides(page).getByText('These presentations have unsaved changes and open offline:')).toBeVisible();
+  await slides(page).getByText('Quarter review').first().click();
   await expect(title).toBeVisible();
 
-  // Out of Slides and back while still offline: the module can't load its session, so no list and no deck.
-  await toNotes(page);
-  await views(page, 'Slides').click();
-  await expect(slides(page).getByRole('button', { name: /try again|retry/i })).toBeVisible();
-  await expect(title).toHaveCount(0);
-
-  // The line is back: the module loads again and the kept deck is still there.
   bff.offline = false;
   await context.setOffline(false);
-  await slides(page).getByRole('button', { name: /try again|retry/i }).click();
-  await listed.click();
+  await expect.poll(() => bff.conns.length, { timeout: 60_000 }).toBeGreaterThan(1);
   await expect(title).toBeVisible();
 });
+
+test('offline, then a session that has ended: Slides says so and waits for its "Sign in" button, which leads to the sign-in', async ({ page, context, request }) => {
+  test.setTimeout(90_000);
+  const user = await createUser(request, 'Ed Expired');
+  const bff = await standInSlides(page);
+  await offlineWithKeptDeck(page, user, bff);
+  await expect(slides(page).getByText('These presentations have unsaved changes and open offline:')).toBeVisible();
+  await mark(page);
+
+  // The line is back and the session is over, for Slides and for the host. The host's events socket is a real one here
+  // and was not touched by the offline emulation, so the host has not asked anything yet.
+  await page.route('**/api/me', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"expired"}' }));
+  bff.expired = true;
+  bff.offline = false;
+  await context.setOffline(false);
+  const signIn = slides(page).getByRole('button', { name: 'Sign in' });
+  await expect(signIn).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(3_000);
+  expect(await marked(page)).toBe(true); // nobody left the page by itself
+  await signIn.click();
+  await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
+  await expect.poll(() => marked(page).catch(() => true)).toBe(false);
+});
+
+// The account changes in a second tab while the first holds speaker notes the server does not have. The sign-ins and
+// sign-outs are the host's real ones (password login of the e2e server). Stand-ins: the Slides BFF, whose idea of the
+// session user is `bff.who`, and its socket, which "stores" what it gets. Not proven here: the core sign-in of
+// staging and production, the real BFF's cookie and CSRF checks, and the real sync server.
+const NOTES = 'Typed before the account changed';
+const notes = (page: Page) => slides(page).getByRole('textbox', { name: 'Speaker notes' });
+const storedNotes = (bff: Bff) => Buffer.concat(bff.stored).includes(NOTES);
+
+/**
+ * A deck open in `page`, all saved; then notes are typed that only this tab has: with the Slides line cut, or with the
+ * socket open and a server that has not stored them (`connected`).
+ */
+async function typeUnsent(page: Page, user: TestUser, connected = false) {
+  const bff = await withConfirmingSlides(page, user);
+  await slides(page).getByText('Quarter review').first().click();
+  await expect(slides(page).getByText('All changes saved')).toBeVisible();
+  if (connected) bff.deaf = true;
+  else {
+    bff.offline = true;
+    await bff.closeAll(1006);
+  }
+  await notes(page).fill(NOTES);
+  await page.waitForTimeout(500);
+  expect(storedNotes(bff)).toBe(false);
+  return bff;
+}
+async function signInHere(page: Page, user: TestUser) {
+  await page.getByLabel('Email').fill(user.email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/w\//);
+}
+async function signOutHere(page: Page) {
+  await clickSignOut(page);
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByLabel('Email')).toBeVisible();
+}
+/** A second tab of the same browser, on the app as the signed-in user. */
+async function secondTab(page: Page, user: TestUser) {
+  const other = await page.context().newPage();
+  await other.goto(`/w/${user.wsId}`);
+  await expect(other.getByRole('button', { name: 'Account and settings' })).toBeVisible();
+  return other;
+}
+
+test('unsent notes, the line comes back, no account change: they are saved (control for the two tests below)', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const ada = await createUser(request, 'Ada Control');
+  const bff = await typeUnsent(page, ada);
+  bff.offline = false;
+  await expect.poll(() => storedNotes(bff), { timeout: 60_000 }).toBe(true);
+  await expect(slides(page).getByText('All changes saved')).toBeVisible();
+});
+
+// What the notes' author loses by the host's own behaviour (unchanged by this pin): the first tab disposes its modules
+// and reloads, and the package keeps unsent work in memory only.
+for (const state of ['offline, line back after the other person signed in', 'offline, line back only after the first person is back', 'connected, not yet stored'] as const) {
+  test(`unsaved notes (${state}) and a second tab signs out and in as someone else: the first tab starts over, nothing is stored as them, and the notes do not come back`, async ({ page, request }) => {
+    test.setTimeout(150_000);
+    const ada = await createUser(request, 'Ada Switch');
+    const ben = await createUser(request, 'Ben Switch');
+    const bff = await typeUnsent(page, ada, state === 'connected, not yet stored');
+    const other = await secondTab(page, ada);
+    await mark(page);
+
+    await signOutHere(other); // asks nothing: the unsent notes are the other tab's
+    await expect(page).toHaveURL(/\/login/);
+    await expect.poll(() => marked(page).catch(() => true)).toBe(false); // the first tab started over, unasked
+    bff.who = 'someone-else';
+    bff.deaf = false;
+    await signInHere(other, ben);
+    const stored = bff.stored.length;
+    if (state === 'offline, line back after the other person signed in') {
+      bff.offline = false;
+      await page.waitForTimeout(20_000);
+      expect([bff.stored.length, storedNotes(bff)]).toEqual([stored, false]);
+    }
+
+    await signOutHere(other);
+    bff.who = 'e2e';
+    bff.offline = false;
+    await page.goto('/login');
+    await signInHere(page, ada);
+    await page.goto(`/w/${ada.wsId}/slides`);
+    await slides(page).getByText('Quarter review').first().click();
+    await expect(slides(page).getByText('All changes saved')).toBeVisible();
+    await page.waitForTimeout(10_000);
+    await expect(notes(page)).toHaveValue('');
+    expect(storedNotes(bff)).toBe(false);
+    // Nothing on the device holds them either.
+    expect(await page.evaluate(async (text) => {
+      const kept = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+      return [kept.includes(text), (await indexedDB.databases()).map((d) => d.name)];
+    }, NOTES)).toEqual([false, expect.not.arrayContaining([expect.stringMatching(/slides|deck/i)])]);
+  });
+}
+
+test('unsaved notes, the whole browser offline when the second tab signs out: they do not come back', async ({ page, context, request }) => {
+  test.setTimeout(150_000);
+  const ada = await createUser(request, 'Ada Plane');
+  // With the Slides socket still open, so that the page closing it can be seen.
+  const bff = await typeUnsent(page, ada, true);
+  const other = await secondTab(page, ada);
+  await mark(page);
+  await context.setOffline(true);
+  await clickSignOut(other);
+  // Offline, the first tab may start over at once or sign out where it stands and load again later. Either way it
+  // closes its modules and leaves the deck now, and is a fresh page once the network is back.
+  await expect.poll(() => bff.conns.at(-1)!.closedByPage).toBe(true);
+  await expect(notes(page)).toHaveCount(0);
+  await context.setOffline(false);
+  bff.deaf = false;
+  await expect.poll(() => marked(page).catch(() => true)).toBe(false);
+  // The sign-out made offline holds: the first person signs in again and opens the deck.
+  await page.goto('/login');
+  await signInHere(page, ada);
+  await page.goto(`/w/${ada.wsId}/slides`);
+  await slides(page).getByText('Quarter review').first().click();
+  await expect(slides(page).getByText('All changes saved')).toBeVisible();
+  await page.waitForTimeout(10_000);
+  await expect(notes(page)).toHaveValue('');
+  expect(storedNotes(bff)).toBe(false);
+});
+
+// The package's own guard. To reach it in the host the first tab must not hear of the switch by any way: its `storage`
+// listener is kept from running. Two ways to change the account in the second tab: the real "Sign out" and sign-in, and a
+// swap that leaves the first account's session alive on the server (a removed cookie or token). With password sign-in,
+// as here, both leave the deaf tab as it is. With the core's cookie session a "Sign out" also closes the first tab's
+// events socket (server/events.ts), so only the swap is expected to keep the tab there: read in the code, not tested.
+// By hand, in the first tab's DevTools console:
+//   getEventListeners(window).storage.forEach((l) => window.removeEventListener('storage', l.listener, l.useCapture))
+// Here: a listener registered before the app's, which stops the event once `deafen` has been called.
+const canDeafen = (page: Page) =>
+  page.addInitScript(() =>
+    window.addEventListener('storage', (e) => {
+      if ((window as unknown as { __deaf?: boolean }).__deaf) e.stopImmediatePropagation();
+    }),
+  );
+const deafen = (page: Page) => page.evaluate(() => void ((window as unknown as { __deaf?: boolean }).__deaf = true));
+/** The browser's sign-in changes to `user` while the previous account's session stays alive on the server. */
+async function swapSignIn(other: Page, user: TestUser) {
+  await other.goto('/api/health'); // the same origin without the app running
+  await other.evaluate(() => localStorage.removeItem('noteapp.refreshToken'));
+  await other.goto('/login');
+  await signInHere(other, user);
+}
+
+for (const [how, change] of [
+  ['signed out and in', async (other: Page, user: TestUser) => { await signOutHere(other); await signInHere(other, user); }],
+  ['swapped without a sign-out', swapSignIn],
+] as const) {
+  test(`unsent notes, the first tab does not hear of the account change (${how}): Slides stores nothing as the other person, and saves when the first is back`, async ({ page, request }) => {
+    test.setTimeout(150_000);
+    const ada = await createUser(request, 'Ada Deaf');
+    const ben = await createUser(request, 'Ben Deaf');
+    await canDeafen(page);
+    const bff = await typeUnsent(page, ada);
+    await mark(page);
+    await deafen(page);
+    const other = await secondTab(page, ada);
+
+    await change(other, ben);
+    bff.who = 'someone-else';
+    const asks = () => bff.calls.filter((c) => c === 'GET /api/session').length;
+    const before = asks();
+    const stored = bff.stored.length;
+    bff.offline = false;
+    await expect.poll(asks, { timeout: 60_000 }).toBeGreaterThan(before); // it asks whose session this is
+    await page.waitForTimeout(10_000);
+    expect([await marked(page), bff.stored.length, storedNotes(bff)]).toEqual([true, stored, false]);
+
+    await change(other, ada);
+    bff.who = 'e2e';
+    await expect.poll(() => storedNotes(bff), { timeout: 60_000 }).toBe(true);
+    expect([await marked(page), [...new Set(bff.storedAs)]]).toEqual([true, ['e2e']]);
+  });
+}
 
 // Slides 0.1.12: text typed but not sent (a comment, a version name) is kept in the tab while its
 // field is gone. Before, it went with the field on a move to another section, without a question.

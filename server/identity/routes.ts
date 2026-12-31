@@ -19,11 +19,11 @@ import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
 import { coreSignup, localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
 import { CoreError, getDiscovery, promptCreateRefused, promptCreateUsable, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
-import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, replaceSession, revokeCore, secureCookies, sessionByCookie, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
+import { cookieAttrs, coreTokenRevoked, createBffSession, endedSessionByCookie, idTokenOf, parseCookies, replaceSession, revokeCore, secureCookies, sessionByCookie, sessionCookieName, sessionFromCookieHeader, sessionRef, signOutSession } from './sessions.ts';
 import { coreWritesActive } from './authority.ts';
 import { coreWrite } from './coreWrites.ts';
 import { applyInviteGrantsFor, writeThroughJoins } from './writeThrough.ts';
-import { csrfRefusal } from './authenticate.ts';
+import { csrfPasses, csrfRefusal } from './authenticate.ts';
 import { csrfSetCookie, newCsrfToken } from './csrf.ts';
 
 /** The user-bound /v1 scope (contract §1: membership management on a user's behalf). */
@@ -79,6 +79,10 @@ async function beginLogin(req: Request, res: Response) {
   // `reauth=1`: a fresh authentication for account deletion (server/identity/accountDelete.ts): max_age=0 and
   // prompt=login make the core ask again and put a new auth_time in the ID token. Remembered as a "reauth:" prefix.
   const reauth = !silent && req.query.reauth === '1';
+  // `fresh=1`: the web app could not confirm that its last sign-out reached us (src/lib/signOutPending.ts), so the
+  // core's own session may still be there. The same request as for `reauth` makes the core ask who is signing in
+  // instead of answering from that session. Nothing is remembered: it is an ordinary sign-in afterwards.
+  const fresh = !silent && !reauth && req.query.fresh === '1';
   // `signup=1`: "Create account" on the sign-in page. The standard `prompt=create` opens the core on its sign-up page
   // inside this same authorization, so the new person comes back signed in like any sign-in (same state, nonce, PKCE,
   // browser cookie and return check). Only sent when CORE_SIGNUP is open (discovery lists the value even while the
@@ -89,7 +93,7 @@ async function beginLogin(req: Request, res: Response) {
   // this route once more with `signup_retry=1`: the normal sign-in, remembered as "retried:" so it can't happen twice.
   // Never with acr_values (none of our sign-ins send it): a new account couldn't finish a second factor.
   const retried = !silent && !reauth && req.query.signup_retry === '1';
-  const signup = !silent && !reauth && !retried && req.query.signup === '1' && coreSignup() === 'open' && promptCreateUsable(d);
+  const signup = !silent && !reauth && !fresh && !retried && req.query.signup === '1' && coreSignup() === 'open' && promptCreateUsable(d);
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
@@ -118,7 +122,7 @@ async function beginLogin(req: Request, res: Response) {
     // for none (it falls back to the normal sign-in when the core needs an interaction, see completeLogin).
     ...(silent
       ? { prompt: 'none' }
-      : reauth
+      : reauth || fresh
         ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'login consent' : 'login', max_age: '0' }
         : signup
           ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'create consent' : 'create' }
@@ -295,28 +299,42 @@ oidcRoutes.post(
   '/auth/oidc/logout',
   requireHonoured,
   h(async (req, res) => {
-    const sess = await sessionFromCookieHeader(req.headers.cookie);
+    // `for`: the session this sign-out was meant for (sessionRef; GET /api/me names it). The web app sends it since a
+    // sign-out can arrive late (it was confirmed without a network and is finished when the network returns): by then
+    // the browser may hold a newer session, which must stay. Without `for` (older clients) the cookie's session ends.
+    const want = typeof req.body?.for === 'string' && req.body.for.length <= 64 ? (req.body.for as string) : null;
+    const cookie = parseCookies(req.headers.cookie)[sessionCookieName()];
+    const sess = await sessionByCookie(cookie);
+    const coreSignOut = async (idToken: string | null): Promise<string | null> => {
+      try {
+        const d = await getDiscovery();
+        if (!d.end_session_endpoint) return null;
+        const u = new URL(d.end_session_endpoint);
+        u.searchParams.set('client_id', oidcSettings()!.clientId);
+        if (idToken) u.searchParams.set('id_token_hint', idToken);
+        u.searchParams.set('post_logout_redirect_uri', `${originFor(req)}/login`);
+        return u.toString();
+      } catch {
+        return null; // the core is unreachable: the local session is over anyway
+      }
+    };
     let endSessionUrl: string | null = null;
     if (sess) {
       // Same CSRF rules as any other write (N7): another site, or a sibling subdomain, cannot sign the user out.
       const refused = csrfRefusal(req, sess.id);
       if (refused) throw refused;
-      const idToken = await signOutSession(sess);
-      try {
-        const d = await getDiscovery();
-        if (d.end_session_endpoint) {
-          const u = new URL(d.end_session_endpoint);
-          u.searchParams.set('client_id', oidcSettings()!.clientId);
-          if (idToken) u.searchParams.set('id_token_hint', idToken);
-          u.searchParams.set('post_logout_redirect_uri', `${originFor(req)}/login`);
-          endSessionUrl = u.toString();
-        }
-      } catch {
-        /* the core is unreachable: the local session is over anyway */
-      }
+      // Meant for another session than the one this browser holds now: nothing ends and the cookies stay.
+      if (want && want !== sessionRef(sess.id)) return { ok: true, endSessionUrl: null, session: 'other' };
+      endSessionUrl = await coreSignOut(await signOutSession(sess));
+    } else if (want) {
+      // The session is over already. If it is the one this sign-out was meant for and the browser still holds its own
+      // cookie and CSRF token (the earlier request ended it here, but its answer never arrived), the core's sign-out is
+      // still owed: answer its URL again. For any other session, or without that session's own token, nothing.
+      const ended = await endedSessionByCookie(cookie);
+      if (ended && want === sessionRef(ended.id) && csrfPasses(req, ended.id)) endSessionUrl = await coreSignOut(idTokenOf(ended));
     }
     res.setHeader('Set-Cookie', [`${sessionCookieName()}=; ${cookieAttrs(0)}`, csrfSetCookie('')]);
-    return { ok: true, endSessionUrl };
+    return { ok: true, endSessionUrl, session: sess ? 'ended' : 'none' };
   }),
 );
 

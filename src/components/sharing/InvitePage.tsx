@@ -3,7 +3,7 @@
 // token. Signed in: one click to join. Owner: Collaboration & Access.
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, apiUrl, get, post, sameOriginApi } from '../../api.ts';
+import { ApiError, apiUrl, beforeSignIn, get, post, sameOriginApi } from '../../api.ts';
 import { loadWorkspaces, signOut, useStore } from '../../store.ts';
 import { DialogHost } from '../shell/dialogs.tsx';
 import { platform } from '../../platform/index.ts';
@@ -121,10 +121,13 @@ export function InvitePage() {
   // Most people arriving here have no account yet: open sign-up with the invited address filled in (they can still
   // switch to sign-in). Signing up with that address through the emailed link needs no confirmation email.
   // Back to home afterwards: it finishes the remembered invite (App.tsx takePendingInvite).
-  const coreSignIn = () => coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email });
+  const coreSignIn = (fresh = false) => coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email, fresh });
   const signInFirst = () => {
     rememberPendingInvite(token, info?.workspaceId ?? '', info?.page?.id);
-    if (coreOnly) return window.location.assign(coreSignIn());
+    if (coreOnly)
+      return void beforeSignIn()
+        .catch(() => ({ goTo: null, fresh: false }))
+        .then(({ goTo, fresh }) => window.location.assign(goTo ?? coreSignIn(fresh)));
     navigate(info ? `/login?mode=register&email=${encodeURIComponent(info.email)}` : '/login', { replace: true });
   };
 
@@ -181,7 +184,7 @@ export function InvitePage() {
                   onClick={() => {
                     // Signing out loads the page afresh; where the core is the only way in, it goes straight there
                     // instead (signOut's leaveTo), not through a reload of this page.
-                    const core = coreOnly ? coreSignIn() : undefined;
+                    const core = coreOnly ? coreSignIn : undefined;
                     void signOut({ leaveTo: core }).then((out) => {
                       if (!out) return;
                       if (core) rememberPendingInvite(token, info.workspaceId ?? '', info.page?.id);

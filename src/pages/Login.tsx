@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { markCreateAccount, splitReturn, stashReturnHash } from '../openLink.ts';
 import { signIn } from '../store.ts';
-import { apiUrl, get, post, sameOriginApi } from '../api.ts';
+import { apiUrl, beforeSignIn, get, post, sameOriginApi } from '../api.ts';
 import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
 import { hasPendingOAuth, pendingOAuthPath } from './OAuthConsent.tsx';
 import { syncThemePref } from '../store/ui.ts';
@@ -93,7 +93,12 @@ export function Login() {
     // From "Create account": the app says afterwards which account is signed in (SignedInAsNotice).
     if (o.signup || o.create) markCreateAccount();
     // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
-    window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email), signup: o.signup }));
+    const hint = emailFromUrl(form.email);
+    // A sign-out that has not reached the server is finished first (src/api.ts beforeSignIn); the sign-in goes ahead
+    // either way.
+    void beforeSignIn()
+      .catch(() => ({ goTo: null, fresh: false }))
+      .then(({ goTo, fresh }) => window.location.assign(goTo ?? coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint, signup: o.signup, fresh })));
   };
   const backToSignIn = (
     <p className="muted small center">
