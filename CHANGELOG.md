@@ -4,7 +4,14 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 
+### Added
+- Pages: when several pages are selected in the page list, the page menu's Delete moves all of them to the Trash at once ("Delete 3 pages"). One Undo brings them all back. As with one page, it asks first only when the pages have open tasks. If any of the pages can't be deleted, none is, and the message says how many (#696).
+
+### Changed
+- Pages: a selection of pages belongs to the list on screen. Showing another section clears it, so "Delete" and "Move to…" only act on the highlighted pages (#696).
+
 ### Fixed
+- Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
 - Web: signing out while the network is down now stays signed out. The sign-out is remembered on the device and finished at the server when the network returns, before the page uses the session again; until then the login screen stays. Other open tabs go to the login screen at once. A sign-out that arrives late never ends a session that was started after it. If the server keeps answering with errors, the login screen stays without reloading again and again, and signing in again asks for a fresh login. Sign out ends the session the browser holds at that moment, also when another tab signed in again meanwhile, and only the server's own answer counts as finished (#695).
 - The questions about unsaved changes at sign-out and before a reload now say the changes "may be lost".
 
@@ -23,6 +30,9 @@ A web and server release; the desktop and App Store apps are unchanged.
 
 ### Fixed
 - Sheets: text is no longer lost when the same new workbook is opened in Notivelo and in standalone Sheets at the same moment (#687).
+
+### Fixed
+- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back.
 
 ## v1.5.128
 
