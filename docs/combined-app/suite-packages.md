@@ -270,15 +270,17 @@ a section's name, the licence number and footer, song details, chart title and d
 
 ### Slides 0.1.13
 
-Web only, no back-end change (server 0.0.26 is enough). Tried against a stand-in back end in
+Web only, no back-end change: server 0.0.26 is enough, provided its `/auth/session` names the user (without that the
+package refuses every write). Tried against a stand-in back end in
 `tests/e2e/92-slides-lifecycle.spec.ts`.
 
 - Offline reopen also works after leaving Slides for another section (this replaces the first limit under 0.1.11).
   Still only for decks with unsaved edits, in the same tab and without a page load.
 - A session found to have ended after an offline reopen shows "expired" with a "Sign in" button. The package does not
-  call `onSessionExpired` by itself then; the button does, and the host goes to the sign-in as before.
+  call `onSessionExpired` by itself then; the button does, and the host goes to the sign-in as before. In practice the
+  host usually notices an ended session first and reloads, without asking, so this button is seldom seen.
 - Writes and connections carry whose they are: if the browser's session turns out to be another person's, the package
-  sends nothing and waits for the author.
+  opens no sync connection and refuses writes until the author's session is back.
 - **The host usually gets there first.** When another tab of this browser signs out or signs in as someone else, the
   host disposes every module and reloads, so unsaved Slides edits in the first tab are dropped, as before this pin.
   The package's guard only matters where the first tab does not hear of the change. Docs and Sheets have no such guard.

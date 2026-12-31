@@ -6,6 +6,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ### Fixed
 - Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
+- Slides: a presentation with unsaved changes opens again offline after you have been to another section, as long as the tab stays open. If someone else signs in to the same browser meanwhile, Slides does not save your changes under their name; it waits until you are signed in again (#698).
 
 ## v1.5.129
 
