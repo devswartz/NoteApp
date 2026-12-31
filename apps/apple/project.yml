@@ -227,6 +227,7 @@ targets:
       - path: Sources/Shared/Shell/DropZones.swift
       - path: Sources/Shared/WelcomeGate.swift
       - path: Sources/Shared/SignOutStep.swift
+      - path: Sources/Shared/Shell/TaskPeopleRules.swift
       - path: Sources/Shared/Shell/DeleteAccountStep.swift
       - path: Sources/Shared/Shell/AccessRequestRules.swift
       - path: Sources/Shared/LegacyIDB.swift

@@ -801,6 +801,16 @@ struct BoxTextRenderer {
                 let s = ini.size()
                 ini.draw(at: CGPoint(x: x + (20 - s.width) / 2, y: chipY + 1 + (20 - s.height) / 2))
             }))
+        } else if d?.someoneElse == true {
+            items.append((20, .assignee, { x in
+                let circle = PlatformPath(ovalIn: CGRect(x: x + 0.5, y: chipY + 1.5, width: 19, height: 19))
+                p.bgActive.setFill()
+                circle.fill()
+                p.borderStrong.setStroke()
+                circle.lineWidth = 1
+                circle.stroke()
+                PlatformImage.lucide("user-round", size: 12, color: p.textMuted)?.paint(at: CGPoint(x: x + 4, y: chipY + 5))
+            }))
         } else {
             items.append((20, .assignee, { x in
                 p.borderStrong.setStroke()

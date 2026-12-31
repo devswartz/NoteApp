@@ -420,34 +420,38 @@ struct TaskRowView: View {
         .allowsHitTesting(!inert)
     }
 
-    /// Who the task is assigned to (the web's `AssigneeChip`): their avatar, or a dashed ring on hover when nobody is.
+    /// Who the task is assigned to (the web's `AssigneeChip`): their avatar, the neutral one for a person with no name here,
+    /// or a dashed ring on hover when nobody is.
     @ViewBuilder
     private func avatar(_ p: Palette) -> some View {
-        let person = assigneePerson
+        let state = session.assignee(of: task)
         if canEditTask {
-            if person != nil || showEmpty {
-                RowChip(anchor: Shell.rowAnchor(task.id, .assignee), label: person.map { "Assigned to \($0.name)" } ?? "Assign") {
+            if state != .unassigned || showEmpty {
+                RowChip(anchor: Shell.rowAnchor(task.id, .assignee), label: assigneeLabel(state)) {
                     shell.openRowPick(task, .assignee, session)
                 } content: { hover in
-                    if let person {
-                        AvatarView(name: person.name, color: PlatformColor(css: person.color), size: 20)
-                    } else {
+                    switch state {
+                    case let .named(person): AvatarView(name: person.name, color: PlatformColor(css: person.color), size: 20)
+                    case .someoneElse: UnnamedAvatar(size: 20, palette: p)
+                    case .unassigned:
                         Circle().strokeBorder((hover ? p.accent : p.borderStrong).color, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
                             .frame(width: 20, height: 20)
                     }
                 }
             }
-        } else if let person {
+        } else if let person = state.person {
             AvatarView(name: person.name, color: PlatformColor(css: person.color), size: 20)
+        } else if state == .someoneElse {
+            UnnamedAvatar(size: 20, palette: p)
         }
     }
 
-    /// The assignee's name and colour (me, or a member of any workspace).
-    private var assigneePerson: (name: String, color: String)? {
-        guard let id = task.assigneeId else { return nil }
-        if let me = session.shownUser, me.id == id { return (me.name, me.color) }
-        let member = session.preview ? session.shownMembers.first(where: { $0.id == id }) : session.member(id)
-        return member.map { ($0.name, $0.color) }
+    private func assigneeLabel(_ state: AssigneeState) -> String {
+        switch state {
+        case let .named(person): return "Assigned to \(person.name)"
+        case .someoneElse: return TaskPeopleRules.someoneElseLabel
+        case .unassigned: return "Assign"
+        }
     }
 
     @ViewBuilder
