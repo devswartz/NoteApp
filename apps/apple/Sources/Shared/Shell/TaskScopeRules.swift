@@ -55,6 +55,18 @@ enum TaskScopeRules {
         return scopeGone ? nil : Set(workspaceIds)
     }
 
+    /// A saved view's workspaces on screen (`chips`) are not the ones it remembers (`saved`; nil: it remembers none), or the
+    /// ones it picked are all gone (the web's scopeChanged, savedViewsCore.ts).
+    static func scopeChanged(saved: Set<String>?, chips: Set<String>, scopeGone: Bool) -> Bool {
+        scopeGone || (saved.map { $0 != chips } ?? false)
+    }
+
+    /// Reset is offered: the filters, sort, group or Completed differ from how the view opened; on a saved view also its
+    /// list or calendar, or its workspaces. A built-in view's workspace chips are the person's own and never count.
+    static func canReset(savedViewOpen: Bool, setupChanged: Bool, presentationChanged: Bool, scopeChanged: Bool) -> Bool {
+        setupChanged || (savedViewOpen && (presentationChanged || scopeChanged))
+    }
+
     /// The bulk bar's "Move to workspace" list (the web's BulkActions.tsx): the workspaces the user may change tasks in, and
     /// only when there is more than one.
     static func moveWorkspaces(_ all: [(id: String, name: String, role: String)]) -> [(id: String, name: String)] {

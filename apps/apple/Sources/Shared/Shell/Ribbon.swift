@@ -780,7 +780,7 @@ struct TasksRibbon: View {
         return RibbonGroup(label: "Filter", m: m) {
             RibbonButton(icon: "sliders-horizontal", m: m, help: "More filters", pressed: count > 0, caret: true, anchor: "rb-taskKinds", text: "Filter") { open(.taskKinds) }
             RibbonButton(icon: "user", m: m, help: "My tasks", enabled: !tv.lockedMe, pressed: tv.lockedMe || tv.meOn, text: "Me") { tv.toggleMe() }
-            RibbonButton(icon: "funnel-x", m: m, help: "Clear filters", enabled: tv.dirty) { tv.resetView() }
+            RibbonButton(icon: "funnel-x", m: m, help: "Clear filters", enabled: shell.canResetTasks) { tv.resetView() }
         }
     }
 

@@ -124,6 +124,8 @@ final class Shell {
     let tv = TaskViewState()
     /// The workspace's saved task views (`SavedViews.swift`).
     let views = SavedViewsModel()
+    /// The task list on screen has something for Reset to put back (one condition for every Reset control).
+    var canResetTasks: Bool { tv.canReset(savedViewOpen: views.view(views.openedId) != nil) }
     /// Where a task filter menu opens from (a filter chip, "+ Filter", the ribbon's Filter); nil: the ribbon button.
     var taskMenuAnchor: String?
     /// The Tasks ribbon's "Move to page…" or "Make subtask of…" picker, for these tasks.
