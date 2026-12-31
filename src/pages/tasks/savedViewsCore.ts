@@ -86,6 +86,14 @@ export function chipsDiffer(saved: readonly string[] | undefined, chips: readonl
   return !!saved && (saved.length !== chips.length || saved.some((w) => !chips.includes(w)));
 }
 
+/**
+ * A saved view's workspaces on show are not the ones it remembers (or the ones it picked are all gone): the view shows
+ * as modified, and every Reset (by the title, in the ribbon, in the phone's menu) is offered.
+ */
+export function scopeChanged(saved: Pick<SavedView, 'workspaces' | 'scopeGone'> | undefined, chips: readonly string[]): boolean {
+  return !!saved && (!!saved.scopeGone || chipsDiffer(saved.workspaces, chips));
+}
+
 /** The saved workspace chips in a stored query's filters, if any. */
 export function workspacesOf(filters: unknown): string[] | undefined {
   const w = filters && typeof filters === 'object' ? (filters as { workspaces?: unknown }).workspaces : undefined;

@@ -30,7 +30,7 @@ import type { CalendarMode, Presentation, SavedTaskView, SavedTaskViewCreate, Sa
 
 const deviceKey = (wsId: string) => `noteapp.taskViews.${wsId}`;
 
-export { chipsDiffer, openedView, parseSavedViews, sameView, savedViewPath, setupOf, viewGroups, type SavedView } from './savedViewsCore.ts';
+export { chipsDiffer, openedView, parseSavedViews, sameView, savedViewPath, scopeChanged, setupOf, viewGroups, type SavedView } from './savedViewsCore.ts';
 
 /** A per-workspace view (older servers). Old servers keep `layout`, so a calendar view survives there too. */
 function fromServer(v: TaskView): SavedView {
