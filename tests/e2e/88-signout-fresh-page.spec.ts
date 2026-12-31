@@ -86,7 +86,7 @@ async function unsavedSignOut(page: Page, user: TestUser, how: keyof typeof ASKI
   // Cancel: still signed in, on the same page.
   await clickSignOut(page);
   const dialog = page.getByRole('dialog', { name: 'Some changes aren’t saved yet' });
-  await expect(dialog).toContainText('Sign out anyway? Those changes will be lost.');
+  await expect(dialog).toContainText('Sign out anyway? Those changes may be lost.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page).toHaveURL(/\/w\//);
   expect(await held(page)).toBe(true);

@@ -31,7 +31,8 @@ import { signUploadPath, type FileKey } from '../shared/fileLinks.ts';
 import { detectPlatform, platform } from './platform/index.ts';
 import { mobileServerUrl, REFRESH_TOKEN_KEY, serverBuild } from './platform/serverUrl.ts';
 import { mayTryMigration, type MigrateTries } from './lib/authMigration.ts';
-import { leavePage } from './lib/freshPage.ts';
+import { isLeaving, leavePage, startOverPending } from './lib/freshPage.ts';
+import { createSignOutPending, FRESH_LOGIN_KEY, type LogoutAnswer, type SessionName, type Settled } from './lib/signOutPending.ts';
 
 // The desktop shell injects its configured server before any script runs. Only
 // trusted inside Tauri and only as a string, so a DOM element with that id
@@ -148,18 +149,238 @@ export function takeEndSessionUrl(): string | null {
   return u;
 }
 
+// ───────────── A sign-out the server has not heard of yet (src/lib/signOutPending.ts) ─────────────
+// Only the server can end the cookie session. A sign-out that could not reach it is written down on the device and
+// finished before anything uses the cookie again: cookieUser() below is the one place a cookie session is adopted
+// (page load, reload, another tab, a socket's or a module's re-check all come through it), and it waits for that.
+// Until then the app stays signed out, its requests leave the cookie out (api()), and the sign-out is sent again
+// when the network returns and at growing intervals. It names the session it was meant for, so the server never ends
+// a newer one with it.
+/** How long the sign-out request may take. */
+const SIGN_OUT_TIMEOUT_MS = 10_000;
+/** After an attempt without a certain answer, the next one that isn't asked for waits this long (requests on the sign-in page). */
+const SIGN_OUT_RETRY_GAP_MS = 5_000;
+
+async function sendSignOut(ref: string | null): Promise<LogoutAnswer | null> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const csrf = csrfToken();
+  if (csrf) headers.set('X-CSRF-Token', csrf);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), SIGN_OUT_TIMEOUT_MS);
+  try {
+    const r = await fetch(apiUrl('/auth/oidc/logout'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(ref ? { for: ref } : {}),
+      signal: stop.signal,
+    });
+    // Only our server's own JSON counts as an answer (signOutPending.ts `certain`): not a page that something on the
+    // way put in its place.
+    const json: unknown = r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null;
+    const body = (json && typeof json === 'object' && !Array.isArray(json) ? json : {}) as Record<string, unknown>;
+    const url = body.endSessionUrl;
+    return {
+      status: r.status,
+      ok: body.ok === true,
+      error: typeof body.error === 'string',
+      code: typeof body.code === 'string' ? body.code : undefined,
+      session: typeof body.session === 'string' ? body.session : undefined,
+      endSessionUrl: typeof url === 'string' || url === null ? url : undefined,
+    };
+  } catch {
+    return null; // no network, or no answer in time
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long the question "which session is this?" may take when Sign out is pressed. */
+const SESSION_NAME_TIMEOUT_MS = 4_000;
+
+/** Which session the browser's cookie holds right now, from the server. Null: no certain answer. */
+async function sessionName(): Promise<SessionName | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), SESSION_NAME_TIMEOUT_MS);
+  try {
+    const r = await fetch(apiUrl('/me'), { credentials: 'same-origin', signal: stop.signal });
+    const json: unknown = r.headers.get('content-type')?.includes('json') ? await r.json().catch(() => null) : null;
+    const body = (json && typeof json === 'object' && !Array.isArray(json) ? json : null) as Record<string, unknown> | null;
+    if (!body) return null;
+    if (r.status === 401) return { signedIn: false, ref: null };
+    if (!r.ok || typeof body.id !== 'string') return null;
+    return { signedIn: true, ref: typeof body.sessionRef === 'string' && body.sessionRef ? body.sessionRef : null };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const signOutPending = createSignOutPending({
+  kv: platform.kv,
+  send: sendSignOut,
+  name: sessionName,
+  // Its own lock: finishing runs inside the refresh lock (refreshSession), and these locks don't nest.
+  lock: (fn) => platform.withLock('noteapp-sign-out', fn),
+  newId: () => newActionKey(),
+});
+
+/** A confirmed sign-out has not reached the server yet: nothing may use the cookie session. */
+export const signOutUnfinished = () => sameOriginApi() && !!signOutPending.pending();
+/** The pending sign-out (for the other tabs: src/store/session.ts) and the session this tab is on. */
+export const pendingSignOut = () => signOutPending.pending();
+export const webSessionRef = () => signOutPending.session();
+
+let onSignOutFinished: () => void = () => {};
+/** Called when a pending sign-out was finished and the core's own sign-out is due (takeEndSessionUrl). */
+export function setSignOutFinishedHandler(fn: () => void) {
+  onSignOutFinished = fn;
+}
+
+let finishing: Promise<Settled> | null = null;
+let lastUnfinishedAt = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryAttempt = 0;
+
+/** Try again later while this page stays open: ~5 s, 10 s, 20 s … up to 5 minutes apart. Never reloads the page. */
+function retrySignOutLater() {
+  if (typeof window === 'undefined' || retryTimer) return;
+  const ms = Math.min(300_000, 5_000 * 2 ** retryAttempt++);
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void finishSignOut();
+  }, ms);
+}
+
+/**
+ * Finish a pending sign-out. Resolves once the server has answered or could not. `asked`: the user pressed Sign in.
+ * `force`: don't skip because an attempt has just failed.
+ */
+function finishSignOut({ asked = false, force = asked }: { asked?: boolean; force?: boolean } = {}): Promise<Settled> {
+  if (!sameOriginApi() || !signOutPending.pending()) return Promise.resolve({ outcome: 'nothing', done: true, endSessionUrl: null });
+  // Offline, or tried a moment ago: no request (the 'online' listener and the timer come back to it).
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!force && (offline || Date.now() - lastUnfinishedAt < SIGN_OUT_RETRY_GAP_MS)) {
+    if (!offline) retrySignOutLater();
+    return Promise.resolve({ outcome: 'unfinished', done: false, endSessionUrl: null });
+  }
+  // One at a time; the user's own (Sign in) is not answered by an attempt that was already running unasked.
+  if (finishing && asked) return finishing.catch(() => null).then(() => finishSignOut({ asked, force }));
+  finishing ??= signOutPending
+    .settle({ asked })
+    .then((s) => {
+      if (s.done) {
+        retryAttempt = 0;
+        if (s.endSessionUrl) {
+          endSessionUrl = s.endSessionUrl;
+          setTimeout(() => onSignOutFinished(), 0);
+        }
+      } else {
+        lastUnfinishedAt = Date.now();
+        if (s.outcome === 'unfinished') retrySignOutLater();
+      }
+      return s;
+    })
+    .finally(() => {
+      finishing = null;
+    });
+  return finishing;
+}
+
+if (typeof window !== 'undefined')
+  window.addEventListener?.('online', () => {
+    // A page that is about to load afresh (src/lib/freshPage.ts) leaves it to the fresh page.
+    if (isLeaving() || startOverPending()) return;
+    retryAttempt = 0;
+    void finishSignOut({ force: true });
+  });
+
+/**
+ * Before a sign-in starts (the sign-in page's button, an invite's): finish a pending sign-out first.
+ * `goTo`: the core's own sign-out is due, go there instead (it comes back to /login). `fresh`: the sign-out could not
+ * be confirmed, so the sign-in asks the core for a fresh login (`fresh=1`) rather than be answered from a session
+ * that should be over. Signing in is never held back: after one bounded attempt it goes ahead.
+ */
+export async function beforeSignIn(): Promise<{ goTo: string | null; fresh: boolean }> {
+  if (!sameOriginApi()) return { goTo: null, fresh: false };
+  const s = await finishSignOut({ asked: true }).catch((): Settled => ({ outcome: 'unfinished', done: false, endSessionUrl: null }));
+  if (s.endSessionUrl) return { goTo: takeEndSessionUrl() ?? s.endSessionUrl, fresh: false };
+  return { goTo: null, fresh: signInFollows() };
+}
+
+/**
+ * A sign-in is about to start and nothing more is tried for a pending sign-out (it was tried a moment ago: by
+ * beforeSignIn, or by the sign-out this sign-in follows at once). Returns whether the sign-in should ask the core for
+ * a fresh login.
+ */
+export function signInFollows(): boolean {
+  if (!sameOriginApi()) return false;
+  const fresh = signOutPending.freshLoginOwed();
+  const entry = signOutPending.pending();
+  // Still pending for a session nobody can name: it can never be finished unasked, and it must not keep the new
+  // sign-in out. (One for a named session stays: the server tells it apart from the new session.)
+  if (entry && entry.ref === null) signOutPending.drop();
+  // For a named session it stays, marked: the new session is told apart by its name (cookieUser).
+  else if (entry) signOutPending.markSignIn();
+  return fresh;
+}
+
+/**
+ * Before a sign-in with a password (a token session, not the cookie): a pending sign-out of the cookie session is
+ * tried once more, as the sign-in page's other button does. The core's own sign-out is not gone to from here; if it
+ * was due, the next sign-in through the core asks for a fresh login instead.
+ */
+export async function beforePasswordSignIn(): Promise<void> {
+  if (!sameOriginApi() || !signOutPending.pending()) return;
+  const { goTo } = await beforeSignIn().catch(() => ({ goTo: null }));
+  if (goTo) platform.kv.set(FRESH_LOGIN_KEY, '1');
+}
+
 /** The signed-in user of a cookie session, or null. Only tried on the API's own origin and without a stored refresh token. */
 async function cookieUser(): Promise<AuthSession | null> {
   if (!sameOriginApi()) return null;
-  const res = await fetch(apiUrl('/me'), { credentials: 'same-origin' });
-  if (res.status === 401 || res.status === 404) {
+  // A sign-out is pending: finish it first. Until the server has answered, or when it ended the session just now,
+  // this browser is signed out and the session is not even asked for.
+  const out = await finishSignOut();
+  // Still pending, but a sign-in was started meanwhile (beforeSignIn: the server kept refusing the sign-out, and
+  // signing in must stay possible). The session is asked for its name only: another name than the one the sign-out
+  // was meant for is the new sign-in and is used; the same name, no name or no answer is not.
+  const kept = out.done ? null : signOutPending.pending();
+  const notNamed = kept?.signIn && kept.ref ? kept.ref : null;
+  if (out.outcome !== 'nothing' && out.outcome !== 'other' && !notNamed) {
     cookieSession = false;
     return null;
   }
-  if (!res.ok) throw new ApiError(res.status, `Session check failed (${res.status})`);
+  const res = await fetch(apiUrl('/me'), { credentials: 'same-origin' }).catch((e: unknown) => {
+    if (notNamed) return null;
+    throw e;
+  });
+  if (!res || res.status === 401 || res.status === 404) {
+    cookieSession = false;
+    if (res) signOutPending.rememberSession(null, false);
+    return null;
+  }
+  if (!res.ok) {
+    if (notNamed) return null;
+    throw new ApiError(res.status, `Session check failed (${res.status})`);
+  }
+  const { sessionRef, ...user } = (await res.json()) as AuthSession['user'] & { sessionRef?: unknown };
+  if (notNamed) {
+    if (typeof sessionRef !== 'string' || !sessionRef || sessionRef === notNamed) {
+      cookieSession = false;
+      return null;
+    }
+    signOutPending.drop(); // a newer session: the sign-out is not for it
+  } else if (signOutPending.pending()) {
+    // Another tab signed out while this answer was on its way: it is not used.
+    cookieSession = false;
+    return null;
+  }
   cookieSession = true;
   access = null;
-  const user = (await res.json()) as AuthSession['user'];
+  signOutPending.rememberSession(typeof sessionRef === 'string' && sessionRef ? sessionRef : null, true);
   return { user, accessToken: '', refreshToken: '', expiresIn: 300 } as AuthSession;
 }
 
@@ -252,20 +473,22 @@ function withCsrf(headers: Headers, method: string): Headers {
 
 /** Forget the session locally and revoke it on the server (best effort). */
 export async function endSession() {
-  if (cookieSession) {
-    const send = () =>
-      fetch(apiUrl('/auth/oidc/logout'), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: withCsrf(new Headers({ 'Content-Type': 'application/json' }), 'POST'),
-        body: '{}',
-      }).catch(() => null);
-    let r = await send();
-    if (r?.status === 403 && ((await r.clone().json().catch(() => null)) as { code?: string } | null)?.code === CSRF_TOKEN_CODE) r = await send();
-    cookieSession = false;
-    endSessionUrl = r?.ok ? (((await r.json().catch(() => null)) as { endSessionUrl?: string } | null)?.endSessionUrl ?? null) : null;
-  }
   const refreshToken = await tokenStore.get();
+  // A cookie session, or a page that never got to ask (it started offline on the web without a stored token: only a
+  // cookie session can be behind it). The sign-out is written down first and stays until the server has answered
+  // (src/lib/signOutPending.ts): a request that fails here is finished later, before the cookie is used again.
+  if (sameOriginApi() && (cookieSession || (!refreshToken && detectPlatform() === 'web'))) {
+    cookieSession = false;
+    // Whatever asks for the session meanwhile (a request answered 401) waits for this attempt and sends no second one.
+    const first = signOutPending.begin().then((s) => {
+      if (!s.done) lastUnfinishedAt = Date.now();
+      return s;
+    });
+    const mine = (finishing = first.finally(() => {
+      if (finishing === mine) finishing = null;
+    }));
+    endSessionUrl = (await first).endSessionUrl;
+  }
   access = null;
   fileKey = null;
   lockedFileKey = null;
@@ -478,7 +701,8 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   if (write) writesInFlight++;
   let res: Response;
   try {
-    res = await fetchWithRetry(apiUrl(path), { ...init, headers, body });
+    // A sign-out is pending: the cookie of the session that should be over is not sent with anything.
+    res = await fetchWithRetry(apiUrl(path), { ...init, headers, body, ...(signOutUnfinished() ? { credentials: 'omit' as const } : {}) });
   } finally {
     if (write) writesInFlight--;
   }

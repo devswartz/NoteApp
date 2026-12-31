@@ -156,6 +156,24 @@ export function sessionFromCookieHeader(header: string | undefined): Promise<Bff
 }
 
 /**
+ * A name for one web session that the browser may keep: it says which session a sign-out was meant for
+ * (POST /api/auth/oidc/logout `for`), so a sign-out that arrives late can never end a newer one. Stable for the
+ * session's whole life (unlike the CSRF token, which can be reissued) and no secret: it opens nothing, and neither the
+ * session id nor the cookie can be worked out from it.
+ */
+export const sessionRef = (sessionId: string): string => sha(`nv-session-ref:${sessionId}`).slice(0, 32);
+
+/** The session behind a cookie value that is over already (revoked or past its end), or null. */
+export async function endedSessionByCookie(value: string | undefined | null): Promise<BffSession | null> {
+  if (!value || value.length > 200) return null;
+  const r = await withSystemScope('sign-out', (db) => repo.bffSessionByHash(db, sha(value)));
+  return r && (r.revoked_at || r.expires_at <= now()) ? r : null;
+}
+
+/** The ID token of a session, for the core's own sign-out (RP-initiated logout). */
+export const idTokenOf = (s: BffSession): string | null => openSecret(SEAL_ID, s.id_token_enc);
+
+/**
  * Cookie-authenticated requests that change something must come from our own origin (CSRF). The cookie is
  * SameSite=Lax as well; this covers same-site subdomains and old browsers.
  */

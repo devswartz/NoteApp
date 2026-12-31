@@ -179,7 +179,7 @@ test('new version, an upload running with Files left: Reload asks; Cancel change
 
   await expect(page.getByText('A new version is available')).toBeVisible();
   await reloadOffer(page).click();
-  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Reload anyway? It will be lost.');
+  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Reload anyway? It may be lost.');
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await page.waitForTimeout(4_500); // longer than the take-over limit and the close-down limit
   expect([await marked(page), await aborted(page), await sentToWorker(page), asked]).toEqual([true, 0, '', []]);
@@ -266,7 +266,7 @@ test('workspace switch inside the app with an upload running: no page load, no q
   await views(page, 'Notes').click();
   await expect(page.locator('.suite-module')).toHaveCount(0);
   await clickSignOut(page);
-  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Sign out anyway? It will be lost.');
+  await expect(question(page)).toContainText('Something you changed or uploaded hasn’t finished saving. Sign out anyway? It may be lost.');
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   expect([await marked(page), await aborted(page)]).toEqual([true, 0]);
   await clickSignOut(page);
