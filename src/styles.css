@@ -522,6 +522,8 @@ textarea.feedback-text:where(:not(.suite-module, .suite-module *)) { height: aut
   user-select: none;
 }
 .avatar-empty { border: 1.5px dashed var(--border-strong); }
+/* Assigned, but to someone whose name this viewer is not given. */
+.avatar-unnamed { background: var(--bg-active); color: var(--text-muted); border: 1px solid var(--border-strong); }
 .avatar-btn { border-radius: 50%; display: inline-flex; }
 .avatar-btn-empty { opacity: 0; }
 .avatar-btn:hover .avatar-empty { border-color: var(--accent); }
