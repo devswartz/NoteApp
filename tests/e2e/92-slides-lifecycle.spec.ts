@@ -589,9 +589,9 @@ test('unsaved notes, the whole browser offline when the second tab signs out: th
   await context.setOffline(false);
   bff.deaf = false;
   await expect.poll(() => marked(page).catch(() => true)).toBe(false);
-  // Whatever the second tab's sign-out managed offline, the first person signs in (again) and opens the deck.
+  // The sign-out made offline holds: the first person signs in again and opens the deck.
   await page.goto('/login');
-  if (await page.getByLabel('Email').isVisible({ timeout: 5_000 }).catch(() => false)) await signInHere(page, ada);
+  await signInHere(page, ada);
   await page.goto(`/w/${ada.wsId}/slides`);
   await slides(page).getByText('Quarter review').first().click();
   await expect(slides(page).getByText('All changes saved')).toBeVisible();
