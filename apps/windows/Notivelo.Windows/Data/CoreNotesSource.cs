@@ -80,7 +80,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             if (_workspaces.Length == 0)
             {
                 var cached = await Task.Run(() => _session.Core.CachedWorkspaces());
-                if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; await LoadAllStored(true); PickWorkspace(); }
+                if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; await LoadAllStored(true); PickWorkspace(); PrimeTaskPeople(); }
             }
             try { ShowLooks(await Task.Run(() => _session.Core.CachedWorkspaceLooks())); } catch (Exception) { }   // the stored icons and colours, also offline
             if (_session.Unconfirmed || _disposed) { Raise(); return; }
@@ -90,6 +90,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             Loading = false;
             await LoadAllStored(true);
             PickWorkspace();
+            PrimeTaskPeople();
             Raise();
             _ = ShowRemovedWorkspacesAsync();   // workspaces the fresh list no longer has: "You no longer have access to …"
             _ = SyncNow(false);   // every workspace at once (unified workspaces)
@@ -998,12 +999,15 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var full = _details.GetValueOrDefault(t.Id);
         var teamId = full?.TeamId;
         var team = teamId is null ? null : (_teams.FirstOrDefault(x => x.Id == teamId) ?? _teamsAll.GetValueOrDefault(teamId))?.Name;
-        var who = t.AssigneeId is null ? null : t.AssigneeId == _user.Id ? Workspace.UserInitials : _members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } mm ? Initials(mm.Name, mm.Email) : null;
+        var mine = t.AssigneeId == _user.Id;
+        var name = NameOnTask(t, t.AssigneeId);
+        var state = TaskPeopleRules.State(t.AssigneeId, mine ? Workspace.UserInitials : name);
+        var who = state != AssigneeState.Named ? null : mine ? Workspace.UserInitials : Initials(name!, "");
         return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, full?.Recurrence is not null, string.IsNullOrEmpty(page) ? null : page, team,
             who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
             UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
             t.ParentId, t.ParentId is { } pid ? TitleOf(pid) : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
-            t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime, t.TagIds.ToList());
+            t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime, t.TagIds.ToList(), state == AssigneeState.SomeoneElse);
     }
 
     /// <summary>The row's bell (the web's TaskIndicators): a reminder still to come, from the task's reminders when they are loaded, else its reminder time.</summary>
@@ -1314,11 +1318,11 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var subs = _tasks.Where(x => x.ParentId == id).Select(x => new SubtaskInfo(x.Id, x.Title, x.Done, x.Priority)).ToList();
         var parent = t.ParentId is null ? null : _tasks.FirstOrDefault(x => x.Id == t.ParentId)?.Title;
         var role = Workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role;
-        return new TaskDetailItem(t.Id, t.Title, t.Description, t.Done, t.Priority, t.DueDate, label, tone, t.AssigneeId, NameOf(t.AssigneeId),
+        return new TaskDetailItem(t.Id, t.Title, t.Description, t.Done, t.Priority, t.DueDate, label, tone, t.AssigneeId, NameOnTask(t, t.AssigneeId),
             t.PageId, t.PageId is null ? null : (string.IsNullOrEmpty(page) ? "Untitled" : page), "Created by " + (NameOf(full?.CreatedBy ?? _user.Id) ?? "a former member") + " Â· " + Ago(t.CreatedAt),
             t.DueTime, full?.TeamId, t.TagIds, full?.Recurrence, full?.Recurrence is { } rule ? TaskLogic.Describe(rule, t.DueDate) : null,
             t.ParentId, t.ParentId is null ? null : (string.IsNullOrEmpty(parent) ? "a task" : parent), subs,
-            full?.AssignedBy is { } by && by != t.AssigneeId ? NameOf(by) ?? "a former member" : null, role != "viewer");
+            full?.AssignedBy is { } by && by != t.AssigneeId ? NameOnTask(t, by) ?? TaskPeopleRules.FormerMember : null, role != "viewer");
     }
 
     public async void UpdateTask(string id, TaskPatch p)

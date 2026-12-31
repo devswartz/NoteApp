@@ -12,7 +12,7 @@ internal sealed partial class CoreNotesSource
         var t = _tasks.FirstOrDefault(x => x.Id == id);
         if (t is null || t.Locked) return null;
         var due = t.DueDate is { } d ? PrintFormat.Due(d, t.DueTime, Today()) : null;
-        var who = t.AssigneeId is null ? null : t.AssigneeId == _user.Id ? _user.Name : _members.FirstOrDefault(m => m.Id == t.AssigneeId)?.Name;
+        var who = NameOnTask(t, t.AssigneeId);
         return new PTask(t.Title, t.Done, PrintFormat.TaskMeta(due, who, t.Priority));
     }
 

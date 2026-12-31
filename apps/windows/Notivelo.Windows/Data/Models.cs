@@ -48,7 +48,12 @@ public sealed record TaskItem(
     string Id, string Title, bool Done, int Priority, string? DueLabel, DueTone Tone, bool Recurring,
     string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, string? WorkspaceName = null,
     string? ParentId = null, string? ParentTitle = null, bool Dated = false, string? PageId = null, bool Editable = true, string? BoxId = null,
-    bool HasDescription = false, bool HasReminder = false, string? DueTime = null, IReadOnlyList<string>? TagIds = null);
+    bool HasDescription = false, bool HasReminder = false, string? DueTime = null, IReadOnlyList<string>? TagIds = null,
+    bool AssigneeUnnamed = false)
+{
+    /// <summary>Someone has the task: named (<see cref="Assignee"/>, their initials) or not (<see cref="AssigneeUnnamed"/>).</summary>
+    public bool Assigned => Assignee is not null || AssigneeUnnamed;
+}
 
 /// <summary>A titled block of task rows. <see cref="Key"/>: the group's key (Upcoming's day, yyyy-MM-dd, for its day strip); <see cref="Workspace"/>: the workspace
 /// heading the group sits under (My Tasks' groups by workspace and page);

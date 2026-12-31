@@ -216,9 +216,9 @@ internal sealed class PageTasksPanel : ThemedControl
         Grid.SetColumn(body, 1);
         row.Children.Add(body);
 
-        if (t.Assignee is not null)
+        if (t.Assigned)
         {
-            var av = Ui.Avatar(t.Assignee, 20);
+            var av = t.Assignee is { } who ? Ui.Avatar(who, 20) : Ui.UnnamedAvatar(20, B("BgActive"), B("BorderStrong"), B("TextMuted"));
             av.VerticalAlignment = VerticalAlignment.Top; av.Margin = new Thickness(0, 2, 0, 0);
             Grid.SetColumn(av, 2);
             row.Children.Add(av);
