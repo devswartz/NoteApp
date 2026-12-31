@@ -257,6 +257,22 @@ fn invite_links_and_shares() {
     let sp = c.shared_pages().unwrap();
     assert_eq!(s.last().1, "/shared-pages");
     assert_eq!((sp[0].workspace_id.as_str(), sp[0].member), ("w2", false));
+
+    s.reply(
+        200,
+        json!([{ "id": "u1", "name": "Ann Lee", "color": "#123456", "member": true, "canEdit": true },
+               { "id": "u7", "name": "Guest Gil", "color": "#0ea5e9", "member": false, "canEdit": false }]),
+    );
+    let people = c.page_people("p 9").unwrap();
+    assert_eq!(s.last().1, "/pages/p%209/people");
+    assert_eq!(
+        (
+            people[1].name.as_str(),
+            people[1].member,
+            people[0].can_edit
+        ),
+        ("Guest Gil", false, true)
+    );
 }
 
 #[test]

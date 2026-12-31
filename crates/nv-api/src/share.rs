@@ -256,4 +256,15 @@ impl Client {
     pub fn shared_pages(&self) -> Result<Vec<SharedPage>, ApiError> {
         self.call("GET", "/shared-pages", None)
     }
+
+    /// Everyone who can open a page (GET /pages/:id/people): the workspace's members who can see
+    /// it and the people it is shared with, by name and colour only. For anyone who can open the
+    /// page, a share holder from outside the workspace included; 404 for anyone else.
+    pub fn page_people(&self, page_id: &str) -> Result<Vec<PagePerson>, ApiError> {
+        self.call(
+            "GET",
+            &format!("/pages/{}/people", encode_component(page_id)),
+            None,
+        )
+    }
 }
