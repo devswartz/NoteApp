@@ -2,21 +2,24 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.130
+
+A web and server release; the desktop and App Store apps are unchanged.
 
 ### Added
-- Pages: when several pages are selected in the page list, the page menu's Delete moves all of them to the Trash at once ("Delete 3 pages"). One Undo brings them all back. As with one page, it asks first only when the pages have open tasks. If any of the pages can't be deleted, none is, and the message says how many (#696).
+- Pages: when several pages are selected, Delete in the page menu moves all of them to the Trash at once, and one Undo brings them back. If any of them can't be deleted, none is (#696).
 
 ### Changed
-- Pages: a selection of pages belongs to the list on screen. Showing another section clears it, so "Delete" and "Move to…" only act on the highlighted pages (#696).
+- Pages: a selection of pages is cleared when another section is shown, so Delete and Move only act on the highlighted pages (#696).
+- Questions about unsaved changes at sign-out and before a reload now say the changes "may be lost" (#695).
+- Support page: how to delete your account now describes the emailed cancel link and the 30-day wait (#691).
 
 ### Fixed
-- Tasks: a task on a page shared with people outside the workspace shows who it is assigned to, on the page and in the task's details, also when that is someone other than you. When you can't be told the name (a member who can't open the page, or someone who has left the workspace), it shows "Assigned to someone else" instead of looking unassigned (#694).
-- Web: signing out while the network is down now stays signed out. The sign-out is remembered on the device and finished at the server when the network returns, before the page uses the session again; until then the login screen stays. Other open tabs go to the login screen at once. A sign-out that arrives late never ends a session that was started after it. If the server keeps answering with errors, the login screen stays without reloading again and again, and signing in again asks for a fresh login. Sign out ends the session the browser holds at that moment, also when another tab signed in again meanwhile, and only the server's own answer counts as finished (#695).
-- The questions about unsaved changes at sign-out and before a reload now say the changes "may be lost".
-- Slides: a presentation with unsaved changes opens again offline after you have been to another section, as long as the tab stays open. If someone else signs in to the same browser meanwhile, Slides does not save your changes under their name; it waits until you are signed in again (#698).
-- Tasks: a view shared with a workspace stays in every member's list of views when that workspace is unticked on the Tasks page. Opening it shows the view's workspace; leaving it puts your ticks back (#692).
-- Tasks: reloading inside a saved view and then leaving it no longer loses your workspace ticks. A view's workspaces are no longer remembered as your own choice (#699).
+- Web: signing out without a network now stays signed out, and is finished at the server when the network returns. It never ends a sign-in you made afterwards (#695).
+- Tasks: everyone who can see a task now sees that it is assigned, also on a page shared outside the workspace. When the name can't be shown to you, it says "Assigned to someone else" (#694).
+- Tasks: views shared with a workspace stay in the list when that workspace is unticked, and reloading inside a saved view no longer changes your workspace ticks (#692, #699).
+- Slides: a presentation with unsaved changes opens again offline after you have been elsewhere in the app, as long as the tab stays open. Your changes are never saved under someone else's sign-in (#698).
+- Account deletion through the account service: if its records and ours disagree about whether a workspace is personal, the workspace is kept and the deletion is not reported as complete (#693).
 
 ## v1.5.129
 

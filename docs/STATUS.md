@@ -18,6 +18,22 @@
 > creator is now "Deleted user"), leave the entry kept: `not_theirs` would report the deletion as erased while that
 > person's pages are still stored. The kept list does not show the creator yet.
 
+> **2026-12-31, rollback v1.5.130 to v1.5.129** (from reading v1.5.129's code against main; not run). No migration, so no
+> database step, and no setting has to be changed first: set `NOTEAPP_TAG=v1.5.129`, pull and restart. v1.5.130 writes no
+> new kind of data: kept-workspace entries, deletion tasks and trashed pages have the same form, and v1.5.129 reads them
+> the same way (an entry already written stays kept). No setting is added or changed by v1.5.130. What comes back with
+> v1.5.129:
+> - An account deletion **handled while rolled back**, for a workspace that is personal here but a team at the account
+>   service, keeps the workspace but is confirmed as erased with nothing retained, and the confirmation can't be taken
+>   back (#693). Nothing extra is deleted. To avoid any such confirmation set `CORE_ACCOUNT_ERASURE=off` for the time of
+>   the rollback; all account deletions then wait, and may pass their erase-by time.
+> - A sign-out made without a network and not yet finished is forgotten by the v1.5.129 web app: that browser is signed
+>   in again while its session lasts. After rolling forward such a browser may ask for one more sign-in.
+> - Tabs still running v1.5.130 get an error if they delete several pages at once (nothing is deleted); a reload fixes it.
+> - Slides returns to 0.1.12; the support page to its old account-deletion answer.
+>
+> The v1.5.129 to v1.5.128 note below still applies when going back further.
+
 ## ▶ CURRENT STATE (2026-11-06 13:25 UTC) — read this first
 - **Product name:** Notivelo (`APP_NAME`); internal ids (image, DB file, storage keys) stay `noteapp`.
 - **Prod:** app.notiveloapp.com runs `v0.1.2` (tag at 3d44a4b) with `SIGNUP_MODE=open`. **Staging** follows `main`.
