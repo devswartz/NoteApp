@@ -141,7 +141,10 @@ class AppViewModel(
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
             _state.map { it.pageId }.distinctUntilChanged().collect { id ->
-                if (id != null) visited(id)
+                if (id != null) {
+                    visited(id)
+                    askTaskPeople()
+                }
                 openPageHandle(id)
             }
         }
@@ -176,14 +179,24 @@ class AppViewModel(
 
     private suspend fun <T> blocking(block: () -> T): T = withContext(io) { block() }
 
+    /**
+     * Ask again for the assignees still unnamed: an earlier ask may have got no answer (offline), and the wanted set alone does not
+     * change then. Called when a page opens and after a sync that reached the server; the core asks it only for lists not fresh.
+     */
+    private fun askTaskPeople() = loadTaskPeople(_state.value.peopleWanted())
+
     /** What this device holds first (no network), then the server for those still unnamed. */
     private fun loadTaskPeople(wanted: Map<PeopleKey, Set<String>>) {
+        // An answer that arrives after sign-out (or for the next account) is dropped.
+        val asker = _state.value.user?.id
+        fun keep(key: PeopleKey, people: List<com.notivelo.core.TaskPerson>) =
+            _state.update { if (it.user?.id == asker) it.withNamed(key, people) else it }
         for ((key, ids) in wanted) {
             viewModelScope.launch {
                 val held = try { blocking { backend.cachedTaskPeople(key.workspaceId, key.pageId, ids.toList()) } } catch (e: Exception) { emptyList() }
-                _state.update { it.withNamed(key, held) }
+                keep(key, held)
                 val named = try { blocking { backend.taskPeople(key.workspaceId, key.pageId, ids.toList()) } } catch (e: Exception) { emptyList() }
-                _state.update { it.withNamed(key, named) }
+                keep(key, named)
             }
         }
     }
@@ -1903,6 +1916,7 @@ class AppViewModel(
             null
         }
         if (r != null) applySync(r)
+        if (r != null && !r.result.offline) askTaskPeople()
         takeRemovedWorkspaces()
         val pending = try { blocking { backend.pendingChanges() } } catch (e: Exception) { r?.result?.waiting ?: 0 }
         _state.update { it.copy(syncOffline = r?.result?.offline ?: it.syncOffline, waiting = pending) }
