@@ -109,6 +109,8 @@
   "taskRow.openDetails": "Open task details",
   "taskRow.openNamed": "Open “{title}”",
   "notebooks.manageWorkspaces": "Manage workspaces…",
+  "tasks.assignedToSomeoneElse": "Assigned to someone else",
+  "tasks.someoneElse": "Someone else",
   "tasks.moveUp": "Move up",
   "tasks.moveDown": "Move down",
   "tasks.reorderGrip": "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)",
