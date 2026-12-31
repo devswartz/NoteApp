@@ -13,7 +13,7 @@
 // Nothing in the current UI reads this yet; it is the foundation the phase 3 chunks build on.
 import { create } from 'zustand';
 import { unifiedApi } from '../api.ts';
-import { cached } from './cache.ts';
+import { cached, cachedFrom } from './cache.ts';
 import { st as appState } from './state.ts';
 import { platform } from '../platform/index.ts';
 import { sortWorkspaces, syncWorkspaceOrder, useWorkspaceOrder } from './workspaceOrder.ts';
@@ -126,17 +126,39 @@ export function resetUnified(prefs = false) {
 /** Load GET /tree (cached for offline). No-op on servers without 'unified'. */
 export async function loadUnifiedTree(): Promise<UnifiedTree | null> {
   if (!(await detectUnified())) return null;
-  const tree = await cached<UnifiedTree>('utree', '/tree');
+  const userId = appState().user?.id;
+  const { data: tree, fresh } = await cachedFrom<UnifiedTree>('utree', '/tree');
   set({ tree, treeLoaded: true });
   // A server that keeps the user's workspace order sends it; it wins over this device's (workspaceOrder.ts).
   void detectAccessRequests().then(() => syncWorkspaceOrder(tree.workspaceOrder));
-  // Drop filter entries for workspaces the user left.
-  const ids = new Set(tree.workspaces.map((w) => w.id));
-  const f = ust().taskWorkspaceFilter;
-  if (f.some((id) => !ids.has(id))) setTaskWorkspaceFilter(f.filter((id) => ids.has(id)));
-  const own = ust().ownTaskWorkspaceFilter;
-  if (own) set({ ownTaskWorkspaceFilter: own.filter((id) => ids.has(id)) });
+  dropLeftWorkspaces(tree, fresh, userId);
   return tree;
+}
+
+/**
+ * Drop filter entries for workspaces the user left. Only the server's own answer for the person still signed in
+ * decides that: a kept copy read without a connection, an answer without workspaces, or one that arrives after
+ * someone else signed in changes nothing (a load that failed never gets here).
+ */
+function dropLeftWorkspaces(tree: UnifiedTree, fresh: boolean, userId: string | undefined) {
+  if (!fresh || !userId || appState().user?.id !== userId) return;
+  if (!Array.isArray(tree.workspaces) || !tree.workspaces.length) return;
+  const ids = new Set(tree.workspaces.map((w) => w.id));
+  const known = (id: string) => ids.has(id);
+  const own = ust().ownTaskWorkspaceFilter;
+  if (own === null) {
+    const f = ust().taskWorkspaceFilter;
+    if (!f.every(known)) setTaskWorkspaceFilter(f.filter(known));
+    return;
+  }
+  // A saved view's workspaces are on show: the person's own ticks are cleaned where they are kept, in memory and in
+  // storage. Storage is only rewritten while it still holds these very ticks, so a choice made meanwhile in another
+  // tab, or by another person who signed in there, is never overwritten.
+  if (own.every(known)) return;
+  const cleaned = own.filter(known);
+  const stored = readFilter();
+  if (stored.length === own.length && stored.every((id) => own.includes(id))) platform.kv.set(TASK_WS_FILTER_KEY, JSON.stringify(cleaned));
+  set({ ownTaskWorkspaceFilter: cleaned });
 }
 
 export interface WorkspaceGroup {
