@@ -63,7 +63,12 @@ case "${1:-}" in
     # The log helps only when the job did not pass.
     if [ "${2:-success}" != success ]; then logs 40; fi
     remove
-    echo "Removed container $NAME and its data volume."
+    # Said only when it is true: the name no longer exists on the daemon.
+    if docker container inspect "$NAME" >/dev/null 2>&1; then
+      echo "::warning title=Postgres container left behind::Could not remove $NAME; the runner cleanup's sweep removes it after 3 h."
+    else
+      echo "Container $NAME and its data volume are gone."
+    fi
     ;;
   *) echo "usage: NV_PG_NAME=<name> $0 start | stop [job status]" >&2; exit 2 ;;
 esac
