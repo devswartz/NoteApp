@@ -254,7 +254,7 @@ internal sealed class TaskSheet
             foreach (var b in new Control[] { _assignee, _team, _tags, _dueBtn, _priority, _repeat, _time, _clearTime }) b.IsEnabled = d.Editable;
 
             var state = TaskPeopleRules.State(d.AssigneeId, d.AssigneeName);
-            var assignee = TaskPeopleRules.PanelLabel(d.AssigneeId, d.AssigneeName);
+            var assignee = state == AssigneeState.SomeoneElse ? L10n.TaskRowSomeoneElse : d.AssigneeName ?? "Unassigned";
             FrameworkElement face = state switch
             {
                 AssigneeState.Named => Ui.Avatar(Initials(d.AssigneeName!), 18),

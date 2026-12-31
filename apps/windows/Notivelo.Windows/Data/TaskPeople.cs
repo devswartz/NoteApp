@@ -11,25 +11,15 @@ public enum AssigneeState { Unassigned, Named, SomeoneElse }
 /// <summary>One person to name on a task: of the task's OWN workspace, on its page (null: on none).</summary>
 public readonly record struct PersonAsk(string Workspace, string? Page, string User);
 
-/// <summary>The words and rules for a task's people; the lookup itself is the core's (<c>task_people</c>: the task's workspace members,
+/// <summary>The rules for a task's people; the lookup itself is the core's (<c>task_people</c>: the task's workspace members,
 /// then the page's people).</summary>
 public static class TaskPeopleRules
 {
-    public const string SomeoneElse = "Someone else";
-    public const string AssignedToSomeoneElse = "Assigned to someone else";
     public const string FormerMember = "a former member";
 
     /// <summary>An assigned task whose person has no name here is someone else's, never unassigned.</summary>
     public static AssigneeState State(string? assigneeId, string? name) =>
         string.IsNullOrEmpty(assigneeId) ? AssigneeState.Unassigned : string.IsNullOrEmpty(name) ? AssigneeState.SomeoneElse : AssigneeState.Named;
-
-    /// <summary>The task panel's assignee.</summary>
-    public static string PanelLabel(string? assigneeId, string? name) => State(assigneeId, name) switch
-    {
-        AssigneeState.Named => name!,
-        AssigneeState.SomeoneElse => SomeoneElse,
-        _ => "Unassigned",
-    };
 }
 
 /// <summary>

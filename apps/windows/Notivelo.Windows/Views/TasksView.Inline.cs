@@ -153,7 +153,7 @@ internal sealed partial class TasksView
             : t.AssigneeUnnamed ? Ui.UnnamedAvatar(20, B("BgActive"), B("BorderStrong"), B("TextMuted"))
             : new Ellipse { Width = 20, Height = 20, Stroke = B("BorderStrong"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 2, 2 } };
         if (!edit) { face.VerticalAlignment = VerticalAlignment.Top; face.Margin = new Thickness(0, 2, 0, 0); return face; }
-        var chip = Chip(hover, face, "task-assignee-" + t.Id, !t.Assigned ? L10n.TaskRowAssign : t.Assignee is null ? TaskPeopleRules.AssignedToSomeoneElse : "Assigned: " + t.Assignee, b =>
+        var chip = Chip(hover, face, "task-assignee-" + t.Id, !t.Assigned ? L10n.TaskRowAssign : t.Assignee is null ? L10n.TaskRowAssignedSomeoneElse : "Assigned: " + t.Assignee, b =>
         {
             if (Host is null) return;
             var d = _source.GetTaskDetail(t.Id);

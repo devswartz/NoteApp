@@ -82,8 +82,8 @@ internal static class Ui
             Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = fill, BorderBrush = line, BorderThickness = new Thickness(1),
             Child = new Icon("user-round", size * 0.6, ink) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, Data.TaskPeopleRules.AssignedToSomeoneElse);
-        ToolTipService.SetToolTip(b, Data.TaskPeopleRules.AssignedToSomeoneElse);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, Notivelo.Windows.Text.L10n.TaskRowAssignedSomeoneElse);
+        ToolTipService.SetToolTip(b, Notivelo.Windows.Text.L10n.TaskRowAssignedSomeoneElse);
         return b;
     }
 

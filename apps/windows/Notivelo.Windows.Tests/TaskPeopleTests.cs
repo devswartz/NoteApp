@@ -17,7 +17,6 @@ public class TaskPeopleTests
         var name = Book(null, Bo).Find("w1", "p1", "u2")?.Name;
         Assert.Equal("Bo Ray", name);
         Assert.Equal(AssigneeState.Named, TaskPeopleRules.State("u2", name));
-        Assert.Equal("Bo Ray", TaskPeopleRules.PanelLabel("u2", name));
     }
 
     [Fact]
@@ -27,7 +26,6 @@ public class TaskPeopleTests
         var name = Book(null, Bo).Find("w2", null, "u2")?.Name;
         Assert.Null(name);
         Assert.Equal(AssigneeState.SomeoneElse, TaskPeopleRules.State("u2", name));
-        Assert.Equal("Someone else", TaskPeopleRules.PanelLabel("u2", name));
         var item = new TaskItem("t", "T", false, 0, null, DueTone.None, false, null, null, null, Array.Empty<string>(), 0, 0, AssigneeUnnamed: true);
         Assert.True(item.Assigned);
     }
@@ -36,7 +34,6 @@ public class TaskPeopleTests
     public void NobodyIsUnassigned()
     {
         Assert.Equal(AssigneeState.Unassigned, TaskPeopleRules.State(null, null));
-        Assert.Equal("Unassigned", TaskPeopleRules.PanelLabel(null, null));
         var item = new TaskItem("t", "T", false, 0, null, DueTone.None, false, null, null, null, Array.Empty<string>(), 0, 0);
         Assert.False(item.Assigned);
     }

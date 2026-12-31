@@ -768,7 +768,7 @@ internal sealed partial class BoxTextView : UserControl
                 a => Notivelo.Windows.Views.TaskPickers.DueMenu(overlay!, a, _source.GetTaskDetail(taskId)?.DueDate, day => _source.UpdateTask(taskId, day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day)))));
         if (t.Assigned)
             meta.Children.Add(Act(t.Assignee is { } who ? Ui.Avatar(who, 20) : Ui.UnnamedAvatar(20, B("BgActive"), B("BorderStrong"), B("TextMuted")), "task-line-assignee-",
-                t.Assignee is { } named ? L10n.TaskRowAssignedNamed(named) : TaskPeopleRules.AssignedToSomeoneElse, a =>
+                t.Assignee is { } named ? L10n.TaskRowAssignedNamed(named) : L10n.TaskRowAssignedSomeoneElse, a =>
             {
                 var d = _source.GetTaskDetail(taskId);
                 Notivelo.Windows.Views.TaskPickers.AssigneeMenu(overlay!, _source, a, d?.AssigneeId, w => _source.UpdateTask(taskId, w is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: w)), d?.TeamId, endAlign: true);
