@@ -74,7 +74,7 @@ struct UnnamedAvatar: View {
         Circle()
             .fill(palette.bgActive.color)
             .overlay(Circle().strokeBorder(palette.borderStrong.color, lineWidth: 1))
-            .overlay(Icon(name: "user-round", size: size * 0.6, color: palette.textMuted.color))
+            .overlay(Icon("user-round", size * 0.6, palette.textMuted.color))
             .frame(width: size, height: size)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L10n.taskRowAssignedSomeoneElse)
