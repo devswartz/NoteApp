@@ -82,4 +82,34 @@ final class TaskScopeRulesTests: XCTestCase {
         XCTAssertEqual(n.tag, 1)
         XCTAssertEqual(n.other, 1)
     }
+
+    // MARK: Reset (web #705)
+
+    private func canReset(saved: Set<String>?, chips: Set<String>, scopeGone: Bool = false, open: Bool = true,
+                          setup: Bool = false, presentation: Bool = false) -> Bool {
+        TaskScopeRules.canReset(savedViewOpen: open, setupChanged: setup, presentationChanged: presentation,
+                                scopeChanged: TaskScopeRules.scopeChanged(saved: saved, chips: chips, scopeGone: scopeGone))
+    }
+
+    func testResetIsOfferedWhenOnlyASavedViewsWorkspacesChanged() {
+        XCTAssertTrue(canReset(saved: ["a"], chips: ["a", "b"]))
+        XCTAssertTrue(canReset(saved: ["a", "b"], chips: ["a"]))
+        XCTAssertTrue(canReset(saved: [], chips: ["a"]))
+        XCTAssertTrue(canReset(saved: ["a"], chips: []))
+        XCTAssertTrue(canReset(saved: nil, chips: [], scopeGone: true))
+    }
+
+    func testResetIsOfferedForASavedViewsFiltersOrLayout() {
+        XCTAssertTrue(canReset(saved: ["a"], chips: ["a"], setup: true))
+        XCTAssertTrue(canReset(saved: ["a"], chips: ["a"], presentation: true))
+        XCTAssertFalse(canReset(saved: ["a"], chips: ["a"]))
+        XCTAssertFalse(canReset(saved: nil, chips: ["a"]))
+    }
+
+    func testABuiltInViewsTicksAndLayoutDoNotOfferReset() {
+        XCTAssertFalse(canReset(saved: nil, chips: ["a"], open: false))
+        XCTAssertFalse(canReset(saved: ["a"], chips: ["b"], open: false))
+        XCTAssertFalse(canReset(saved: nil, chips: [], open: false, presentation: true))
+        XCTAssertTrue(canReset(saved: nil, chips: ["a"], open: false, setup: true))
+    }
 }

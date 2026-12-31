@@ -223,7 +223,13 @@ final class TaskViewState {
     }
 
     /// The saved view's workspaces differ from the chips on screen, or are gone: Save stores the chips.
-    var chipsChanged: Bool { scopeGone || (savedWorkspaces.map { $0 != workspaces } ?? false) }
+    var chipsChanged: Bool { TaskScopeRules.scopeChanged(saved: savedWorkspaces, chips: workspaces, scopeGone: scopeGone) }
+
+    /// Every Reset asks this (`Shell.canResetTasks`): the title's, the ribbon's and the phone menu's.
+    func canReset(savedViewOpen: Bool) -> Bool {
+        TaskScopeRules.canReset(savedViewOpen: savedViewOpen, setupChanged: dirty, presentationChanged: presentationChanged,
+                                scopeChanged: chipsChanged)
+    }
 
     /// Anything differs from how the view opened (filters, search, group, sort, Completed).
     var dirty: Bool { !ViewQuery(self).sameSetup(opened) }

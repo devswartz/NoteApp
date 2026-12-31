@@ -160,13 +160,9 @@ struct TaskViewHeader: View {
         }
     }
 
-    /// The open saved view differs from how it is stored: its setup, list or calendar, or its workspaces (a shared view's
-    /// workspace is its own).
-    private var modified: Bool {
-        let saved = shell.views.view(shell.views.openedId)
-        let chips = saved?.sharedWorkspaceId == nil && shell.tv.chipsChanged
-        return model.dirty || chips || shell.tv.presentationChanged
-    }
+    /// The open saved view differs from how it is stored: its setup, list or calendar, or its workspaces. The same condition
+    /// as every Reset (asked only with a saved view open).
+    private var modified: Bool { shell.canResetTasks }
 
     private func titleText(_ saved: SavedViewInfo?) -> String { saved?.name ?? list.title }
 
@@ -765,7 +761,7 @@ struct TaskActionMenu: View {
                 MenuItem(palette: p, title: L10n.taskViewPaste, icon: "clipboard-paste") { close(); TaskActions.paste(shell, session) }
             }
             MenuSeparator(palette: p)
-            MenuItem(palette: p, title: L10n.taskViewReset, icon: "funnel-x", disabled: !tv.dirty) { tv.resetView(); close() }
+            MenuItem(palette: p, title: L10n.taskViewReset, icon: "funnel-x", disabled: !shell.canResetTasks) { tv.resetView(); close() }
             MenuItem(palette: p, title: L10n.taskViewPrint, icon: "printer") { close(); shell.printTasks(session) }
         }
     }
