@@ -142,6 +142,23 @@ async function startUpload(page: Page, user: TestUser, bff: Bff, name = 'report.
 const reloadOffer = (page: Page) => page.getByRole('button', { name: 'Reload', exact: true });
 const question = (page: Page) => page.getByRole('dialog', { name: 'Some changes aren’t saved yet' });
 
+/**
+ * What each module's page shows once its package has loaded and drawn it, with the stand-in back ends of this file
+ * (Files: an empty folder; the others: their own "not available here" page, since /x/<id>/* answers 404).
+ * The package's own key handlers are in place by then, so the keys pressed after it always meet the same page.
+ */
+const DRAWN: Record<(typeof MODULES)[number], string> = {
+  docs: 'Workspace not available',
+  sheets: 'Sheets is not available in this workspace',
+  slides: 'This workspace is not available in Slides',
+  files: 'This folder is empty',
+};
+const moduleDrawn = (page: Page, id: (typeof MODULES)[number]) =>
+  expect(page.locator(`.suite-module[data-module="${id}"]`).getByText(DRAWN[id], { exact: true })).toBeVisible({ timeout: 15_000 });
+/** The host's dialogs (Notivelo's own: keyboard shortcuts, search, quick add, …): every dialog outside the module's part of the page. */
+const hostDialogs = (page: Page) =>
+  page.getByRole('dialog').evaluateAll((all) => all.filter((d) => !d.closest('.suite-module')).map((d) => d.getAttribute('aria-label') ?? d.querySelector('h1,h2,h3')?.textContent ?? 'dialog'));
+
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -270,13 +287,26 @@ for (const id of MODULES) {
     await page.goto(`/w/${user.wsId}/${id}`);
     const here = new RegExp(`/w/${user.wsId}/${id}`);
     await expect(page.locator(`.suite-module[data-module="${id}"]`)).toHaveCount(1);
+    // The module is on the page and listening before the keys go out. Pressed while its package is still loading,
+    // the same keys meet a page with no module handlers yet, and the outcome depends on how fast it loaded.
+    await moduleDrawn(page, id);
     await page.locator('body').click({ position: { x: 700, y: 880 } }).catch(() => {});
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     for (const key of ['n', 'q', '?', 'g', 't']) await page.keyboard.press(key);
     await page.waitForTimeout(800);
+    // None of Notivelo's own plain keys did anything: no new page and no Tasks (the address), no dialog of the host's.
     await expect(page).toHaveURL(here);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await hostDialogs(page)).toEqual([]);
     await expect(page.locator(`.suite-module[data-module="${id}"]`).first()).toBeAttached(); // the packages put their own scopes inside the host's
+    // The keys are the module's here. Files answers "?" with its own list of keys (inside its part of the page);
+    // the other three show no dialog on their "not available" page.
+    const own = page.locator('.suite-module').getByRole('dialog');
+    if (id === 'files') {
+      await expect(own.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
+      await expect(own).toContainText('Open folder or preview file'); // Files' list, not the host's
+      await page.keyboard.press('Escape');
+    }
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.keyboard.press('ControlOrMeta+k');
     await expect(page.getByRole('dialog', { name: /^(Search|Command palette)$/ })).toBeVisible(); // Files answers Ctrl+K with its own palette
