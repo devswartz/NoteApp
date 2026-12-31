@@ -253,9 +253,17 @@ internal sealed class TaskSheet
             FillPlace(d);
             foreach (var b in new Control[] { _assignee, _team, _tags, _dueBtn, _priority, _repeat, _time, _clearTime }) b.IsEnabled = d.Editable;
 
-            _assignee.Content = Chip(d.AssigneeName is { } n ? Ui.Avatar(Initials(n), 18) : new Icon("user-round", 15, B("TextMuted")), d.AssigneeName ?? "Unassigned", d.AssigneeName is null);
+            var state = TaskPeopleRules.State(d.AssigneeId, d.AssigneeName);
+            var assignee = TaskPeopleRules.PanelLabel(d.AssigneeId, d.AssigneeName);
+            FrameworkElement face = state switch
+            {
+                AssigneeState.Named => Ui.Avatar(Initials(d.AssigneeName!), 18),
+                AssigneeState.SomeoneElse => Ui.UnnamedAvatar(18, B("BgActive"), B("BorderStrong"), B("TextMuted")),
+                _ => new Icon("user-round", 15, B("TextMuted")),
+            };
+            _assignee.Content = Chip(face, assignee, state == AssigneeState.Unassigned);
             AutomationProperties.SetItemStatus(_assignee, "assignee=" + (d.AssigneeId ?? ""));
-            AutomationProperties.SetName(_assignee, "Assignee: " + (d.AssigneeName ?? "Unassigned"));
+            AutomationProperties.SetName(_assignee, "Assignee: " + assignee);
             _assignedBy.Text = d.AssignedByName is { } by ? "Assigned by " + by : "";
             _assignedBy.Visibility = d.AssignedByName is null ? Visibility.Collapsed : Visibility.Visible;
 

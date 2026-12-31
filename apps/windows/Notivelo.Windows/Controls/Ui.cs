@@ -74,6 +74,19 @@ internal static class Ui
         };
     }
 
+    /// <summary>Someone this viewer is given no name for (the web's neutral avatar): a person outline, never initials or a colour.</summary>
+    public static Border UnnamedAvatar(double size, Brush fill, Brush line, Brush ink)
+    {
+        var b = new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = fill, BorderBrush = line, BorderThickness = new Thickness(1),
+            Child = new Icon("user-round", size * 0.6, ink) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, Data.TaskPeopleRules.AssignedToSomeoneElse);
+        ToolTipService.SetToolTip(b, Data.TaskPeopleRules.AssignedToSomeoneElse);
+        return b;
+    }
+
     /// <summary>Ghost icon button (LOOK 4.8 icon button / 4.1 ribbon button): fills and colours come from Themes/Styles.xaml.</summary>
     public static Button IconButton(string kind, double iconSize, double width, double height, string? tip = null, double radius = 6)
     {

@@ -147,12 +147,13 @@ internal sealed partial class TasksView
     {
         // built the same way while selecting (the chip, or the unassigned chip's hidden room), so the row doesn't move; the row makes it inert (no hits, no tab stop)
         var edit = t.Editable;
-        if (t.Assignee is null && !edit) return null;
+        if (!t.Assigned && !edit) return null;
         FrameworkElement face = t.Assignee is not null
             ? Ui.Avatar(t.Assignee, 20)
+            : t.AssigneeUnnamed ? Ui.UnnamedAvatar(20, B("BgActive"), B("BorderStrong"), B("TextMuted"))
             : new Ellipse { Width = 20, Height = 20, Stroke = B("BorderStrong"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 2, 2 } };
         if (!edit) { face.VerticalAlignment = VerticalAlignment.Top; face.Margin = new Thickness(0, 2, 0, 0); return face; }
-        var chip = Chip(hover, face, "task-assignee-" + t.Id, t.Assignee is null ? L10n.TaskRowAssign : "Assigned: " + t.Assignee, b =>
+        var chip = Chip(hover, face, "task-assignee-" + t.Id, !t.Assigned ? L10n.TaskRowAssign : t.Assignee is null ? TaskPeopleRules.AssignedToSomeoneElse : "Assigned: " + t.Assignee, b =>
         {
             if (Host is null) return;
             var d = _source.GetTaskDetail(t.Id);
@@ -162,7 +163,7 @@ internal sealed partial class TasksView
         chip.VerticalAlignment = VerticalAlignment.Top;
         chip.Margin = new Thickness(0, 2, 0, 0);
         if (!live) chip.IsTabStop = false;
-        if (t.Assignee is null) hover.Add(chip, false);
+        if (!t.Assigned) hover.Add(chip, false);
         return chip;
     }
 

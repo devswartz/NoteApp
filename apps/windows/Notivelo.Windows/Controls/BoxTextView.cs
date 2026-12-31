@@ -766,8 +766,9 @@ internal sealed partial class BoxTextView : UserControl
         if (t.DueLabel is { } due)
             meta.Children.Add(Act(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400), "task-line-due-", L10n.TaskRowDueNamed(due),
                 a => Notivelo.Windows.Views.TaskPickers.DueMenu(overlay!, a, _source.GetTaskDetail(taskId)?.DueDate, day => _source.UpdateTask(taskId, day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day)))));
-        if (t.Assignee is { } who)
-            meta.Children.Add(Act(Ui.Avatar(who, 20), "task-line-assignee-", L10n.TaskRowAssignedNamed(who), a =>
+        if (t.Assigned)
+            meta.Children.Add(Act(t.Assignee is { } who ? Ui.Avatar(who, 20) : Ui.UnnamedAvatar(20, B("BgActive"), B("BorderStrong"), B("TextMuted")), "task-line-assignee-",
+                t.Assignee is { } named ? L10n.TaskRowAssignedNamed(named) : TaskPeopleRules.AssignedToSomeoneElse, a =>
             {
                 var d = _source.GetTaskDetail(taskId);
                 Notivelo.Windows.Views.TaskPickers.AssigneeMenu(overlay!, _source, a, d?.AssigneeId, w => _source.UpdateTask(taskId, w is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: w)), d?.TeamId, endAlign: true);
