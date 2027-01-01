@@ -6,6 +6,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ### Fixed
 - Docs: a document is no longer shown in a narrow column after you have had Slides open.
+- Documents, Files and Slides: opening one no longer changes how another looks.
 
 ## v1.5.131
 
