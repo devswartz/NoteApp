@@ -1,4 +1,4 @@
-// Types for `@suite-app/sheets-web` 0.1.16: the package ships only JavaScript (index.js), no .d.ts. Written from its
+// Types for `@suite-app/sheets-web` 0.1.17: the package ships only JavaScript (index.js), no .d.ts. Written from its
 // package.json ("default export: Routes; named: manifest") and the built code. Delete once the package ships types.
 declare module '@suite-app/sheets-web' {
   import type { ComponentType } from 'react';
