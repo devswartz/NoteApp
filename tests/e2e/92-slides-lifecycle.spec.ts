@@ -1,5 +1,5 @@
 // The module sign-out contract (src/modules/lifecycle.ts; `ModuleLifecycle` in @suite/contracts 0.3.0) with the real
-// @suite-app/slides-web 0.1.13 package: a deck closed with changes the server has not confirmed stays connected, and
+// @suite-app/slides-web 0.1.14 package: a deck closed with changes the server has not confirmed stays connected, and
 // text typed but not sent is kept, so the host asks through hasUnstoredWork() before it signs out or reloads for a new version, and calls dispose() before
 // the session ends.
 // The Slides BFF (/x/slides/*) is a stand-in in the browser (page.route, routeWebSocket). Its socket sends what a sync
