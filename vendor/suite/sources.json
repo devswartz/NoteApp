@@ -4,24 +4,24 @@
     "tag": "contracts-v0.3.0",
     "sha256": "242ad56455d4953ca700b4b9cf4e4522da916dc2970112d7fa751cdfb803926d"
   },
-  "suite-app-files-web-0.7.0.tgz": {
+  "suite-app-files-web-0.7.1.tgz": {
     "repo": "devswartz/suite-files",
-    "tag": "files-web-v0.7.0",
-    "sha256": "b922f1b56470a1ddc71c45cded00087899d55deb1eab2bfa46eb54c759edd77c"
+    "tag": "files-web-v0.7.1",
+    "sha256": "7cf15acfd80d84a65b4f6cf504fcdd7905b85d9ccec21bf69c8d4665b08e2c16"
   },
-  "suite-app-docs-web-0.1.22.tgz": {
+  "suite-app-docs-web-0.1.23.tgz": {
     "repo": "devswartz/suite-docs",
-    "tag": "docs-web-v0.1.22",
-    "sha256": "24587b12c4458a816c45a8ffdd0cd646507d53f69ee63b5fbbae8e3a7a1d86a0"
+    "tag": "docs-web-v0.1.23",
+    "sha256": "9bdd78ef69f8e369a223c6a10dd3e76b01627ad216cdb8ed46dd67de4405bd74"
   },
-  "suite-app-sheets-web-0.1.16.tgz": {
+  "suite-app-sheets-web-0.1.17.tgz": {
     "repo": "devswartz/suite-sheets",
-    "tag": "sheets-web-v0.1.16",
-    "sha256": "5ec02b1195d016990b0d459277c9b5a0737a617838047f3b115ef4cebe132a24"
+    "tag": "sheets-web-v0.1.17",
+    "sha256": "d0458616dab8c50fd09acca261d2e9fc5fd1e0c05626906c0758050f5e05fb19"
   },
-  "suite-app-slides-web-0.1.13.tgz": {
+  "suite-app-slides-web-0.1.14.tgz": {
     "repo": "devswartz/suite-slides",
-    "tag": "slides-web-v0.1.13",
-    "sha256": "757295dcc00ac61623c047981f580737f65e4a29fef8636b79232cf9f978eef0"
+    "tag": "slides-web-v0.1.14",
+    "sha256": "ef771268b03d6f18ddbc42f6c61b84b3459366e789f5f524c167e4a28fce858c"
   }
 }

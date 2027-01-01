@@ -1,5 +1,5 @@
 // The module sign-out contract (src/modules/lifecycle.ts; `ModuleLifecycle` in @suite/contracts 0.3.0) with the real
-// @suite-app/files-web 0.7.0 package: its uploads keep running after Files is left, so the host asks through
+// @suite-app/files-web 0.7.1 package: its uploads keep running after Files is left, so the host asks through
 // hasUnstoredWork() before it signs out, and calls dispose() before the session ends.
 // The Files BFF (/x/files/*) is a stand-in in the browser (page.route): an empty drive whose upload request never
 // answers (or fails). Sign-in is the e2e server's own password login. See 89-docs-unsaved-signout.spec.ts for Docs.

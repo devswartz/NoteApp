@@ -1,5 +1,5 @@
 // The module sign-out contract (src/modules/lifecycle.ts; `ModuleLifecycle` in @suite/contracts 0.3.0) with the real
-// @suite-app/sheets-web 0.1.16 package: a workbook closed with changes the server has not confirmed stays connected,
+// @suite-app/sheets-web 0.1.17 package: a workbook closed with changes the server has not confirmed stays connected,
 // so the host asks through hasUnstoredWork() before it signs out or reloads for a new version, and calls dispose()
 // before the session ends.
 // The Sheets BFF (/x/sheets/*) is a stand-in in the browser (page.route, routeWebSocket). Its socket sends what a sync
