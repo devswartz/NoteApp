@@ -3,8 +3,6 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
-using Microsoft.Graphics.Canvas.UI.Xaml;
-using Microsoft.UI.Xaml;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.UI;
@@ -254,30 +252,6 @@ internal sealed class Win2DRenderTarget : IRenderTarget
     public Task<byte[]> EncodeAsync(ImageFileFormat format, float quality = 0.9f) =>
         Win2D.Encode(s => format == ImageFileFormat.Png ? _rt.SaveAsync(s, CanvasBitmapFileFormat.Png) : _rt.SaveAsync(s, CanvasBitmapFileFormat.Jpeg, quality));
     public void Dispose() => _rt.Dispose();
-}
-
-internal sealed class Win2DCanvas : IDrawCanvas
-{
-    private readonly CanvasControl _c = new();
-    private Action<IDrawSurface>? _draw;
-    private Action? _lost;
-
-    public Win2DCanvas() => _c.Draw += (_, e) => _draw?.Invoke(new Win2DSurface(e.DrawingSession));
-
-    public FrameworkElement Element => _c;
-
-    public event Action<IDrawSurface>? Draw { add => _draw += value; remove => _draw -= value; }
-
-    /// <summary>Hooks CreateResources only once someone listens (a CanvasControl without a CreateResources handler draws as before).</summary>
-    public event Action? ResourcesLost
-    {
-        add { if (_lost is null) _c.CreateResources += OnCreateResources; _lost += value; }
-        remove { _lost -= value; if (_lost is null) _c.CreateResources -= OnCreateResources; }
-    }
-
-    private void OnCreateResources(CanvasControl sender, Microsoft.Graphics.Canvas.UI.CanvasCreateResourcesEventArgs args) => _lost?.Invoke();
-
-    public void Invalidate() => _c.Invalidate();
 }
 
 internal sealed class Win2DGraphics : IGraphics
