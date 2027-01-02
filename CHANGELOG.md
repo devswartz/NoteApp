@@ -2,12 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.132
+
+A web release; the desktop and App Store apps are unchanged.
 
 ### Fixed
-- Docs: a document is no longer shown in a narrow column after you have had Sheets or Slides open.
-- Documents, Files, Sheets and Slides: opening one no longer changes how another looks.
-- Notebook dropdown: right-clicking (or long-pressing) a notebook other than the open one now acts on that notebook. Before, every item in its menu, Rename and Delete included, acted on the open notebook; Print… now also works for a notebook in another workspace.
+- Docs: a document is no longer shown in a narrow column after you have had Sheets or Slides open (#709).
+- Documents, Files, Sheets and Slides: opening one no longer changes how another looks (#709).
+- Notebook dropdown: right-clicking (or long-pressing) a notebook other than the open one now acts on that notebook. Before, every item in its menu, Rename and Delete included, acted on the open notebook; Print… now also works for a notebook in another workspace (#710).
 
 ## v1.5.131
 
