@@ -160,7 +160,7 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
   /** Rename: the open notebook in place, in the header; any other in a dialog that names it (nothing is switched). */
   const rename = async (n: Notebook) => {
     if (n.id === nb?.id) return p.setEditing(n.id);
-    const name = (await promptDialog({ title: `Rename “${n.name}”`, label: 'Name', initial: n.name, confirmLabel: 'Rename' }))?.trim();
+    const name = (await promptDialog({ title: t('notebooks.renameTitle', { name: n.name }), label: t('notebooks.renameName'), initial: n.name, confirmLabel: t('notebooks.renameConfirm') }))?.trim();
     if (name && name !== n.name) patch(`/notebooks/${n.id}`, { name }).catch(errorToast);
   };
   const menu = useContextMenu(() =>

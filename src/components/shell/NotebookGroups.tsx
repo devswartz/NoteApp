@@ -44,7 +44,9 @@ export function openOtherNotebook(nb: OtherNotebook & { workspaceId: string }) {
 }
 
 /** What the picker adds to each notebook row (its right-click / long-press menu). */
-type RowProps = (notebookId: string) => HTMLAttributes<HTMLDivElement>;
+interface RowProps {
+  (notebookId: string): HTMLAttributes<HTMLDivElement>;
+}
 
 export function NotebookGroups({ currentNbId, canDrag, onClose, rowProps }: { currentNbId: string | null; canDrag: boolean; onClose?: () => void; rowProps?: RowProps }) {
   const tree = useUnified((s) => s.tree);
