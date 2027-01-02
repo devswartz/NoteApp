@@ -7,6 +7,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Fixed
 - Docs: a document is no longer shown in a narrow column after you have had Sheets or Slides open.
 - Documents, Files, Sheets and Slides: opening one no longer changes how another looks.
+- Notebook dropdown: right-clicking (or long-pressing) a notebook other than the open one now acts on that notebook. Before, every item in its menu, Rename and Delete included, acted on the open notebook; Print… now also works for a notebook in another workspace.
 
 ## v1.5.131
 
