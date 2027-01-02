@@ -40,7 +40,7 @@ public sealed partial class SampleNotesSource : INotesSource
         if (Bdd) return OpenBddBox(pageId, field, tasks);
         // [0, 0] is the empty Yjs update; the "default" field needs no box record in the document
         var s = Notivelo.Native.EditorSession.Open(new byte[] { 0, 0 }, "default", tasks);
-        if (field == "box:b") s.InsertText("Second box");
+        if (field == "box:b") { if (TallText() is { } tall) s.Paste("", tall); else s.InsertText("Second box"); }
         else if (field.StartsWith("box:") && _seedText.TryGetValue(field[4..], out var seeded) && seeded.Length > 0) s.InsertText(seeded);
         return s;
     }
@@ -196,6 +196,7 @@ public sealed partial class SampleNotesSource : INotesSource
 
     private IReadOnlyList<InkStroke> DemoInk(string pageId)
     {
+        if (pageId == "uitest") return TallInk();
         if (pageId != "settings-ink") return Array.Empty<InkStroke>();
         if (_demoInk is not null) return _demoInk;
         InkStroke Make(string id, byte tool, uint color, float width, IEnumerable<(double X, double Y)> pts)
