@@ -111,7 +111,7 @@ function treeWithSection(sectionId: string) {
   const { tree } = useStore.getState();
   return tree.sections.some((s) => s.id === sectionId) ? tree : unifiedFlatTree();
 }
-function treeWithNotebook(notebookId: string) {
+export function treeWithNotebook(notebookId: string) {
   const { tree } = useStore.getState();
   return tree.notebooks.some((n) => n.id === notebookId) ? tree : unifiedFlatTree();
 }

@@ -6,7 +6,7 @@
 //            section tree (panel 1), as in OneNote, not a second time here.
 // On narrow windows and phones there is no panel 2: `folded` lists each
 // section's pages under it in the tree instead.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowDownUp, BookPlus, Building2, ChevronDown, Clock, FilePlus, Lock, Plus } from 'lucide-react';
 import { workspacesUrl } from '../../pages/settings/WorkspacesNav.tsx';
@@ -144,13 +144,69 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
   const isMobile = useIsMobile();
   const drop = useDnd((s) => s.drop);
   const { mine, shared } = splitNotebooks(tree.notebooks, me);
+  const workspaces = useStore((s) => s.workspaces);
+  useUnified((s) => s.tree); // the menu's notebook can be one of another workspace
+  // One menu for the header and every row of the dropdown: `target` is the row it was opened on (null: the header,
+  // i.e. the open notebook). It lives here, not in the row: choosing an item closes the dropdown.
+  const [target, setTarget] = useState<string | null>(null);
+  const closeList = useRef<() => void>(() => {});
+  const targetNb = target === null || target === nb?.id ? nb : (unifiedNotebook(target) ?? tree.notebooks.find((n) => n.id === target) ?? null);
+  /** May the user edit `n`? Its own workspace role and grant, not those of the open notebook. */
+  const canEditNb = (n: Notebook) => {
+    if (n.id === nb?.id || !unified) return p.canEdit;
+    const role = workspaces.find((w) => w.id === n.workspaceId)?.role;
+    return role !== undefined && role !== 'viewer' && unifiedNotebook(n.id)?.myRole !== 'view';
+  };
+  /** Rename: the open notebook in place, in the header; any other in a dialog that names it (nothing is switched). */
+  const rename = async (n: Notebook) => {
+    if (n.id === nb?.id) return p.setEditing(n.id);
+    const name = (await promptDialog({ title: `Rename “${n.name}”`, label: 'Name', initial: n.name, confirmLabel: 'Rename' }))?.trim();
+    if (name && name !== n.name) patch(`/notebooks/${n.id}`, { name }).catch(errorToast);
+  };
   const menu = useContextMenu(() =>
-    nb ? <NotebookMenu nb={nb} canEdit={p.canEdit} isMine={isMine} isAdmin={isAdmin} onRename={() => p.setEditing(nb.id)} /> : null,
+    targetNb ? (
+      // A click closes the list, as the pointer does; keyboard selection would leave it open over the dialog.
+      <div key={targetNb.id} onClickCapture={() => closeList.current()}>
+        <NotebookMenu
+          nb={targetNb}
+          canEdit={canEditNb(targetNb)}
+          isMine={targetNb.id === nb?.id ? isMine : targetNb.createdBy === me}
+          isAdmin={isAdmin}
+          onRename={() => void rename(targetNb)}
+        />
+      </div>
+    ) : null,
   );
+  /**
+   * Right-click / long-press for the header (`null`) or a dropdown row. The dropdown and the menu are portals, so their
+   * events also reach the header through React: it only takes those from its own elements.
+   */
+  const menuBind = (id: string | null): HTMLAttributes<HTMLDivElement> => {
+    const own = (e: React.SyntheticEvent) => e.currentTarget.contains(e.target as Node);
+    return {
+      ...menu.bind,
+      // Else the first tap on an item after a long-press counts as the press being released, and does nothing.
+      onClickCapture: (e) => {
+        if (own(e)) menu.bind.onClickCapture(e);
+      },
+      onContextMenu: (e) => {
+        if (!own(e)) return;
+        setTarget(id);
+        menu.bind.onContextMenu(e);
+      },
+      onTouchStart: (e) => {
+        if (!own(e)) return;
+        e.stopPropagation();
+        setTarget(id);
+        menu.bind.onTouchStart(e);
+      },
+    };
+  };
   const item = (n: Notebook) => (
     <div
       key={n.id}
       className={`nb-option ${dropClass(`pick-${n.id}`, drop)}`}
+      {...menuBind(n.id)}
       {...dragProps('notebook', n.id, p.canEdit)}
       {...(p.canEdit
         ? dropProps('notebook', `pick-${n.id}`, (where) => {
@@ -174,7 +230,7 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
     </div>
   );
   return (
-    <div className="sb-row nb-row nb-picker" data-node={nb?.id} {...(nb ? menu.bind : {})}>
+    <div className="sb-row nb-row nb-picker" data-node={nb?.id} {...(nb ? menuBind(null) : {})}>
       {nb && p.editing === nb.id ? (
         <RenameInput
           value={nb.name}
@@ -205,10 +261,11 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
           }
         >
           {(close) => (
+            (closeList.current = close),
             <div className="menu nb-menu" role="menu">
               {unified ? (
                 <>
-                  <NotebookGroups currentNbId={nb?.id ?? null} canDrag={p.canEdit} onClose={close} />
+                  <NotebookGroups currentNbId={nb?.id ?? null} canDrag={p.canEdit} onClose={close} rowProps={menuBind} />
                   {sharedPages > 0 && (
                     <div className="nb-shared-label">
                       <MenuLabel>Shared with me</MenuLabel>
@@ -244,7 +301,13 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
       )}
       {nb && (
         <div className="sb-row-actions always" onClick={(e) => e.stopPropagation()}>
-          <RowMenuButton label="Notebook options" openAt={menu.openAt} />
+          <RowMenuButton
+            label="Notebook options"
+            openAt={(x, y) => {
+              setTarget(null);
+              menu.openAt(x, y);
+            }}
+          />
         </div>
       )}
       {menu.menu}
