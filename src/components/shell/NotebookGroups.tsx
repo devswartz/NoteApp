@@ -7,7 +7,7 @@
 //
 // Selector contract for other chunks' specs: `.nb-menu .nb-ws-group[data-ws-id]`, with a header button named
 // after the workspace.
-import { useRef } from 'react';
+import { useRef, type HTMLAttributes } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookPlus, ChevronDown, Eye, GripVertical, Lock } from 'lucide-react';
 import { useStore } from '../../store.ts';
@@ -43,7 +43,12 @@ export function openOtherNotebook(nb: OtherNotebook & { workspaceId: string }) {
   openNotebookAccess(nb);
 }
 
-export function NotebookGroups({ currentNbId, canDrag, onClose }: { currentNbId: string | null; canDrag: boolean; onClose?: () => void }) {
+/** What the picker adds to each notebook row (its right-click / long-press menu). */
+interface RowProps {
+  (notebookId: string): HTMLAttributes<HTMLDivElement>;
+}
+
+export function NotebookGroups({ currentNbId, canDrag, onClose, rowProps }: { currentNbId: string | null; canDrag: boolean; onClose?: () => void; rowProps?: RowProps }) {
   const tree = useUnified((s) => s.tree);
   const order = useWorkspaceOrder((s) => s.order);
   const groups = notebooksByWorkspace(tree, order);
@@ -57,7 +62,7 @@ export function NotebookGroups({ currentNbId, canDrag, onClose }: { currentNbId:
   return (
     <div className="nb-ws-groups" ref={box}>
       {groups.map((g) => (
-        <WorkspaceNotebooks key={g.workspace.id} group={g} currentNbId={currentNbId} canDrag={canDrag} reorder={groups.length > 1 ? reorder : null} onClose={onClose} />
+        <WorkspaceNotebooks key={g.workspace.id} group={g} currentNbId={currentNbId} canDrag={canDrag} reorder={groups.length > 1 ? reorder : null} onClose={onClose} rowProps={rowProps} />
       ))}
       {reorder.indicator}
     </div>
@@ -70,12 +75,14 @@ function WorkspaceNotebooks({
   canDrag,
   reorder,
   onClose,
+  rowProps,
 }: {
   group: WorkspaceGroup;
   currentNbId: string | null;
   canDrag: boolean;
   reorder: ListReorder | null;
   onClose?: () => void;
+  rowProps?: RowProps;
 }) {
   const { workspace: w, notebooks, otherNotebooks } = group;
   const closed = useSidebar((s) => !!s.collapsed[groupKey(w.id)]);
@@ -106,6 +113,7 @@ function WorkspaceNotebooks({
     <div
       key={n.id}
       className={`nb-option ${dropClass(`pick-${n.id}`, drop)}`}
+      {...rowProps?.(n.id)}
       {...dragProps('notebook', n.id, draggable || canMoveNotebook(n.myRole), w.id)}
       {...(draggable
         ? dropProps(

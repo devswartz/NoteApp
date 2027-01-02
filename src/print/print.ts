@@ -17,6 +17,8 @@ import { useRibbon } from '../editor/ribbonState.ts';
 import { useBoxSelection, selectionEditor } from '../editor/boxSelection.ts';
 import { linePicks } from '../editor/linePicks.ts';
 import { useShared } from '../components/sharing/sharedPages.ts';
+import { treeWithNotebook } from '../components/shell/navState.ts';
+import { unifiedPage } from '../store/unified.ts';
 import { useLockedNotes } from '../lib/lockedNotes.ts';
 import { selectionBlocks } from './selectionContent.ts';
 import { chooseDialog, confirmWithCheck } from '../components/shell/dialogs.tsx';
@@ -117,9 +119,9 @@ export function openPageHasText(): boolean {
   return !page || hasTextBesidePrintouts(page.doc, measuredHeights(page.doc), inkEngine());
 }
 
-function context(extraTasks: Record<string, Task> = {}): PrintContext {
+function context(extraTasks: Record<string, Task> = {}, tree?: PrintContext['tree']): PrintContext {
   const s = useStore.getState();
-  return { tree: s.tree, tasks: { ...extraTasks, ...s.tasks }, members: s.members, pageColour: printPageColour(), ink: inkEngine() };
+  return { tree: tree ?? s.tree, tasks: { ...extraTasks, ...s.tasks }, members: s.members, pageColour: printPageColour(), ink: inkEngine() };
 }
 
 /** Canvas heights of the open page's boxes, so side-by-side boxes are recognised as on screen. */
@@ -144,7 +146,7 @@ function snapshotDoc(doc: Y.Doc): Y.Doc {
  * workspace isn't in the list), else what is in the title field right now. Never empty for a page that has a name.
  */
 export function openPageTitle(pageId: string): string {
-  const own = useStore.getState().tree.pages.find((p) => p.id === pageId)?.title;
+  const own = useStore.getState().tree.pages.find((p) => p.id === pageId)?.title || unifiedPage(pageId)?.title;
   if (own) return own;
   const shared = useShared.getState().pages.find((p) => p.id === pageId)?.title;
   if (shared) return shared;
@@ -325,7 +327,7 @@ export async function printSection(sectionId: string) {
 
 /** The pages of a whole notebook, in tree order: each section's own pages, then its subsections'. */
 export function notebookPageIds(notebookId: string): string[] {
-  const { tree } = useStore.getState();
+  const tree = treeWithNotebook(notebookId); // it may be another workspace's (notebook dropdown)
   return sectionsInOrder(tree, notebookId).flatMap(({ section }) =>
     tree.pages
       .filter((p) => p.sectionId === section.id)
@@ -336,15 +338,16 @@ export function notebookPageIds(notebookId: string): string[] {
 
 /** Print every page of a notebook (all its sections), each starting on a new sheet. */
 export async function printNotebook(notebookId: string) {
-  const nb = useStore.getState().tree.notebooks.find((n) => n.id === notebookId);
-  if (nb) await printPages(notebookPageIds(notebookId), nb.name, 'This notebook has no pages to print');
+  const tree = treeWithNotebook(notebookId);
+  const nb = tree.notebooks.find((n) => n.id === notebookId);
+  if (nb) await printPages(notebookPageIds(notebookId), nb.name, 'This notebook has no pages to print', tree);
 }
 
 /** Print these pages in order (`name` titles the print job). */
-async function printPages(all: string[], name: string, empty: string) {
+async function printPages(all: string[], name: string, empty: string, from?: PrintContext['tree']) {
   if (busy) return;
   // Locked pages (src/lib/lockedNotes.ts) print only while unlocked; the server refuses their content otherwise.
-  const { tree } = useStore.getState();
+  const tree = from ?? useStore.getState().tree;
   const open = useLockedNotes.getState().unlocked;
   const ids = all.filter((id) => open || !tree.pages.find((p) => p.id === id)?.locked);
   if (!ids.length) {
@@ -374,7 +377,7 @@ async function printPages(all: string[], name: string, empty: string) {
       );
       if (i + PARALLEL < ids.length) report();
     }
-    let ctx = context(extraTasks);
+    let ctx = context(extraTasks, from);
     if (!ctx.ink && [...docs.values()].some(hasInk)) ctx = { ...ctx, ink: await loadInk().catch(() => null) };
     const parts: (PrintPageInput | HTMLElement)[] = [];
     for (const id of ids) {
@@ -395,7 +398,7 @@ async function printPages(all: string[], name: string, empty: string) {
  */
 export async function printContents(target: ContentsTarget): Promise<void> {
   if (busy) return;
-  const node = contentsOf(useStore.getState().tree, target);
+  const node = contentsOf(target.kind === 'notebook' ? treeWithNotebook(target.id) : useStore.getState().tree, target);
   if (!node) return;
   if (!node.children.length) {
     toast(`This ${node.kind} has nothing to list yet`);
@@ -416,7 +419,7 @@ export async function printContents(target: ContentsTarget): Promise<void> {
  * Dismissing the question prints nothing.
  */
 export async function printWithContentsChoice(target: ContentsTarget): Promise<void> {
-  const { tree } = useStore.getState();
+  const tree = target.kind === 'notebook' ? treeWithNotebook(target.id) : useStore.getState().tree;
   const name = target.kind === 'section' ? tree.sections.find((s) => s.id === target.id)?.name : tree.notebooks.find((n) => n.id === target.id)?.name;
   const pick = await chooseDialog({
     title: `Print ${target.kind}`,
